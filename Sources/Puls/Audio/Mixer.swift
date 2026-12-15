@@ -172,6 +172,11 @@ final class Mixer {
     private(set) var limiting: Float = 0
     private(set) var clock = BeatClock()
     private(set) var masterDeck = -1
+    /// A beat counter that only ever moves forward at the current tempo, kept in step with
+    /// the master deck's beat. Scripts and scheduled notes are timed against it.
+    private(set) var transport: Double = 0
+    /// Set to start the transport again from zero at the next block.
+    var transportReset = false
     private(set) var renderLoad: Float = 0
     let scope = StereoRing(capacityPow2: 16384)
 
@@ -262,6 +267,19 @@ final class Mixer {
             c.beat = freeBeat
             freeBeat += Double(n) * c.beatsPerSample
         }
+        if transportReset {
+            transport = 0
+            transportReset = false
+            synth.dropScheduled = true
+        }
+        if masterDeck >= 0, decks[masterDeck].playing, decks[masterDeck].bpm > 0 {
+            // Lean toward the master deck's beat so scheduled notes land on it.
+            var e = (c.beat - c.beat.rounded(.down)) - (transport - transport.rounded(.down))
+            if e > 0.5 { e -= 1 } else if e < -0.5 { e += 1 }
+            transport += e * 0.15
+        }
+        c.transport = transport
+        transport += Double(n) * c.beatsPerSample
         clock = c
     }
 

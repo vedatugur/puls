@@ -97,6 +97,12 @@ final class Keys {
     }
 
     private func handle(_ e: NSEvent) -> Bool {
+        // In the code tab: ⌘S saves (and updates what is playing), ⌘↩ runs.
+        if e.type == .keyDown, e.modifierFlags.intersection([.command, .control, .option]) == .command,
+           AppModel.shared.tab == .code, AppModel.shared.stage.uiVisible {
+            if e.keyCode == 1 { CodePanel.save(AppModel.shared); return true }
+            if e.keyCode == 36 { AppModel.shared.scripts.run(); return true }
+        }
         if let responder = NSApp.keyWindow?.firstResponder, responder is NSTextView { return false }
         if !e.modifierFlags.intersection([.command, .control, .option]).isEmpty { return false }
         let app = AppModel.shared

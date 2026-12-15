@@ -311,7 +311,7 @@ final class AppModel {
     static let shared = AppModel()
 
     enum Tab: String, CaseIterable {
-        case library = "KİTAPLIK", stage = "SAHNE", midi = "MIDI", settings = "AYAR"
+        case library = "KİTAPLIK", stage = "SAHNE", code = "KOD", midi = "MIDI", settings = "AYAR"
     }
 
     @ObservationIgnored let mixer: Mixer
@@ -320,6 +320,9 @@ final class AppModel {
     let midi = MIDIManager()
     let stage = StageModel()
     let library = Library()
+    let snapshots = Snapshots()
+    let scripts = ScriptFiles()
+    let engine = ScriptEngine.shared
     let decks: [DeckModel]
     let strips: [StripModel]
     let fx: [FXUnitModel]
@@ -335,6 +338,7 @@ final class AppModel {
     @ObservationIgnored private(set) var hideUI: Trigger!
     @ObservationIgnored private(set) var showButton: Trigger!
     @ObservationIgnored private var lastTick = CACurrentMediaTime()
+    @ObservationIgnored private var frames = 0
 
     var tab: Tab = .library
     var recording = false
@@ -374,7 +378,7 @@ final class AppModel {
             Trigger("stage.scene\(i + 1)", StageModel.sceneNames[i], .stage) { [unowned self] in self.stage.scene = i; self.saveSoon() }
         }
         hideUI = Trigger("stage.hideUI", "ARAYÜZÜ GİZLE", .stage) { [unowned self] in self.stage.uiVisible.toggle() }
-        showButton = Trigger("show.run", "GÖSTERİ", .stage) { Show.shared.toggle() }
+        showButton = Trigger("show.run", "GÖSTERİ", .stage) { [unowned self] in self.toggleShow() }
     }
 
     // MARK: Startup
@@ -388,6 +392,8 @@ final class AppModel {
         io.onChange = { [unowned self] in self.refreshAudio() }
         startAudio()
         library.rescan()
+        snapshots.refresh()
+        scripts.prepare()
         let t = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [unowned self] _ in self.tick() }
         RunLoop.main.add(t, forMode: .common)
         timer = t
@@ -398,7 +404,11 @@ final class AppModel {
         let elapsed = min(0.25, now - lastTick)
         lastTick = now
         decks.forEach { $0.tick() }
-        Show.shared.tick(elapsed: elapsed)
+        _ = elapsed
+        engine.tick()
+        snapshots.tick(transport: mixer.transport)
+        frames += 1
+        if frames % 45 == 0 { scripts.watch() }
         if recording != mixer.recorder.recording { recording = mixer.recorder.recording }
         if dirty && Date().timeIntervalSince(lastSave) > 4 { saveNow() }
     }
@@ -420,6 +430,29 @@ final class AppModel {
         audioSummary = io.running ? "\(io.outputName) · \(Int(io.sampleRate / 1000)) kHz · \(io.actualBuffer) örnek (\(String(format: "%.1f", ms)) ms)" : "Ses kapalı"
         if input.enabled && io.wantsInput { input.message = io.inputName }
     }
+
+    // MARK: The show and switches scripts flip
+
+    /// Starts the built-in show from its file, or stops it if it is running.
+    func toggleShow() {
+        if engine.running, engine.name == DefaultScripts.showName {
+            engine.stop()
+            showButton.isOn = false
+            return
+        }
+        scripts.open(DefaultScripts.showName)
+        scripts.run()
+        tab = .code
+    }
+
+    private func flip(_ t: Trigger, _ current: Bool, _ on: Bool) {
+        if current != on { t.press(); t.release() }
+    }
+
+    func setArp(_ on: Bool) { flip(synth.arp, synth.engine.params.arpOn, on) }
+    func setLatch(_ on: Bool) { flip(synth.latch, synth.engine.params.arpLatch, on) }
+    func setSlot(_ unit: Int, _ index: Int, on: Bool) { flip(fx[unit].slots[index].on, fx[unit].unit.slots[index].on, on) }
+    func setPower(_ unit: Int, on: Bool) { flip(fx[unit].power, fx[unit].unit.on, on) }
 
     // MARK: Input
 

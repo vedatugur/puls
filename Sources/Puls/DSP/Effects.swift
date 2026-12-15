@@ -63,6 +63,9 @@ struct BeatClock {
     /// Beat position at the first sample of the block.
     var beat: Double = 0
     var beatsPerSample: Double = 120.0 / 60.0 / 48000.0
+    /// Beats since the transport was last reset. Unlike `beat` it never jumps when a deck
+    /// loops or seeks, so anything scheduled ahead of time is timed against this.
+    var transport: Double = 0
 }
 
 private final class Freeverb {

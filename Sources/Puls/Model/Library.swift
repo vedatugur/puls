@@ -227,6 +227,13 @@ final class Store {
 
     var scenesFolder: URL { dir.appendingPathComponent("Scenes", isDirectory: true) }
 
+    /// A named folder inside the app's own data folder, created if it is not there yet.
+    func folder(_ name: String) -> URL {
+        let url = dir.appendingPathComponent(name, isDirectory: true)
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
     func loadSession() -> Session? {
         guard let data = try? Data(contentsOf: dir.appendingPathComponent("session.json")) else { return nil }
         return try? JSONDecoder().decode(Session.self, from: data)

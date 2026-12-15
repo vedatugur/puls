@@ -52,6 +52,62 @@ enum SelfTest {
         return 0
     }
 
+    /// Scripts, the pattern notation and snapshots, run against the real app model with no audio device.
+    private static func scripting(_ l: UnsafeMutablePointer<Float>, _ r: UnsafeMutablePointer<Float>) {
+        let app = AppModel.shared
+        let mixer = app.mixer
+        let engine = ScriptEngine.shared
+        let block = 128
+        func advance(beats: Double) {
+            let blocks = Int(beats * 60 / mixer.manualBPM * mixer.sr) / block
+            for _ in 0..<blocks {
+                engine.tick()
+                app.snapshots.tick(transport: mixer.transport)
+                mixer.render(block, l, r, cueL: nil, cueR: nil)
+            }
+        }
+
+        // A looping line plays the right number of notes, on time.
+        app.setManualBPM(120)
+        let before = mixer.synth.flashCount
+        engine.run("synth.arp(false); synth.seq('a3 c4 [e4 g4] ~, a2*2', { cycle: 4 }); at(2, () => set('mixer.a.filter', 0.2)); ramp('mixer.b.filter', 4, 8, 0.5, 0.9)", name: "test")
+        check("script runs", engine.running, engine.console.last ?? "")
+        advance(beats: 8.2)
+        let played = mixer.synth.flashCount - before
+        // Per four-beat cycle: a3, c4, e4, g4 and two a2 = 6 notes; two full cycles plus the start of a third.
+        check("pattern notes", played >= 12 && played <= 14, "\(played) nota 8 vuruşta (beklenen 12-14)")
+        check("script at()", abs((Registry.shared.params["mixer.a.filter"]?.value ?? 0) - 0.2) < 0.001, "filtre \(Registry.shared.params["mixer.a.filter"]?.value ?? -1)")
+        check("script ramp()", abs((Registry.shared.params["mixer.b.filter"]?.value ?? 0) - 0.9) < 0.001, "filtre \(Registry.shared.params["mixer.b.filter"]?.value ?? -1)")
+
+        // Live update: the new version waits for the bar line.
+        engine.run("synth.seq('c5*4', { cycle: 4 })", name: "test", onTheBar: true)
+        let mark = mixer.synth.flashCount
+        advance(beats: 4.2)
+        check("live update", engine.running && mixer.synth.flashCount - mark >= 3, "\(mixer.synth.flashCount - mark) nota yeni sürümden sonra")
+
+        // A broken script stops with the user's own line number.
+        engine.run("bpm(120);\nset('mixer.a.filter', 0.5);\nthis is not javascript", name: "bozuk")
+        check("script error", !engine.running && (engine.console.last ?? "").contains("satır 3"), engine.console.last ?? "")
+        engine.stop()
+
+        // Snapshots: save, change, recall over four beats.
+        let filter = Registry.shared.params["mixer.a.filter"]!
+        filter.set(0.3)
+        let name = "selftest-\(Int(Date().timeIntervalSince1970))"
+        check("snapshot save", app.snapshots.save(name), name)
+        filter.set(0.9)
+        app.snapshots.recall(name, beats: 4)
+        advance(beats: 2)
+        let halfway = filter.value
+        advance(beats: 2.5)
+        check("snapshot morph", halfway > 0.35 && halfway < 0.85 && abs(filter.value - 0.3) < 0.001,
+              String(format: "yarı yolda %.2f, sonunda %.2f", halfway, filter.value))
+        app.snapshots.delete(name)
+        filter.set(0.5)
+        Registry.shared.params["mixer.b.filter"]?.set(0.5)
+        mixer.synth.allNotesOff()
+    }
+
     /// Performs the built-in show offline, writes it to a WAV and prints the level of each two-bar stretch.
     static func renderShow(to url: URL) -> Int32 {
         let app = AppModel.shared
@@ -65,7 +121,9 @@ enum SelfTest {
               let buf = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(block)),
               let ch = buf.floatChannelData else { print("yazılamadı"); return 1 }
         let started = Date()
-        Show.shared.startNow()
+        let engine = ScriptEngine.shared
+        engine.run(DefaultScripts.show, name: DefaultScripts.showName)
+        if !engine.running { print(engine.console.joined(separator: "\n")); return 1 }
         let sectionFrames = Int(16 * sr * 60 / ShowStems.bpm)
         var sum = 0.0, peak: Float = 0, limit: Float = 0, inSection = 0, section = 0, blocks = 0
         var tail = 0
@@ -74,7 +132,8 @@ enum SelfTest {
         var chPeak: [Float] = [0, 0, 0]
         while tail < Int(1.5 * sr) / block {
             app.decks[0].tick(); app.decks[1].tick()
-            Show.shared.tick(elapsed: Double(block) / sr)
+            engine.tick()
+            app.snapshots.tick(transport: mixer.transport)
             mixer.render(block, l, r, cueL: nil, cueR: nil)
             for i in 0..<block {
                 if !l[i].isFinite || !r[i].isFinite { bad = true }
@@ -83,7 +142,7 @@ enum SelfTest {
             }
             limit = max(limit, mixer.limiting)
             for c in 0..<3 { chPeak[c] = max(chPeak[c], mixer.strips[c].peak * mixer.strips[c].fader * mixer.strips[c].fader) }
-            let at = Show.shared.currentBeat
+            let at = engine.beat
             if (at > 96.5 && at < 183.9) || at > 192.5, mixer.decks[0].playing, mixer.decks[1].playing {
                 drift = max(drift, abs(mixer.decks[0].position - mixer.decks[1].position))
             }
@@ -98,7 +157,7 @@ enum SelfTest {
                 sum = 0; peak = 0; limit = 0; inSection = 0; section += 1
                 chPeak = [0, 0, 0]
             }
-            if !Show.shared.running { tail += 1 }
+            if !engine.running { tail += 1 }
             if blocks > Int(240 * sr) / block { print("bitmedi"); return 1 }
         }
         print(String(format: "%.1f s ses, %.1f s'de çizildi; drop'lardan sonra deck farkı en çok %.1f örnek%@",
@@ -326,6 +385,8 @@ enum SelfTest {
         #else
         check("cpu", cost < 0.35, String(format: "tam yük: gerçek zamanın %%%.1f'i", cost * 100))
         #endif
+
+        scripting(l, r)
 
         print(failures == 0 ? "ALL PASS" : "\(failures) FAILED")
         return failures == 0 ? 0 : 1

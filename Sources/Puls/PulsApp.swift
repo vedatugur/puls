@@ -43,8 +43,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         AppModel.shared.io.muted = args.contains("--mute")
         AppModel.shared.start()
         if args.contains("--demo") { runDemo() }
+        if let i = args.firstIndex(of: "--run"), i + 1 < args.count {
+            let name = args[i + 1]
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                let app = AppModel.shared
+                app.scripts.open(name)
+                app.scripts.run()
+                app.tab = .code
+            }
+        }
         if args.contains("--show") {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { Show.shared.start() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { AppModel.shared.toggleShow() }
         }
     }
 

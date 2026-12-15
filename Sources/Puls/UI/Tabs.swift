@@ -401,6 +401,7 @@ struct TabsView: View {
             switch app.tab {
             case .library: BrowserView()
             case .stage: StagePanel()
+            case .code: CodePanel()
             case .midi: MidiPanel()
             case .settings: SettingsPanel()
             }

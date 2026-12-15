@@ -75,6 +75,19 @@ final class Synth {
     private var eventCount = 0
     private let local: UnsafeMutablePointer<Event>
 
+    /// A note start or end that is due at a transport beat, so it lands on the sample.
+    private struct Timed {
+        var beat: Double
+        var note: Int32
+        var vel: Float      // 0 = note off
+    }
+    private let timedIn = UnsafeMutablePointer<Timed>.allocate(capacity: 256)
+    private var timedInCount = 0
+    private let timed = UnsafeMutablePointer<Timed>.allocate(capacity: 1024)
+    private var timedCount = 0
+    /// Set by the mixer when the transport restarts: anything still waiting is out of date.
+    var dropScheduled = false
+
     // Arpeggiator state, owned by the audio thread.
     private var held = [Int](repeating: 0, count: 32)
     private var heldCount = 0
@@ -111,6 +124,31 @@ final class Synth {
         os_unfair_lock_lock(&lock)
         if eventCount < 256 { events[eventCount] = e; eventCount += 1 }
         os_unfair_lock_unlock(&lock)
+    }
+
+    /// Plays a note at a transport beat, sample-accurately, whatever the caller's own timing.
+    func schedule(note: Int, velocity: Float, at beat: Double, length: Double) {
+        os_unfair_lock_lock(&lock)
+        if timedInCount < 254 {
+            timedIn[timedInCount] = Timed(beat: beat, note: Int32(note), vel: max(0.01, velocity))
+            timedIn[timedInCount + 1] = Timed(beat: beat + max(0.02, length), note: Int32(note), vel: 0)
+            timedInCount += 2
+        }
+        os_unfair_lock_unlock(&lock)
+    }
+
+    private func fireTimed(until beat: Double) {
+        var i = 0
+        while i < timedCount {
+            if timed[i].beat <= beat {
+                let e = timed[i]
+                timedCount -= 1
+                timed[i] = timed[timedCount]
+                if e.vel > 0 { startVoice(Int(e.note), e.vel) } else { releaseVoice(Int(e.note)) }
+            } else {
+                i += 1
+            }
+        }
     }
 
     func noteOn(_ note: Int, velocity: Float) { push(Event(kind: 1, note: Int32(note), vel: velocity)) }
@@ -261,6 +299,15 @@ final class Synth {
             count = eventCount
             if count > 0 { memcpy(local, events, count * MemoryLayout<Event>.stride) }
             eventCount = 0
+            if dropScheduled {
+                dropScheduled = false
+                for i in 0..<timedCount where timed[i].vel == 0 { releaseVoice(Int(timed[i].note)) }
+                timedCount = 0
+            }
+            let incoming = min(timedInCount, 1024 - timedCount)
+            if incoming > 0 { memcpy(timed + timedCount, timedIn, incoming * MemoryLayout<Timed>.stride) }
+            timedCount += incoming
+            timedInCount = 0
             os_unfair_lock_unlock(&lock)
         }
         for i in 0..<count { handle(local[i]) }
@@ -289,6 +336,7 @@ final class Synth {
         while done < n {
             let m = min(16, n - done)
             runArp(beat: clock.beat + Double(done) * clock.beatsPerSample)
+            if timedCount > 0 { fireTimed(until: clock.transport + Double(done) * clock.beatsPerSample) }
             lfoPhase += p.lfoRate / sr * Float(m)
             if lfoPhase >= 1 { lfoPhase -= 1 }
             let lfo = sinf(2 * .pi * lfoPhase)

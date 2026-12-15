@@ -39,8 +39,11 @@ struct TrackAnalysis {
     /// this track. A slice is then coloured by how it differs from the track's usual sound, so a kick,
     /// a hat and a bass note stand apart even in a track that is mostly bass.
     var balance: (low: Float, mid: Float, high: Float) = (1, 1, 1)
-    /// Which mixture of bass, middle and top each point of the overview is (see `Spectrum` in the deck view).
-    var overviewMix: [UInt8] = []
+    /// The three bands along the whole track, one value per point of the overview, each already
+    /// measured against its own usual level (about 1 where the band is as strong as usual).
+    var overviewLow: [Float] = []
+    var overviewMid: [Float] = []
+    var overviewHigh: [Float] = []
 }
 
 final class FFT {
@@ -149,10 +152,6 @@ enum TrackLoader {
         return a
     }
 
-    /// Set by the screen's side: how three band levels become one of the waveform's colours. Kept as a
-    /// hook so the audio code does not need to know about colours.
-    static var mixture: (Float, Float, Float) -> Int = { _, _, _ in 0 }
-
     private static func waveform(_ t: TrackBuffer, _ a: inout TrackAnalysis) {
         let sr = Float(t.sampleRate)
         let bin = max(32, Int((t.sampleRate / 375).rounded()))
@@ -195,21 +194,24 @@ enum TrackLoader {
 
         let points = 1200
         var ov = [Float](repeating: 0, count: points)
-        var mix = [UInt8](repeating: 0, count: points)
+        var ovLow = [Float](repeating: 0, count: points), ovMid = ovLow, ovHigh = ovLow
         if count > 0 {
             for p in 0..<points {
                 let s = p * count / points, e = max(s + 1, (p + 1) * count / points)
                 var m: Float = 0, l: Float = 0, mi: Float = 0, hi: Float = 0
+                var n: Float = 0
                 for b in s..<min(e, count) {
                     m = max(m, low[b], mid[b] * 0.9, high[b] * 0.8)
-                    l = max(l, low[b]); mi = max(mi, mid[b]); hi = max(hi, high[b])
+                    // The average over the stretch, not its loudest moment: a hat in every bar must not
+                    // paint the whole track as treble.
+                    l += low[b]; mi += mid[b]; hi += high[b]; n += 1
                 }
                 ov[p] = m
-                mix[p] = UInt8(TrackLoader.mixture(l * balance.low, mi * balance.mid, hi * balance.high))
+                if n > 0 { ovLow[p] = l / n * balance.low; ovMid[p] = mi / n * balance.mid; ovHigh[p] = hi / n * balance.high }
             }
         }
         a.overview = ov
-        a.overviewMix = mix
+        a.overviewLow = ovLow; a.overviewMid = ovMid; a.overviewHigh = ovHigh
     }
 
     /// Samples between the start of an analysis frame and the onset that frame reports.

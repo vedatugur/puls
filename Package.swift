@@ -18,9 +18,21 @@ let package = Package(
                 .define("LINK_PLATFORM_MACOSX", to: "1"),
             ]
         ),
+        // Steinberg's VST3 SDK (MIT), hosting side only, with a plain C face. Sources in Vendor/vst3.
+        .target(
+            name: "CVST3",
+            path: "Sources/CVST3",
+            publicHeadersPath: "include",
+            cxxSettings: [
+                .headerSearchPath("../../Vendor/vst3"),
+                .define("RELEASE", to: "1"),
+                .unsafeFlags(["-fobjc-arc", "-Wno-everything"]),
+            ],
+            linkerSettings: [.linkedFramework("Cocoa")]
+        ),
         .executableTarget(
             name: "Puls",
-            dependencies: ["CSupport", "CLink"],
+            dependencies: ["CSupport", "CLink", "CVST3"],
             path: "Sources/Puls",
             swiftSettings: [
                 .swiftLanguageMode(.v5),

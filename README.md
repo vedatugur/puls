@@ -200,10 +200,10 @@ eklentilerin ayarları oturumla birlikte saklanır. VST3 henüz yok.
 
 ## Dalga formunun renkleri
 
-Dalga formu içeriğine göre renklenir: bas ağırlıklı dilimler kırmızı-turuncu, orta frekanslar yeşil,
-tizler mavi, karışımlar aradaki renkler. Renk, parçanın kendi ortalamasına göre seçilir; böylece çoğu
-bas olan bir parçada bile kick, hat ve bas notası birbirinden ayrılır. Yükseklik ses düzeyidir. Alttaki
-genel bakış şeridi aynı renkleri kullanır, çalınmış kısmı kararır.
+Dalga formu üst üste üç şekilden oluşur: kırmızı bas, yeşil orta frekanslar, mavi tizler. Her şeklin
+yüksekliği o bandın o andaki miktarıdır (parçanın kendi olağan düzeyine göre), yani bir break kırmızının
+çekildiği, bir yükseliş mavinin büyüdüğü yerdir. Alttaki genel bakış şeridi aynı üç şekli ve aynı renkleri
+kullanır; parçanın neresinde bas olduğu bir bakışta görülür. Çalınmış kısım kararır.
 
 ## Kısa notlar
 

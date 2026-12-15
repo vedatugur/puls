@@ -68,7 +68,6 @@ struct PulsApp: App {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
-        TrackLoader.mixture = Spectrum.bucket
         let args = CommandLine.arguments
         NSApp.setActivationPolicy(.regular)
         // The control test works on its own window from the back: it must not take the screen.
@@ -132,6 +131,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 if let info = p.instruments.first(where: { $0.name == name }) { p.load("instrument", info) }
                 AppModel.shared.tab = .plugins
             }
+        }
+        if let path = value("--load") {
+            // Loads a file on deck A and plays it, to look at its waveform.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { AppModel.shared.load(URL(fileURLWithPath: path), deck: 0) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 9.0) { let d = AppModel.shared.decks[0]; d.deck.seek(Double(d.deck.frames) * 0.3); d.togglePlay() }
         }
         if args.contains("--gridedit") { DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { AppModel.shared.decks[0].gridEdit = true; AppModel.shared.decks[0].zoom = 4 } }
         if args.contains("--learn") { DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { AppModel.shared.midi.learning = true } }

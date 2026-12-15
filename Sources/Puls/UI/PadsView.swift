@@ -142,6 +142,41 @@ struct PadsView: View {
                 }
                 .help("How many beats a change of snapshot takes: 0 at once, 8 gliding over two bars")
                 Text("beats").font(.system(size: 9.5, weight: .medium)).foregroundStyle(Theme.faint)
+            } else if pads.mode == .notes {
+                // Which instrument the pads play, where the bottom-left pad starts, and the scale they climb.
+                Menu {
+                    ForEach(app.instruments) { instrument in
+                        Button((instrument.index == pads.noteInstrument.index ? "✓ " : "   ") + instrument.name) { pads.noteTarget = instrument.index; app.saveSoon() }
+                    }
+                } label: {
+                    Text("→ " + pads.noteInstrument.name + " ▾").font(Theme.label(9.5)).foregroundStyle(.black).lineLimit(1).minimumScaleFactor(0.7)
+                        .padding(.horizontal, 6).frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(Zone.synth.color)).contentShape(Rectangle())
+                }
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+                .help("The instrument the pads play. Each instrument has its own sound and its own out (ROUTING tab).")
+                Chip(text: "−") { pads.noteRoot = max(0, pads.noteRoot - 12); app.saveSoon() }.frame(width: 22).help("An octave down")
+                Menu {
+                    ForEach(0..<12, id: \.self) { n in
+                        Button(((pads.noteRoot % 12) == n ? "✓ " : "   ") + PadsModel.noteNames[n]) { pads.noteRoot = pads.noteRoot / 12 * 12 + n; app.saveSoon() }
+                    }
+                } label: {
+                    Text(PadsModel.noteName(pads.noteRoot) + " ▾").font(Theme.label(9.5)).foregroundStyle(Theme.text)
+                        .padding(.horizontal, 5).frame(maxHeight: .infinity).background(KeyFace()).contentShape(Rectangle())
+                }
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                .help("The note of the bottom-left pad: the scale starts here")
+                Chip(text: "+") { pads.noteRoot = min(96, pads.noteRoot + 12); app.saveSoon() }.frame(width: 22).help("An octave up")
+                Menu {
+                    ForEach(PadsModel.scales.indices, id: \.self) { i in
+                        Button((pads.noteScale == i ? "✓ " : "   ") + PadsModel.scales[i].name) { pads.noteScale = i; app.saveSoon() }
+                    }
+                } label: {
+                    Text(PadsModel.scales[pads.noteScale].name + " ▾").font(Theme.label(9.5)).foregroundStyle(Theme.text).lineLimit(1)
+                        .padding(.horizontal, 5).frame(maxHeight: .infinity).background(KeyFace()).contentShape(Rectangle())
+                }
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                .help("The scale the pads climb: every pad is in key. White pads are the scale's first note.")
             } else {
             Pad(trigger: pads.run, label: pads.running ? "■ STOP" : "▶ PLAY").frame(width: 50)
                 .help("Run or stop the sequencer; it takes its tempo from the playing deck")

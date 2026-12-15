@@ -297,7 +297,7 @@ final class ScriptEngine {
         put("_padMode", { [weak self] (mode: String) in
             // Which face the pads show is the performer's screen: a file only changes it while it is allowed to guide.
             guard let self, self.app.tutor.guiding else { return }
-            let wanted = ["drum": PadsModel.Mode.drum, "davul": .drum, "cue": .drum, "fx": .fx, "stage": .stage, "sahne": .stage, "steps": .steps, "dizi": .steps]
+            let wanted = ["drum": PadsModel.Mode.drum, "davul": .drum, "cue": .drum, "fx": .fx, "stage": .stage, "sahne": .stage, "steps": .steps, "dizi": .steps, "notes": .notes, "keys": .notes]
             if let m = wanted[mode.lowercased()] { self.app.pads.mode = m }
         } as @convention(block) (String) -> Void)
 

@@ -281,6 +281,7 @@ struct Session: Codable {
     var seq: SeqState?
     var padMode = 0
     var padRepeat = 1
+    var padNotes: [Int] = []
     var outs: [SavedOut] = []
     var instruments: [SavedInstrument] = []
     var routes: [Int] = [0, 1, 3, 4]
@@ -324,6 +325,7 @@ struct Session: Codable {
         seq = try? c.decodeIfPresent(SeqState.self, forKey: .seq)
         padMode = get(.padMode, padMode)
         padRepeat = get(.padRepeat, padRepeat)
+        padNotes = get(.padNotes, padNotes)
     }
 }
 

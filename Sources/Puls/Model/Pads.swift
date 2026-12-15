@@ -7,11 +7,11 @@ import Observation
 @Observable
 final class PadsModel {
     enum Mode: Int, CaseIterable {
-        case drum, cue, fx, stage, steps
+        case drum, cue, fx, stage, steps, notes
 
         /// The faces the pads offer. Hot cues have their own row of buttons on each deck, so the
         /// pads no longer double them; `cue` stays only so an older session still reads.
-        static let shown: [Mode] = [.steps, .drum, .fx, .stage]
+        static let shown: [Mode] = [.steps, .drum, .notes, .fx, .stage]
 
         /// One line under the selector saying what the pads do in this face.
         var hint: String {
@@ -20,6 +20,7 @@ final class PadsModel {
             case .drum: "Each pad is a sound. Right-click: change the sound's character"
             case .fx: "Each row is an effect unit: press to switch an effect on or off"
             case .stage: "Top row: scenes; below: saved snapshots. Press and the desk goes to that state"
+            case .notes: "Each pad is a note of the instrument picked below: the pads are a keyboard for it"
             case .cue: ""
             }
         }
@@ -31,6 +32,7 @@ final class PadsModel {
             case .fx: "FX"
             case .stage: "STAGE"
             case .steps: "STEPS"
+            case .notes: "NOTES"
             }
         }
     }
@@ -48,12 +50,34 @@ final class PadsModel {
     var custom = [String](repeating: "", count: DrumMachine.padCount)
     /// Bumped whenever a step changes, so the grid redraws.
     var gridVersion = 0
+    /// The NOTES face: the instrument the pads play, the note of the bottom-left pad, and the scale
+    /// the sixteen pads climb.
+    var noteTarget = 0
+    var noteRoot = 48
+    var noteScale = 2
+    static let scales: [(name: String, steps: [Int])] = [
+        ("Chromatic", [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]), ("Major", [0, 2, 4, 5, 7, 9, 11]), ("Minor", [0, 2, 3, 5, 7, 8, 10]),
+        ("Minor pentatonic", [0, 3, 5, 7, 10]), ("Major pentatonic", [0, 2, 4, 7, 9]), ("Dorian", [0, 2, 3, 5, 7, 9, 10]), ("Harmonic minor", [0, 2, 3, 5, 7, 8, 11]),
+    ]
+    static let noteNames = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"]
+    static func noteName(_ note: Int) -> String { noteNames[((note % 12) + 12) % 12] + "\(note / 12 - 1)" }
+
+    /// The note a pad plays on the NOTES face: the pads climb the scale from the bottom-left one.
+    func note(of pad: Int) -> Int {
+        let steps = PadsModel.scales[min(max(0, noteScale), PadsModel.scales.count - 1)].steps
+        return min(127, noteRoot + 12 * (pad / steps.count) + steps[pad % steps.count])
+    }
+
+    /// The instrument the NOTES face plays (the first, if the one picked is gone).
+    var noteInstrument: InstrumentModel { app.instrument(noteTarget) ?? app.instruments[0] }
 
     @ObservationIgnored let drums: DrumMachine
     @ObservationIgnored private(set) var triggers: [Trigger] = []
     @ObservationIgnored private(set) var run: Trigger!
     @ObservationIgnored var samplePaths = [String](repeating: "", count: DrumMachine.padCount)
     @ObservationIgnored private var punched: [Int: [(unit: Int, slot: Int)]] = [:]
+    /// The instrument each held pad of the NOTES face is sounding on.
+    @ObservationIgnored private var playing: [Int: Int] = [:]
     @ObservationIgnored private var seen = [Int](repeating: 0, count: DrumMachine.padCount)
     @ObservationIgnored private var struck = [Double](repeating: -10, count: DrumMachine.padCount)
     @ObservationIgnored private var app: AppModel { AppModel.shared }
@@ -96,6 +120,7 @@ final class PadsModel {
             // The first free pad offers to keep the surface as it is now.
             return k < count ? app.snapshots.names[k] : (k == count ? "+ SAVE" : "")
         case .steps: return "\(stepIndex(pad) + 1)"
+        case .notes: return PadsModel.noteName(note(of: pad))
         }
     }
 
@@ -106,6 +131,8 @@ final class PadsModel {
             return [Color(hue: 0.02, saturation: 0.85, brightness: 1), Color(hue: 0.13, saturation: 0.85, brightness: 1),
                     Color(hue: 0.33, saturation: 0.7, brightness: 0.95), Color(hue: 0.55, saturation: 0.75, brightness: 1)][family]
         case .cue: return pad < 8 ? Zone.deckA.color : Zone.deckB.color
+        // The scale's own first note stands out in every octave.
+        case .notes: return (note(of: pad) - noteRoot) % 12 == 0 ? Color.white : Zone.synth.color
         case .fx: return pad / 4 < Zone.effects.count ? Zone.effects[pad / 4].color : .gray
         case .stage: return pad >= 12 ? Zone.stage.color : Color(hue: 0.62, saturation: 0.5, brightness: 1)
         }
@@ -126,6 +153,7 @@ final class PadsModel {
             let k = snapshotIndex(pad)
             return k < app.snapshots.names.count && app.snapshots.names[k] == app.snapshots.last
         case .steps: return drums.step(selected, stepIndex(pad)) > 0
+        case .notes: return noteInstrument.synth.engine.isNoteActive(note(of: pad))
         }
     }
 
@@ -139,7 +167,7 @@ final class PadsModel {
         return max(0, min(1, exp(-(now - struck[pad]) * 7)))
     }
 
-    func enabled(_ pad: Int) -> Bool { mode == .drum || mode == .steps || mode == .cue || !label(pad).isEmpty }
+    func enabled(_ pad: Int) -> Bool { mode == .drum || mode == .steps || mode == .cue || mode == .notes || !label(pad).isEmpty }
 
     // MARK: Pressing
 
@@ -179,6 +207,10 @@ final class PadsModel {
                     _ = app.snapshots.save("An \(n)")
                 }
             }
+        case .notes:
+            // A pad is a key of the instrument: held as long as the pad is.
+            noteInstrument.synth.noteDown(key: 20_000 + pad, note: note(of: pad), velocity: max(0.3, velocity))
+            playing[pad] = noteInstrument.index
         case .steps:
             let step = min(drums.length(drums.editPattern) - 1, stepIndex(pad) + stepBar * DrumMachine.stepCount)
             drums.setStep(selected, step, drums.step(selected, step) > 0 ? 0 : UInt8(max(40, min(127, velocity * 127))))
@@ -190,6 +222,7 @@ final class PadsModel {
 
     private func release(_ pad: Int) {
         drums.held[pad] = 0
+        if let index = playing.removeValue(forKey: pad) { app.instrument(index)?.synth.noteUp(key: 20_000 + pad) }
         if let turned = punched.removeValue(forKey: pad) {
             for t in turned { app.setSlot(t.unit, t.slot, on: false) }
         }

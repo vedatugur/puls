@@ -224,7 +224,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if args.contains("--codewin") { DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { AppModel.shared.codeExpanded = true } }
         if args.contains("--allpads") { DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { AppModel.shared.seq.allPads = true } }
         if let name = value("--pads") {
-            let wanted = ["dizi": PadsModel.Mode.steps, "davul": .drum, "fx": .fx, "sahne": .stage]
+            let wanted = ["dizi": PadsModel.Mode.steps, "davul": .drum, "fx": .fx, "sahne": .stage, "notes": .notes]
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { if let m = wanted[name] { AppModel.shared.pads.mode = m } }
         }
         if let i = args.firstIndex(of: "--bpm"), i + 1 < args.count, let bpm = Double(args[i + 1]) { AppModel.shared.setManualBPM(bpm) }

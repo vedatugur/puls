@@ -1047,6 +1047,30 @@ enum SelfTest {
                   "eklendi: \(made), out silinince geri döndü: \(back)")
         }
 
+        // The pads as a keyboard: on the NOTES face a pad holds a note of the instrument it is turned to,
+        // every pad is in the scale, and letting go ends the note.
+        do {
+            let app = AppModel.shared
+            let pads = app.pads
+            let was = pads.mode
+            let second = app.addInstrument()
+            pads.mode = .notes
+            pads.noteTarget = second?.index ?? 0
+            pads.noteRoot = 57; pads.noteScale = 2          // A minor from A3
+            let notes = (0..<16).map { pads.note(of: $0) }
+            let inKey = notes.allSatisfy { [0, 2, 3, 5, 7, 8, 10].contains(($0 - 57) % 12) } && notes[0] == 57 && notes[7] == 69 && notes == notes.sorted()
+            pads.triggers[2].press()
+            for _ in 0..<8 { app.mixer.render(block, l, r, cueL: nil, cueR: nil) }
+            let held = app.mixer.instrument(1)?.engine.isNoteActive(60) == true && !app.mixer.synth.isNoteActive(60) && pads.lit(2)
+            pads.triggers[2].release()
+            for _ in 0..<8 { app.mixer.render(block, l, r, cueL: nil, cueR: nil) }
+            let let_go = app.mixer.instrument(1)?.engine.isNoteActive(60) == false
+            pads.mode = was
+            if let second { app.removeInstrument(second.index) }
+            check("pads play notes on an instrument", inKey && held && let_go && pads.noteInstrument.index == 0,
+                  "gamda: \(inKey) (\(notes.prefix(8).map { PadsModel.noteName($0) }.joined(separator: " "))), ikinci enstrümanda tutuldu: \(held), bırakınca sustu: \(let_go)")
+        }
+
         // A key of the computer keyboard connected to a button presses it; on a knob it holds it at full.
         do {
             let midi = AppModel.shared.midi

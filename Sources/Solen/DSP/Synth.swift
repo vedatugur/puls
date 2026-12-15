@@ -1,0 +1,359 @@
+import Foundation
+import os
+
+/// Everything the synth panel can change. Written on the main thread, read on the audio thread.
+final class SynthParams {
+    var osc1Wave = 0            // 0 saw, 1 square, 2 triangle, 3 sine
+    var osc2Wave = 0
+    var osc2Semi: Float = 0     // -24...24
+    var osc2Detune: Float = 8   // cents
+    var oscMix: Float = 0.5     // 0 = osc1 only, 1 = osc2 only
+    var pulseWidth: Float = 0.5
+    var sub: Float = 0.3
+    var noise: Float = 0
+    var unison = 1              // 1...5
+    var spread: Float = 0.35
+    var cutoff: Float = 0.55    // normalized, 30 Hz ... 18 kHz
+    var reso: Float = 0.25
+    var envAmount: Float = 0.45
+    var keyTrack: Float = 0.5
+    var fA: Float = 0.005, fD: Float = 0.25, fS: Float = 0.3, fR: Float = 0.3
+    var aA: Float = 0.004, aD: Float = 0.3, aS: Float = 0.8, aR: Float = 0.25
+    var lfoRate: Float = 5      // Hz
+    var lfoPitch: Float = 0     // 0...1 => up to one semitone
+    var lfoCutoff: Float = 0    // 0...1 => up to three octaves
+    var glide: Float = 0        // seconds
+    var volume: Float = 0.7
+    var bend: Float = 0         // -1...1 => two semitones
+    var mod: Float = 0          // mod wheel, adds vibrato
+    var arpOn = false
+    var arpMode = 0             // 0 up, 1 down, 2 up-down, 3 random
+    var arpRate = 2             // index into Synth.arpBeats
+    var arpOctaves = 1
+    var arpLatch = false
+}
+
+final class Synth {
+    static let voiceCount = 8
+    static let arpBeats: [Double] = [1, 0.5, 0.25, 0.125]
+    static let arpNames = ["1/4", "1/8", "1/16", "1/32"]
+
+    struct Voice {
+        var active = false
+        var gate = false
+        var note = 60
+        var vel: Float = 1
+        var freq: Float = 440
+        var target: Float = 440
+        var subPh: Float = 0
+        var amp: Float = 0
+        var ampStage = 0
+        var fenv: Float = 0
+        var fStage = 0
+        var s1: Float = 0, s2: Float = 0, s3: Float = 0, s4: Float = 0
+        var age = 0
+        var pan: Float = 0
+    }
+
+    private struct Event {
+        var kind: UInt8      // 0 off, 1 on, 2 all off
+        var note: Int32
+        var vel: Float
+    }
+
+    let params = SynthParams()
+    private var sr: Float
+    private let voices: UnsafeMutablePointer<Voice>
+    private let phases: UnsafeMutablePointer<Float>   // voice * 10: five unison phases per oscillator
+    private var noise = Noise()
+    private var lfoPhase: Float = 0
+    private var lastFreq: Float = 440
+    private var counter = 0
+
+    private var lock = os_unfair_lock_s()
+    private let events: UnsafeMutablePointer<Event>
+    private var eventCount = 0
+    private let local: UnsafeMutablePointer<Event>
+
+    // Arpeggiator state, owned by the audio thread.
+    private var held = [Int](repeating: 0, count: 32)
+    private var heldCount = 0
+    private var physicalDown = 0
+    private var arpStep = -1
+    private var arpIndex = 0
+    private var arpDir = 1
+    private var arpNote = -1
+
+    /// Notes currently sounding, one bit per MIDI note. Read by the keyboard view.
+    private(set) var activeLow: UInt64 = 0
+    private(set) var activeHigh: UInt64 = 0
+    /// Notes the audio thread started (arpeggiator included), for the visuals.
+    let flashes = UnsafeMutablePointer<Int32>.allocate(capacity: 64)
+    private(set) var flashCount = 0
+
+    init(sr: Float) {
+        self.sr = sr
+        voices = .allocate(capacity: Synth.voiceCount)
+        voices.initialize(repeating: Voice(), count: Synth.voiceCount)
+        for i in 0..<Synth.voiceCount { voices[i].pan = (i % 2 == 0 ? -1 : 1) * Float(i / 2 + 1) * 0.12 }
+        phases = allocFloats(Synth.voiceCount * 10)
+        for i in 0..<(Synth.voiceCount * 10) { phases[i] = Float(i) * 0.137 - Float(Int(Float(i) * 0.137)) }
+        events = .allocate(capacity: 256)
+        local = .allocate(capacity: 256)
+        flashes.initialize(repeating: 0, count: 64)
+    }
+
+    func setSampleRate(_ v: Float) { sr = v }
+
+    // MARK: Events (any thread)
+
+    private func push(_ e: Event) {
+        os_unfair_lock_lock(&lock)
+        if eventCount < 256 { events[eventCount] = e; eventCount += 1 }
+        os_unfair_lock_unlock(&lock)
+    }
+
+    func noteOn(_ note: Int, velocity: Float) { push(Event(kind: 1, note: Int32(note), vel: velocity)) }
+    func noteOff(_ note: Int) { push(Event(kind: 0, note: Int32(note), vel: 0)) }
+    func allNotesOff() { push(Event(kind: 2, note: 0, vel: 0)) }
+
+    func isNoteActive(_ note: Int) -> Bool {
+        note < 64 ? (activeLow >> UInt64(note)) & 1 == 1 : (activeHigh >> UInt64(note - 64)) & 1 == 1
+    }
+
+    // MARK: Voice handling (audio thread)
+
+    @inline(__always) private func hz(_ note: Float) -> Float { 440 * powf(2, (note - 69) / 12) }
+
+    private func startVoice(_ note: Int, _ vel: Float) {
+        var pick = -1
+        var oldest = -1, oldestAge = Int.max
+        var oldestReleased = -1, oldestReleasedAge = Int.max
+        for i in 0..<Synth.voiceCount {
+            let v = voices[i]
+            if !v.active { pick = i; break }
+            if v.age < oldestAge { oldestAge = v.age; oldest = i }
+            if !v.gate && v.age < oldestReleasedAge { oldestReleasedAge = v.age; oldestReleased = i }
+        }
+        if pick < 0 { pick = oldestReleased >= 0 ? oldestReleased : oldest }
+        counter += 1
+        let f = hz(Float(note))
+        let wasActive = voices[pick].active
+        voices[pick].active = true
+        voices[pick].gate = true
+        voices[pick].note = note
+        voices[pick].vel = vel
+        voices[pick].target = f
+        voices[pick].freq = params.glide > 0.001 ? lastFreq : f
+        voices[pick].ampStage = 1
+        voices[pick].fStage = 1
+        voices[pick].age = counter
+        if !wasActive {
+            voices[pick].amp = 0; voices[pick].fenv = 0
+            voices[pick].s1 = 0; voices[pick].s2 = 0; voices[pick].s3 = 0; voices[pick].s4 = 0
+        }
+        lastFreq = f
+        flashes[flashCount & 63] = Int32(note) | (Int32(vel * 127) << 8)
+        flashCount &+= 1
+    }
+
+    private func releaseVoice(_ note: Int) {
+        for i in 0..<Synth.voiceCount where voices[i].active && voices[i].gate && voices[i].note == note {
+            voices[i].gate = false
+            voices[i].ampStage = 4
+            voices[i].fStage = 4
+        }
+    }
+
+    private func handle(_ e: Event) {
+        let arp = params.arpOn
+        switch e.kind {
+        case 1:
+            let n = Int(e.note)
+            if arp {
+                if physicalDown == 0 && params.arpLatch { heldCount = 0 }
+                physicalDown += 1
+                if heldCount < 32 && !held[0..<heldCount].contains(n) {
+                    held[heldCount] = n; heldCount += 1
+                    held[0..<heldCount].sort()
+                }
+            } else {
+                startVoice(n, e.vel)
+            }
+        case 0:
+            let n = Int(e.note)
+            if arp {
+                physicalDown = max(0, physicalDown - 1)
+                if !params.arpLatch, let idx = held[0..<heldCount].firstIndex(of: n) {
+                    for j in idx..<(heldCount - 1) { held[j] = held[j + 1] }
+                    heldCount -= 1
+                }
+            } else {
+                releaseVoice(n)
+            }
+        default:
+            for i in 0..<Synth.voiceCount where voices[i].gate {
+                voices[i].gate = false; voices[i].ampStage = 4; voices[i].fStage = 4
+            }
+            heldCount = 0; physicalDown = 0
+        }
+    }
+
+    private func runArp(beat: Double) {
+        guard params.arpOn else {
+            if arpNote >= 0 { releaseVoice(arpNote); arpNote = -1 }
+            if heldCount > 0 { heldCount = 0; physicalDown = 0 }
+            arpStep = -1
+            return
+        }
+        let len = Synth.arpBeats[min(3, max(0, params.arpRate))]
+        let pos = beat / len
+        let step = Int(pos.rounded(.down))
+        let frac = pos - Double(step)
+        if arpNote >= 0 && (frac > 0.6 || heldCount == 0) { releaseVoice(arpNote); arpNote = -1 }
+        guard step != arpStep else { return }
+        arpStep = step
+        guard heldCount > 0 else { arpIndex = 0; return }
+        if arpNote >= 0 { releaseVoice(arpNote); arpNote = -1 }
+        let total = heldCount * max(1, params.arpOctaves)
+        switch params.arpMode {
+        case 0: arpIndex = (arpIndex + 1) % total
+        case 1: arpIndex = (arpIndex - 1 + total) % total
+        case 2:
+            if total == 1 { arpIndex = 0 } else {
+                if arpIndex + arpDir >= total || arpIndex + arpDir < 0 { arpDir = -arpDir }
+                arpIndex = min(total - 1, max(0, arpIndex + arpDir))
+            }
+        default: arpIndex = Int((noise.next() * 0.5 + 0.5) * Float(total)) % total
+        }
+        let idx = min(arpIndex, total - 1)
+        let n = held[idx % heldCount] + 12 * (idx / heldCount)
+        arpNote = min(127, n)
+        startVoice(arpNote, 0.85)
+    }
+
+    // MARK: Render
+
+    @inline(__always) private func blep(_ t: Float, _ dt: Float) -> Float {
+        if t < dt { let x = t / dt; return x + x - x * x - 1 }
+        if t > 1 - dt { let x = (t - 1) / dt; return x * x + x + x + 1 }
+        return 0
+    }
+
+    @inline(__always) private func osc(_ wave: Int, _ t: Float, _ dt: Float, _ pw: Float) -> Float {
+        switch wave {
+        case 0: return 2 * t - 1 - blep(t, dt)
+        case 1:
+            var v: Float = t < pw ? 1 : -1
+            v += blep(t, dt)
+            var t2 = t + 1 - pw; if t2 >= 1 { t2 -= 1 }
+            v -= blep(t2, dt)
+            return v
+        case 2: return 4 * abs(t - 0.5) - 1
+        default: return sinf(2 * .pi * t)
+        }
+    }
+
+    func render(_ outL: UnsafeMutablePointer<Float>, _ outR: UnsafeMutablePointer<Float>, _ n: Int, clock: BeatClock) {
+        memset(outL, 0, n * 4); memset(outR, 0, n * 4)
+        var count = 0
+        if os_unfair_lock_trylock(&lock) {
+            count = eventCount
+            if count > 0 { memcpy(local, events, count * MemoryLayout<Event>.stride) }
+            eventCount = 0
+            os_unfair_lock_unlock(&lock)
+        }
+        for i in 0..<count { handle(local[i]) }
+
+        let p = params
+        let w1 = p.osc1Wave, w2 = p.osc2Wave
+        let uni = min(5, max(1, p.unison))
+        let uniGain = 1 / sqrtf(Float(uni))
+        let mixA = cosf(p.oscMix * .pi / 2), mixB = sinf(p.oscMix * .pi / 2)
+        let aInc = 1 / max(0.0005, p.aA) / sr
+        let aDec = 1 - expf(-4 / (max(0.002, p.aD) * sr))
+        let aRel = 1 - expf(-4 / (max(0.004, p.aR) * sr))
+        let fInc = 1 / max(0.0005, p.fA) / sr
+        let fDec = 1 - expf(-4 / (max(0.002, p.fD) * sr))
+        let fRel = 1 - expf(-4 / (max(0.004, p.fR) * sr))
+        let baseCut = 30 * powf(600, p.cutoff)
+        let fb = p.reso * 4.1
+        let resoComp = 1 + p.reso * 1.6
+        let osc2Ratio = powf(2, (p.osc2Semi + p.osc2Detune / 100) / 12)
+        let bendRatio = powf(2, p.bend * 2 / 12)
+        let glideCoef: Float = p.glide > 0.001 ? 1 - expf(-16 / (p.glide * sr)) : 1
+        let pw = clampf(p.pulseWidth, 0.05, 0.95)
+
+        var done = 0
+        var lowBits: UInt64 = 0, highBits: UInt64 = 0
+        while done < n {
+            let m = min(16, n - done)
+            runArp(beat: clock.beat + Double(done) * clock.beatsPerSample)
+            lfoPhase += p.lfoRate / sr * Float(m)
+            if lfoPhase >= 1 { lfoPhase -= 1 }
+            let lfo = sinf(2 * .pi * lfoPhase)
+            let vib = powf(2, lfo * (p.lfoPitch + p.mod * 0.5) / 12)
+            for vi in 0..<Synth.voiceCount where voices[vi].active {
+                var v = voices[vi]
+                v.freq += (v.target - v.freq) * glideCoef
+                let f = v.freq * bendRatio * vib
+                let track = powf(2, Float(v.note - 60) / 12 * p.keyTrack)
+                var cut = baseCut * track * powf(2, p.envAmount * v.fenv * 7 + lfo * p.lfoCutoff * 3 + (v.vel - 0.7) * 1.2)
+                cut = clampf(cut, 20, sr * 0.3)
+                let g = min(0.92, 1 - expf(-2 * .pi * cut / sr))
+                let dt1 = f / sr, dt2 = f * osc2Ratio / sr
+                let ph = phases + vi * 10
+                let panL = cosf((v.pan * p.spread + 1) * .pi / 4), panR = sinf((v.pan * p.spread + 1) * .pi / 4)
+                let ol = outL + done, orr = outR + done
+                for i in 0..<m {
+                    switch v.ampStage {
+                    case 1: v.amp += aInc; if v.amp >= 1 { v.amp = 1; v.ampStage = 2 }
+                    case 2: v.amp += (p.aS - v.amp) * aDec
+                    case 4: v.amp -= v.amp * aRel; if v.amp < 0.0004 { v.amp = 0; v.ampStage = 0; v.active = false }
+                    default: break
+                    }
+                    switch v.fStage {
+                    case 1: v.fenv += fInc; if v.fenv >= 1 { v.fenv = 1; v.fStage = 2 }
+                    case 2: v.fenv += (p.fS - v.fenv) * fDec
+                    case 4: v.fenv -= v.fenv * fRel
+                    default: break
+                    }
+                    var a: Float = 0, b: Float = 0
+                    for u in 0..<uni {
+                        let det: Float = uni == 1 ? 1 : 1 + (Float(u) / Float(uni - 1) - 0.5) * p.spread * 0.035
+                        var t1 = ph[u] + dt1 * det; if t1 >= 1 { t1 -= 1 }
+                        ph[u] = t1
+                        a += osc(w1, t1, dt1 * det, pw)
+                        var t2 = ph[5 + u] + dt2 * det; if t2 >= 1 { t2 -= 1 }
+                        ph[5 + u] = t2
+                        b += osc(w2, t2, dt2 * det, pw)
+                    }
+                    v.subPh += dt1 * 0.5; if v.subPh >= 1 { v.subPh -= 1 }
+                    var x = (a * mixA + b * mixB) * uniGain * 0.5
+                    x += sinf(2 * .pi * v.subPh) * p.sub * 0.7
+                    x += noise.next() * p.noise * 0.4
+                    let input = fastTanh(x - fb * v.s4)
+                    v.s1 += g * (input - v.s1)
+                    v.s2 += g * (v.s1 - v.s2)
+                    v.s3 += g * (v.s2 - v.s3)
+                    v.s4 += g * (v.s3 - v.s4)
+                    let y = v.s4 * resoComp * v.amp * (0.35 + 0.65 * v.vel)
+                    ol[i] += y * panL
+                    orr[i] += y * panR
+                }
+                voices[vi] = v
+            }
+            done += m
+        }
+        let vol = p.volume * 0.8
+        for i in 0..<n {
+            outL[i] = fastTanh(outL[i] * vol)
+            outR[i] = fastTanh(outR[i] * vol)
+        }
+        for vi in 0..<Synth.voiceCount where voices[vi].active && voices[vi].gate {
+            let nn = voices[vi].note
+            if nn < 64 { lowBits |= 1 << UInt64(nn) } else if nn < 128 { highBits |= 1 << UInt64(nn - 64) }
+        }
+        activeLow = lowBits; activeHigh = highBits
+    }
+}

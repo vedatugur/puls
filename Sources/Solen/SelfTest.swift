@@ -1,0 +1,225 @@
+import Foundation
+
+/// Renders the audio core offline and checks the numbers, so the engine can be verified
+/// without speakers. Run with `Solen --selftest`.
+enum SelfTest {
+    private static var failures = 0
+
+    private static func check(_ name: String, _ ok: Bool, _ detail: String) {
+        print("\(ok ? "PASS" : "FAIL")  \(name): \(detail)")
+        if !ok { failures += 1 }
+    }
+
+    private static func sineTrack(_ hz: Double, seconds: Double, sr: Double) -> TrackBuffer {
+        let t = TrackBuffer(frames: Int(seconds * sr), sampleRate: sr)
+        for i in 0..<t.frames {
+            let v = Float(sin(2 * .pi * hz * Double(i) / sr)) * 0.5
+            t.l[i] = v; t.r[i] = v
+        }
+        return t
+    }
+
+    private static func frequency(_ x: [Float], sr: Double) -> Double {
+        var first = -1.0, last = -1.0
+        var count = 0
+        for i in 1..<x.count where x[i - 1] <= 0 && x[i] > 0 {
+            let frac = Double(-x[i - 1] / (x[i] - x[i - 1]))
+            let pos = Double(i - 1) + frac
+            if first < 0 { first = pos } else { count += 1 }
+            last = pos
+        }
+        return count > 0 ? Double(count) * sr / (last - first) : 0
+    }
+
+    static func run() -> Int32 {
+        let sr = 48000.0
+        let block = 128
+        let l = allocFloats(4096), r = allocFloats(4096)
+
+        // 1. Analysis of a track whose tempo and grid are known.
+        let demoA = DemoTrack.make(variant: 0, sampleRate: sr)
+        let demoB = DemoTrack.make(variant: 1, sampleRate: sr)
+        var clockStart = Date()
+        let anA = TrackLoader.analyze(demoA.track)
+        let anB = TrackLoader.analyze(demoB.track)
+        let analysisTime = Date().timeIntervalSince(clockStart) / 2
+        check("bpm A", abs(anA.bpm - 124) < 0.05, "\(anA.bpm) (beklenen 124)")
+        check("bpm B", abs(anB.bpm - 126) < 0.05, "\(anB.bpm) (beklenen 126)")
+        let beatA = sr * 60 / 124
+        var offMs = anA.gridOffset.truncatingRemainder(dividingBy: beatA)
+        if offMs > beatA / 2 { offMs -= beatA }
+        offMs = offMs / sr * 1000
+        check("grid A", abs(offMs) < 6, String(format: "ilk vuruşa uzaklık %.2f ms", offMs))
+        let barA = beatA * 4
+        var downMs = anA.gridOffset.truncatingRemainder(dividingBy: barA)
+        if downMs > barA / 2 { downMs -= barA }
+        print("INFO  downbeat A: \(String(format: "%.1f", downMs / sr * 1000)) ms from bar start, key \(anA.key) \(anA.keyName), analysis \(String(format: "%.2f", analysisTime)) s per minute-long track")
+        check("waveform", anA.low.count > 1000 && anA.overview.count == 1200, "\(anA.low.count) bins")
+
+        // 2. A deck at original speed reproduces the file exactly.
+        let deck = Deck(index: 0, sr: sr)
+        deck.setTrack(demoA.track)
+        deck.playing = true
+        var maxDiff: Float = 0
+        var pos = 0
+        for b in 0..<400 {
+            deck.render(l, r, block)
+            if b > 60 {
+                let p0 = Int(deck.position.rounded()) - block
+                for i in 0..<block { maxDiff = max(maxDiff, abs(l[i] - demoA.track.l[p0 + i])) }
+            }
+            pos += block
+        }
+        check("deck unity", maxDiff < 1e-4, "en büyük fark \(maxDiff)")
+
+        // 3. Key lock keeps the pitch while the tempo changes; without it the pitch follows.
+        let sine = sineTrack(440, seconds: 12, sr: sr)
+        for lock in [false, true] {
+            let d = Deck(index: 0, sr: sr)
+            d.setTrack(sine)
+            d.tempo = 1.06
+            d.keylock = lock
+            d.playing = true
+            var out = [Float]()
+            var jump: Float = 0
+            var prev: Float = 0
+            var posAt300 = 0.0
+            for b in 0..<1500 {
+                if b == 300 { posAt300 = d.position }
+                d.render(l, r, block)
+                if b >= 300 {
+                    for i in 0..<block {
+                        out.append(l[i])
+                        jump = max(jump, abs(l[i] - prev)); prev = l[i]
+                    }
+                } else { prev = l[block - 1] }
+            }
+            let f = frequency(out, sr: sr)
+            let advanced = (d.position - posAt300) / (1200.0 * Double(block))
+            if lock {
+                check("keylock pitch", abs(f - 440) < 1.5, String(format: "%.2f Hz (beklenen 440)", f))
+                check("keylock speed", abs(advanced - 1.06) < 0.002, String(format: "hız %.4f (beklenen 1.06)", advanced))
+                check("keylock smooth", jump < 0.08, "en büyük örnek sıçraması \(jump)")
+            } else {
+                check("vinyl pitch", abs(f - 466.4) < 1.5, String(format: "%.2f Hz (beklenen 466.4)", f))
+            }
+        }
+
+        // 4. Sync: deck B follows deck A's tempo and lands on its beat.
+        let mixer = Mixer(sampleRate: sr)
+        mixer.decks[0].setTrack(demoA.track); mixer.decks[0].bpm = anA.bpm; mixer.decks[0].gridOffset = anA.gridOffset
+        mixer.decks[1].setTrack(demoB.track); mixer.decks[1].bpm = anB.bpm; mixer.decks[1].gridOffset = anB.gridOffset
+        mixer.decks[0].playing = true
+        for _ in 0..<200 { mixer.render(block, l, r, cueL: nil, cueR: nil) }
+        mixer.decks[1].seek(sr * 3.33)
+        mixer.decks[1].sync = true
+        mixer.decks[1].phaseSyncRequest = true
+        mixer.decks[1].playing = true
+        var peak: Float = 0
+        var bad = false
+        for _ in 0..<3000 {
+            mixer.render(block, l, r, cueL: nil, cueR: nil)
+            for i in 0..<block {
+                if !l[i].isFinite || !r[i].isFinite { bad = true }
+                peak = max(peak, abs(l[i]))
+            }
+        }
+        let pa = mixer.decks[0].beatPhase(at: mixer.decks[0].position) ?? 0
+        let pb = mixer.decks[1].beatPhase(at: mixer.decks[1].position) ?? 0
+        var e = pa - pb
+        if e > 0.5 { e -= 1 } else if e < -0.5 { e += 1 }
+        check("sync tempo", abs(mixer.decks[1].effectiveBPM - anA.bpm) < 0.001, "B \(String(format: "%.3f", mixer.decks[1].effectiveBPM)) BPM")
+        check("sync phase", abs(e) < 0.01, String(format: "faz farkı %.4f vuruş", e))
+        check("master output", !bad && peak > 0.2 && peak <= 0.96, "tepe \(peak)")
+        check("master clock", mixer.masterDeck == 0 && abs(Double(mixer.clock.bpm) - anA.bpm) < 0.01, "master deck \(mixer.masterDeck), \(mixer.clock.bpm) BPM")
+
+        // 5. Loop: the position stays inside the loop.
+        let dl = mixer.decks[0]
+        let ls = dl.snapToBeat(dl.position)
+        dl.loopStart = ls; dl.loopEnd = ls + dl.beatLength * 4; dl.loopActive = true
+        var escaped = false
+        for _ in 0..<3000 {
+            mixer.render(block, l, r, cueL: nil, cueR: nil)
+            if dl.position > dl.loopEnd + 1 { escaped = true }
+        }
+        check("loop", !escaped && dl.position >= ls - Double(block), "konum döngü içinde")
+        dl.loopActive = false
+
+        // 6. Synth makes sound and stays finite.
+        let synth = Synth(sr: Float(sr))
+        for n in [48, 55, 60, 64] { synth.noteOn(n, velocity: 0.9) }
+        var sPeak: Float = 0, sBad = false
+        var clock = BeatClock()
+        for _ in 0..<400 {
+            synth.render(l, r, block, clock: clock)
+            clock.beat += Double(block) * clock.beatsPerSample
+            for i in 0..<block { if !l[i].isFinite { sBad = true }; sPeak = max(sPeak, abs(l[i])) }
+        }
+        check("synth", !sBad && sPeak > 0.1 && sPeak <= 1, "tepe \(sPeak)")
+        for n in [48, 55, 60, 64] { synth.noteOff(n) }
+        for _ in 0..<2000 { synth.render(l, r, block, clock: clock) }
+        var tail: Float = 0
+        for i in 0..<block { tail = max(tail, abs(l[i])) }
+        check("synth release", tail < 0.001, "kuyruk \(tail)")
+        synth.params.arpOn = true
+        synth.noteOn(60, velocity: 1); synth.noteOn(64, velocity: 1); synth.noteOn(67, velocity: 1)
+        let before = synth.flashCount
+        for _ in 0..<1500 {
+            synth.render(l, r, block, clock: clock)
+            clock.beat += Double(block) * clock.beatsPerSample
+        }
+        let arpNotes = synth.flashCount - before
+        check("arp", arpNotes >= 30 && arpNotes <= 34, "\(arpNotes) nota 8 vuruşta (1/16 → 32)")
+
+        // 7. Every effect stays finite and bounded at full settings.
+        var noise = Noise()
+        var fxClock = BeatClock()
+        for type in FXType.allCases {
+            let unit = FXUnit(sr: Float(sr), defaults: [type, .filter, .filter])
+            unit.assign[0] = true
+            unit.slots[0].on = true
+            var worst: Float = 0, fxBad = false
+            for b in 0..<1200 {
+                unit.slots[0].amount = Float(b % 400) / 400
+                unit.slots[0].param = Float(b % 700) / 700
+                for i in 0..<block { l[i] = noise.next() * 0.5; r[i] = noise.next() * 0.5 }
+                unit.process(channel: 0, l, r, block, clock: fxClock)
+                fxClock.beat += Double(block) * fxClock.beatsPerSample
+                for i in 0..<block { if !l[i].isFinite || !r[i].isFinite { fxBad = true }; worst = max(worst, abs(l[i]), abs(r[i])) }
+            }
+            check("fx \(type.name)", !fxBad && worst < 8, "tepe \(String(format: "%.2f", worst))")
+        }
+
+        // 8. Input strip.
+        let strip = InputStrip(sr: Float(sr))
+        strip.monitor = true; strip.drive = 0.7; strip.compAmount = 0.5
+        let inL = allocFloats(4096), inR = allocFloats(4096)
+        var iPeak: Float = 0, iBad = false
+        for b in 0..<600 {
+            for i in 0..<block {
+                let v = Float(sin(2 * .pi * 110 * Double(b * block + i) / sr)) * 0.3
+                inL[i] = v; inR[i] = v
+            }
+            strip.process(inL, inR, l, r, block)
+            for i in 0..<block { if !l[i].isFinite { iBad = true }; iPeak = max(iPeak, abs(l[i])) }
+        }
+        let tuned = PitchDetector.detect(ring: strip.tunerRing, sr: Float(sr))
+        check("input strip", !iBad && iPeak > 0.05 && iPeak < 2, "tepe \(iPeak)")
+        check("tuner", tuned != nil && tuned!.note == "A" && abs(tuned!.cents) < 5, "\(tuned?.note ?? "-") \(String(format: "%.1f", tuned?.cents ?? 0)) cent")
+
+        // 9. Cost of a full mix with everything running.
+        for u in mixer.fx { for c in 0..<4 { u.assign[c] = true }; for s in 0..<3 { u.slots[s].on = true; u.slots[s].amount = 0.6 } }
+        mixer.decks[0].keylock = true; mixer.decks[0].tempo = 1.03
+        mixer.decks[1].keylock = true
+        for n in [36, 48, 55, 60, 64, 67, 72, 76] { mixer.synth.noteOn(n, velocity: 0.8) }
+        mixer.synth.params.unison = 5
+        clockStart = Date()
+        let blocks = Int(10 * sr) / block
+        for _ in 0..<blocks { mixer.render(block, l, r, cueL: nil, cueR: nil) }
+        let cost = Date().timeIntervalSince(clockStart) / 10
+        check("cpu", cost < 0.35, String(format: "tam yük: gerçek zamanın %%%.1f'i", cost * 100))
+
+        print(failures == 0 ? "ALL PASS" : "\(failures) FAILED")
+        return failures == 0 ? 0 : 1
+    }
+}

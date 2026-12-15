@@ -1,0 +1,341 @@
+import Foundation
+import AVFoundation
+import Accelerate
+
+/// One mixer channel: trim, three-band EQ, filter, fader and crossfader side.
+final class ChannelStrip {
+    var trimDB: Float = 0
+    var eqHi: Float = 0.5
+    var eqMid: Float = 0.5
+    var eqLo: Float = 0.5
+    var filter: Float = 0.5
+    var fader: Float = 1
+    /// -1 = left side of the crossfader, 0 = not on the crossfader, 1 = right side.
+    var xfSide = 0
+    var cue = false
+
+    /// Pre-fader level, already decayed for a meter.
+    private(set) var peak: Float = 0
+
+    private var lo = [Biquad(), Biquad()], mid = [Biquad(), Biquad()], hi = [Biquad(), Biquad()]
+    private var svf = [SVF(), SVF()]
+    private var lastLo: Float = -1, lastMid: Float = -1, lastHi: Float = -1
+    private var filt = Smooth(0.5, ms: 20)
+    private var lastTrim: Float = 1
+    fileprivate var lastGain: Float = 0
+
+    /// Knob position to dB: the centre is flat, fully left removes the band, fully right adds 6 dB.
+    static func eqDB(_ k: Float) -> Float {
+        k >= 0.5 ? (k - 0.5) * 12 : -powf((0.5 - k) * 2, 1.6) * 36
+    }
+
+    func process(_ l: UnsafeMutablePointer<Float>, _ r: UnsafeMutablePointer<Float>, _ n: Int, sr: Float) {
+        let trim = dbToLin(trimDB)
+        rampGain(l, r, n, from: lastTrim, to: trim)
+        lastTrim = trim
+
+        if eqLo != lastLo { for c in 0..<2 { lo[c].setLowShelf(200, gainDB: ChannelStrip.eqDB(eqLo), sr: sr) }; lastLo = eqLo }
+        if eqMid != lastMid { for c in 0..<2 { mid[c].setPeak(1000, q: 0.6, gainDB: ChannelStrip.eqDB(eqMid), sr: sr) }; lastMid = eqMid }
+        if eqHi != lastHi { for c in 0..<2 { hi[c].setHighShelf(4000, gainDB: ChannelStrip.eqDB(eqHi), sr: sr) }; lastHi = eqHi }
+        let flat = eqLo == 0.5 && eqMid == 0.5 && eqHi == 0.5
+        if !flat {
+            for i in 0..<n {
+                l[i] = hi[0].process(mid[0].process(lo[0].process(l[i])))
+                r[i] = hi[1].process(mid[1].process(lo[1].process(r[i])))
+            }
+        }
+
+        var done = 0
+        while done < n {
+            let m = min(64, n - done)
+            var f = filt.y
+            for _ in 0..<m { f = filt.next(filter) }
+            let d = f - 0.5
+            if abs(d) > 0.02 {
+                let pl = l + done, pr = r + done
+                if d < 0 {
+                    let cut = 20000 * powf(60.0 / 20000.0, min(1, -d / 0.48))
+                    svf[0].set(cut, q: 1.3, sr: sr); svf[1].set(cut, q: 1.3, sr: sr)
+                    for i in 0..<m { pl[i] = svf[0].lowpass(pl[i]); pr[i] = svf[1].lowpass(pr[i]) }
+                } else {
+                    let cut = 20 * powf(9000.0 / 20.0, min(1, d / 0.48))
+                    svf[0].set(cut, q: 1.3, sr: sr); svf[1].set(cut, q: 1.3, sr: sr)
+                    for i in 0..<m { pl[i] = svf[0].highpass(pl[i]); pr[i] = svf[1].highpass(pr[i]) }
+                }
+            }
+            done += m
+        }
+    }
+
+    fileprivate func meter(_ l: UnsafePointer<Float>, _ r: UnsafePointer<Float>, _ n: Int, decay: Float) {
+        peak = max(blockPeak(l, r, n), peak * decay)
+    }
+}
+
+/// Writes the master output to a WAV file from a background queue.
+final class Recorder {
+    private let ring = StereoRing(capacityPow2: 1 << 19)
+    private var read = 0
+    private var file: AVAudioFile?
+    private var timer: DispatchSourceTimer?
+    private let queue = DispatchQueue(label: "solen.recorder")
+    private(set) var recording = false
+    private(set) var url: URL?
+    private(set) var seconds: Double = 0
+    private var sr: Double = 48000
+
+    /// Called on the audio thread.
+    @inline(__always) func push(_ l: UnsafePointer<Float>, _ r: UnsafePointer<Float>, _ n: Int) {
+        guard recording else { return }
+        for i in 0..<n { ring.write(l[i], r[i]) }
+    }
+
+    func start(sampleRate: Double) throws -> URL {
+        let dir = FileManager.default.urls(for: .musicDirectory, in: .userDomainMask)[0].appendingPathComponent("Solen", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let fmt = DateFormatter()
+        fmt.dateFormat = "yyyy-MM-dd HH.mm.ss"
+        let target = dir.appendingPathComponent("Set \(fmt.string(from: Date())).wav")
+        let settings: [String: Any] = [
+            AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: sampleRate, AVNumberOfChannelsKey: 2,
+            AVLinearPCMBitDepthKey: 24, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false,
+        ]
+        let f = try AVAudioFile(forWriting: target, settings: settings)
+        sr = sampleRate
+        queue.sync {
+            file = f
+            read = ring.written
+            seconds = 0
+        }
+        url = target
+        recording = true
+        let t = DispatchSource.makeTimerSource(queue: queue)
+        t.schedule(deadline: .now() + 0.1, repeating: 0.1)
+        t.setEventHandler { [weak self] in self?.drain() }
+        t.resume()
+        timer = t
+        return target
+    }
+
+    func stop() {
+        recording = false
+        timer?.cancel(); timer = nil
+        queue.sync {
+            drain()
+            file = nil
+        }
+    }
+
+    private func drain() {
+        guard let file else { return }
+        let available = ring.written - read
+        guard available > 0 else { return }
+        let count = min(available, ring.capacity)
+        if available > ring.capacity { read = ring.written - count }
+        guard let buf = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(count)),
+              let ch = buf.floatChannelData else { return }
+        for i in 0..<count {
+            let idx = (read + i) & ring.mask
+            ch[0][i] = ring.l[idx]; ch[1][i] = ring.r[idx]
+        }
+        buf.frameLength = AVAudioFrameCount(count)
+        try? file.write(from: buf)
+        read += count
+        seconds += Double(count) / sr
+    }
+}
+
+/// Renders the whole instrument: two decks, the synth and the live input through four
+/// channel strips and two effect units into the master (and a headphone cue bus).
+final class Mixer {
+    static let deckA = 0, deckB = 1, synthCh = 2, inputCh = 3
+    static let maxFrames = 4096
+
+    private(set) var sr: Double
+    let decks: [Deck]
+    let synth: Synth
+    let input: InputStrip
+    let strips: [ChannelStrip]
+    let fx: [FXUnit]
+    let recorder = Recorder()
+
+    var crossfader: Float = 0.5
+    var master: Float = 0.8
+    var cueMix: Float = 0.5
+    var cueVolume: Float = 0.8
+    /// Tempo used when no deck is playing.
+    var manualBPM: Double = 120
+
+    // Read by the UI and the visuals.
+    private(set) var masterPeakL: Float = 0
+    private(set) var masterPeakR: Float = 0
+    private(set) var limiting: Float = 0
+    private(set) var clock = BeatClock()
+    private(set) var masterDeck = -1
+    private(set) var renderLoad: Float = 0
+    let scope = StereoRing(capacityPow2: 16384)
+
+    // The audio I/O layer fills these before calling render.
+    let inL = allocFloats(Mixer.maxFrames), inR = allocFloats(Mixer.maxFrames)
+    var inputLive = false
+
+    private let chL = allocFloats(Mixer.maxFrames), chR = allocFloats(Mixer.maxFrames)
+    private let sumL = allocFloats(Mixer.maxFrames), sumR = allocFloats(Mixer.maxFrames)
+    private let cueSumL = allocFloats(Mixer.maxFrames), cueSumR = allocFloats(Mixer.maxFrames)
+    private var freeBeat: Double = 0
+    private var lastMaster: Float = 0
+    private var limEnv: Float = 0
+
+    init(sampleRate: Double) {
+        sr = sampleRate
+        decks = [Deck(index: 0, sr: sampleRate), Deck(index: 1, sr: sampleRate)]
+        synth = Synth(sr: Float(sampleRate))
+        input = InputStrip(sr: Float(sampleRate))
+        strips = (0..<4).map { _ in ChannelStrip() }
+        strips[0].xfSide = -1
+        strips[1].xfSide = 1
+        strips[2].fader = 0.8
+        strips[3].fader = 0.8
+        fx = [FXUnit(sr: Float(sampleRate), defaults: [.filter, .delay, .reverb]),
+              FXUnit(sr: Float(sampleRate), defaults: [.flanger, .gater, .beatRepeat])]
+    }
+
+    func setSampleRate(_ v: Double) {
+        sr = v
+        decks.forEach { $0.setSampleRate(v) }
+        synth.setSampleRate(Float(v))
+        input.setSampleRate(Float(v))
+    }
+
+    private func updateSync() {
+        let a = decks[0], b = decks[1]
+        // The master is the playing deck that is not following the other one.
+        let cur = masterDeck
+        let curOK = cur >= 0 && decks[cur].playing && decks[cur].bpm > 0
+        if !curOK || (decks[cur].sync && decks[1 - cur].playing && !decks[1 - cur].sync) {
+            if a.playing && a.bpm > 0 && !(a.sync && b.playing && b.bpm > 0) { masterDeck = 0 }
+            else if b.playing && b.bpm > 0 { masterDeck = 1 }
+            else if a.playing && a.bpm > 0 { masterDeck = 0 }
+            else if !curOK { masterDeck = -1 }
+        }
+        for d in decks {
+            let o = decks[1 - d.index]
+            let follows = d.sync && d.bpm > 0 && o.loaded && o.bpm > 0 && !(o.sync && masterDeck == d.index)
+            guard follows else {
+                d.syncTrim = 0
+                d.phaseSyncRequest = false
+                continue
+            }
+            d.tempo = o.bpm * o.tempo / d.bpm
+            guard d.playing, o.playing, let pd = d.beatPhase(at: d.position), let po = o.beatPhase(at: o.position) else {
+                d.syncTrim = 0
+                continue
+            }
+            var e = po - pd
+            if e > 0.5 { e -= 1 } else if e < -0.5 { e += 1 }
+            if d.phaseSyncRequest {
+                d.phaseSyncRequest = false
+                d.pendingShift = e * d.beatLength
+                d.syncTrim = 0
+            } else if !d.scratching {
+                d.syncTrim = min(0.03, max(-0.03, e * 1.5))
+            }
+        }
+    }
+
+    private func updateClock(_ n: Int) {
+        var c = BeatClock()
+        c.sr = Float(sr)
+        if masterDeck >= 0, decks[masterDeck].playing, decks[masterDeck].bpm > 0 {
+            let d = decks[masterDeck]
+            let bpm = d.bpm * d.tempo * (1 + d.bend)
+            c.bpm = Float(bpm)
+            c.beat = (d.position - d.gridOffset) / d.beatLength
+            c.beatsPerSample = bpm / 60 / sr
+            freeBeat = c.beat
+        } else {
+            c.bpm = Float(manualBPM)
+            c.beatsPerSample = manualBPM / 60 / sr
+            c.beat = freeBeat
+            freeBeat += Double(n) * c.beatsPerSample
+        }
+        clock = c
+    }
+
+    /// Renders `n` frames of master output and, when the device has spare outputs, the cue bus.
+    func render(_ n: Int, _ outL: UnsafeMutablePointer<Float>, _ outR: UnsafeMutablePointer<Float>,
+                cueL: UnsafeMutablePointer<Float>?, cueR: UnsafeMutablePointer<Float>?) {
+        let started = mach_absolute_time()
+        let bytes = n * 4
+        memset(sumL, 0, bytes); memset(sumR, 0, bytes)
+        memset(cueSumL, 0, bytes); memset(cueSumR, 0, bytes)
+        updateSync()
+        updateClock(n)
+        let fsr = Float(sr)
+        let decay = expf(-Float(n) / (0.35 * fsr))
+        let x = crossfader
+        let gA: Float = x <= 0.5 ? 1 : cosf((x - 0.5) * .pi)
+        let gB: Float = x >= 0.5 ? 1 : cosf((0.5 - x) * .pi)
+
+        for ch in 0..<4 {
+            switch ch {
+            case 0, 1: decks[ch].render(chL, chR, n)
+            case 2: synth.render(chL, chR, n, clock: clock)
+            default:
+                if inputLive { input.process(inL, inR, chL, chR, n) } else { memset(chL, 0, bytes); memset(chR, 0, bytes) }
+            }
+            let strip = strips[ch]
+            strip.process(chL, chR, n, sr: fsr)
+            fx[0].process(channel: ch, chL, chR, n, clock: clock)
+            fx[1].process(channel: ch, chL, chR, n, clock: clock)
+            strip.meter(chL, chR, n, decay: decay)
+            if strip.cue {
+                vDSP_vadd(cueSumL, 1, chL, 1, cueSumL, 1, vDSP_Length(n))
+                vDSP_vadd(cueSumR, 1, chR, 1, cueSumR, 1, vDSP_Length(n))
+            }
+            let side: Float = strip.xfSide < 0 ? gA : (strip.xfSide > 0 ? gB : 1)
+            let gain = strip.fader * strip.fader * side
+            rampGain(chL, chR, n, from: strip.lastGain, to: gain)
+            strip.lastGain = gain
+            vDSP_vadd(sumL, 1, chL, 1, sumL, 1, vDSP_Length(n))
+            vDSP_vadd(sumR, 1, chR, 1, sumR, 1, vDSP_Length(n))
+        }
+
+        let mg = master * master * 1.4
+        rampGain(sumL, sumR, n, from: lastMaster, to: mg)
+        lastMaster = mg
+        // Limiter: instant attack, slow release, so the output never clips.
+        let rel = 1 - expf(-1 / (0.15 * fsr))
+        var minGain: Float = 1
+        for i in 0..<n {
+            let m = max(abs(sumL[i]), abs(sumR[i]))
+            limEnv = m > limEnv ? m : limEnv + (m - limEnv) * rel
+            let g: Float = limEnv > 0.95 ? 0.95 / limEnv : 1
+            if g < minGain { minGain = g }
+            let a = sumL[i] * g, b = sumR[i] * g
+            outL[i] = a; outR[i] = b
+            scope.write(a, b)
+        }
+        limiting = 1 - minGain
+        var pl: Float = 0, pr: Float = 0
+        vDSP_maxmgv(outL, 1, &pl, vDSP_Length(n))
+        vDSP_maxmgv(outR, 1, &pr, vDSP_Length(n))
+        masterPeakL = max(pl, masterPeakL * decay)
+        masterPeakR = max(pr, masterPeakR * decay)
+        recorder.push(outL, outR, n)
+
+        if let cueL, let cueR {
+            let mixv = cueMix, vol = cueVolume * cueVolume * 1.4
+            for i in 0..<n {
+                cueL[i] = clampf((cueSumL[i] * (1 - mixv) + outL[i] * mixv) * vol, -1, 1)
+                cueR[i] = clampf((cueSumR[i] * (1 - mixv) + outR[i] * mixv) * vol, -1, 1)
+            }
+        }
+
+        var tb = mach_timebase_info_data_t()
+        mach_timebase_info(&tb)
+        let ns = Double(mach_absolute_time() - started) * Double(tb.numer) / Double(tb.denom)
+        let budget = Double(n) / sr * 1e9
+        renderLoad = renderLoad * 0.95 + Float(ns / budget) * 0.05
+    }
+}

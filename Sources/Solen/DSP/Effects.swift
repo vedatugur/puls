@@ -1,0 +1,437 @@
+import Foundation
+import Accelerate
+
+/// The effects an FX slot can hold. Each has one main AMOUNT knob and one secondary knob.
+enum FXType: Int, CaseIterable, Codable {
+    case filter, delay, reverb, flanger, phaser, chorus, gater, crush, beatRepeat, drive
+
+    var name: String {
+        switch self {
+        case .filter: "FILTER"
+        case .delay: "DELAY"
+        case .reverb: "REVERB"
+        case .flanger: "FLANGER"
+        case .phaser: "PHASER"
+        case .chorus: "CHORUS"
+        case .gater: "GATER"
+        case .crush: "CRUSH"
+        case .beatRepeat: "REPEAT"
+        case .drive: "DRIVE"
+        }
+    }
+
+    /// What the secondary knob does for this effect.
+    var paramName: String {
+        switch self {
+        case .filter: "RESO"
+        case .delay, .gater, .beatRepeat: "TIME"
+        case .reverb: "SIZE"
+        case .flanger, .phaser, .chorus: "RATE"
+        case .crush: "RATE"
+        case .drive: "TONE"
+        }
+    }
+
+    /// Readable value of the secondary knob.
+    func paramText(_ p: Float) -> String {
+        switch self {
+        case .delay: return FXTables.delayNames[FXTables.step(p, FXTables.delayBeats.count)]
+        case .gater: return FXTables.gateNames[FXTables.step(p, FXTables.gateBeats.count)]
+        case .beatRepeat: return FXTables.repeatNames[FXTables.step(p, FXTables.repeatBeats.count)]
+        default: return "\(Int(p * 100))"
+        }
+    }
+}
+
+enum FXTables {
+    static let delayBeats: [Float] = [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4]
+    static let delayNames = ["1/16", "1/8", "3/16", "1/4", "3/8", "1/2", "3/4", "1/1"]
+    static let gateBeats: [Float] = [1, 0.5, 0.25, 0.125]
+    static let gateNames = ["1/4", "1/8", "1/16", "1/32"]
+    static let repeatBeats: [Float] = [1, 0.5, 0.25, 0.125]
+    static let repeatNames = ["1/4", "1/8", "1/16", "1/32"]
+
+    @inline(__always) static func step(_ p: Float, _ count: Int) -> Int {
+        min(count - 1, max(0, Int(p * Float(count))))
+    }
+}
+
+/// Tempo and beat position for one render block, shared by everything that follows the beat.
+struct BeatClock {
+    var sr: Float = 48000
+    var bpm: Float = 120
+    /// Beat position at the first sample of the block.
+    var beat: Double = 0
+    var beatsPerSample: Double = 120.0 / 60.0 / 48000.0
+}
+
+private final class Freeverb {
+    static let combTuning = [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617]
+    static let apTuning = [556, 441, 341, 225]
+    let combBuf: [UnsafeMutablePointer<Float>]
+    let combLen: [Int]
+    var combIdx = [Int](repeating: 0, count: 16)
+    var combStore = [Float](repeating: 0, count: 16)
+    let apBuf: [UnsafeMutablePointer<Float>]
+    let apLen: [Int]
+    var apIdx = [Int](repeating: 0, count: 8)
+
+    init(sr: Float) {
+        let scale = sr / 44100
+        var cb = [UnsafeMutablePointer<Float>](), cl = [Int]()
+        for ch in 0..<2 {
+            for t in Freeverb.combTuning {
+                let len = Int(Float(t + ch * 23) * scale)
+                cb.append(allocFloats(len)); cl.append(len)
+            }
+        }
+        var ab = [UnsafeMutablePointer<Float>](), al = [Int]()
+        for ch in 0..<2 {
+            for t in Freeverb.apTuning {
+                let len = Int(Float(t + ch * 23) * scale)
+                ab.append(allocFloats(len)); al.append(len)
+            }
+        }
+        combBuf = cb; combLen = cl; apBuf = ab; apLen = al
+    }
+
+    deinit {
+        combBuf.forEach { $0.deallocate() }
+        apBuf.forEach { $0.deallocate() }
+    }
+
+    func clear() {
+        for i in 0..<16 { combBuf[i].update(repeating: 0, count: combLen[i]); combStore[i] = 0 }
+        for i in 0..<8 { apBuf[i].update(repeating: 0, count: apLen[i]) }
+    }
+
+    func process(_ l: UnsafeMutablePointer<Float>, _ r: UnsafeMutablePointer<Float>, _ n: Int, wet: Float, size: Float) {
+        let feedback = 0.7 + size * 0.28
+        let damp: Float = 0.25
+        combIdx.withUnsafeMutableBufferPointer { ci in
+            combStore.withUnsafeMutableBufferPointer { cs in
+                apIdx.withUnsafeMutableBufferPointer { ai in
+                    for i in 0..<n {
+                        let input = (l[i] + r[i]) * 0.015
+                        var outL: Float = 0, outR: Float = 0
+                        for c in 0..<16 {
+                            let buf = combBuf[c]
+                            let idx = ci[c]
+                            let y = buf[idx]
+                            let st = y * (1 - damp) + cs[c] * damp
+                            cs[c] = st
+                            buf[idx] = input + st * feedback
+                            ci[c] = idx + 1 == combLen[c] ? 0 : idx + 1
+                            if c < 8 { outL += y } else { outR += y }
+                        }
+                        for a in 0..<8 {
+                            let buf = apBuf[a]
+                            let idx = ai[a]
+                            let bufOut = buf[idx]
+                            let x = a < 4 ? outL : outR
+                            let y = bufOut - x
+                            buf[idx] = x + bufOut * 0.5
+                            ai[a] = idx + 1 == apLen[a] ? 0 : idx + 1
+                            if a < 4 { outL = y } else { outR = y }
+                        }
+                        l[i] += outL * wet
+                        r[i] += outR * wet
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// One effect instance for one channel. All memory is allocated up front.
+final class FXProcessor {
+    static let size = 1 << 18
+    static let mask = size - 1
+
+    private let dl = allocFloats(FXProcessor.size)
+    private let dr = allocFloats(FXProcessor.size)
+    private var w = 0
+    private var current: FXType = .filter
+    private var sr: Float
+    private let reverb: Freeverb
+
+    private var amt = Smooth(0, ms: 15)
+    private var lfo: Float = 0
+    private var svfL = SVF(), svfR = SVF()
+    private var dTime: Float = 12000
+    private var fbLpL: Float = 0, fbLpR: Float = 0
+    private var apL = [Float](repeating: 0, count: 6), apR = [Float](repeating: 0, count: 6)
+    private var phFbL: Float = 0, phFbR: Float = 0
+    private var gate: Float = 1
+    private var holdL: Float = 0, holdR: Float = 0, holdCount: Float = 0
+    private var repOn = false, repStart = 0, repLen = 1, repPos = 0
+    private var toneL: Float = 0, toneR: Float = 0
+
+    init(sr: Float) {
+        self.sr = sr
+        reverb = Freeverb(sr: sr)
+        amt = Smooth(0, ms: 15, sr: sr)
+    }
+
+    deinit { dl.deallocate(); dr.deallocate() }
+
+    private func reset() {
+        dl.update(repeating: 0, count: FXProcessor.size)
+        dr.update(repeating: 0, count: FXProcessor.size)
+        reverb.clear()
+        svfL.reset(); svfR.reset()
+        for i in 0..<6 { apL[i] = 0; apR[i] = 0 }
+        phFbL = 0; phFbR = 0; fbLpL = 0; fbLpR = 0
+        repOn = false; holdCount = 0; toneL = 0; toneR = 0; gate = 1
+    }
+
+    @inline(__always) private func tap(_ buf: UnsafeMutablePointer<Float>, _ delay: Float) -> Float {
+        let pos = Float(w) - delay
+        let ip = Int(pos.rounded(.down))
+        let fr = pos - Float(ip)
+        let a = buf[ip & FXProcessor.mask], b = buf[(ip + 1) & FXProcessor.mask]
+        return a + (b - a) * fr
+    }
+
+    func process(_ type: FXType, _ l: UnsafeMutablePointer<Float>, _ r: UnsafeMutablePointer<Float>, _ n: Int,
+                 amount: Float, param: Float, clock: BeatClock) {
+        if type != current { current = type; reset() }
+        sr = clock.sr
+        var done = 0
+        while done < n {
+            let m = min(64, n - done)
+            let beat = clock.beat + Double(done) * clock.beatsPerSample
+            chunk(l + done, r + done, m, amount: amount, param: param, clock: clock, beat: beat)
+            done += m
+        }
+    }
+
+    private func chunk(_ l: UnsafeMutablePointer<Float>, _ r: UnsafeMutablePointer<Float>, _ n: Int,
+                       amount: Float, param: Float, clock: BeatClock, beat: Double) {
+        let mask = FXProcessor.mask
+        switch current {
+        case .filter:
+            let a = amt.next(amount)
+            for _ in 1..<n { _ = amt.next(amount) }
+            let d = a - 0.5
+            if abs(d) < 0.02 { return }
+            let q = 0.7 + param * 7
+            if d < 0 {
+                let t = min(1, -d / 0.48)
+                let f = 20000 * powf(80.0 / 20000.0, t)
+                svfL.set(f, q: q, sr: sr); svfR.set(f, q: q, sr: sr)
+                for i in 0..<n { l[i] = svfL.lowpass(l[i]); r[i] = svfR.lowpass(r[i]) }
+            } else {
+                let t = min(1, d / 0.48)
+                let f = 20 * powf(8000.0 / 20.0, t)
+                svfL.set(f, q: q, sr: sr); svfR.set(f, q: q, sr: sr)
+                for i in 0..<n { l[i] = svfL.highpass(l[i]); r[i] = svfR.highpass(r[i]) }
+            }
+
+        case .delay:
+            let beats = FXTables.delayBeats[FXTables.step(param, FXTables.delayBeats.count)]
+            let target = min(Float(FXProcessor.size - 8), beats * 60 / max(clock.bpm, 30) * sr)
+            for i in 0..<n {
+                let a = amt.next(amount)
+                dTime += (target - dTime) * 0.0004
+                let oL = tap(dl, dTime), oR = tap(dr, dTime)
+                fbLpL += (oL - fbLpL) * 0.45
+                fbLpR += (oR - fbLpR) * 0.45
+                let fb = 0.3 + 0.55 * a
+                let send = a > 0.01 ? (l[i] + r[i]) * 0.5 : 0
+                dl[w] = send + fbLpR * fb
+                dr[w] = fbLpL * fb
+                w = (w + 1) & mask
+                l[i] += oL * a
+                r[i] += oR * a
+            }
+
+        case .reverb:
+            let a = amt.next(amount)
+            for _ in 1..<n { _ = amt.next(amount) }
+            reverb.process(l, r, n, wet: a * 1.4, size: param)
+
+        case .flanger:
+            let rate = 0.05 * powf(100, param)
+            let inc = rate / sr
+            for i in 0..<n {
+                let a = amt.next(amount)
+                lfo += inc; if lfo >= 1 { lfo -= 1 }
+                let s = sinf(2 * .pi * lfo)
+                let dL = (0.0035 + 0.0028 * s) * sr
+                let dR = (0.0035 - 0.0028 * s) * sr
+                let oL = tap(dl, dL), oR = tap(dr, dR)
+                dl[w] = l[i] + oL * 0.65
+                dr[w] = r[i] + oR * 0.65
+                w = (w + 1) & mask
+                l[i] += oL * a * 0.8
+                r[i] += oR * a * 0.8
+            }
+
+        case .chorus:
+            let rate = 0.15 * powf(20, param)
+            let inc = rate / sr
+            for i in 0..<n {
+                let a = amt.next(amount)
+                lfo += inc; if lfo >= 1 { lfo -= 1 }
+                dl[w] = l[i]; dr[w] = r[i]
+                w = (w + 1) & mask
+                var oL: Float = 0, oR: Float = 0
+                for v in 0..<3 {
+                    let ph = lfo + Float(v) / 3
+                    let d = (0.016 + 0.006 * sinf(2 * .pi * ph)) * sr
+                    let d2 = (0.019 + 0.006 * cosf(2 * .pi * ph)) * sr
+                    oL += tap(dl, d); oR += tap(dr, d2)
+                }
+                l[i] = l[i] * (1 - a * 0.3) + oL * a * 0.4
+                r[i] = r[i] * (1 - a * 0.3) + oR * a * 0.4
+            }
+
+        case .phaser:
+            let rate = 0.05 * powf(80, param)
+            lfo += rate / sr * Float(n); if lfo >= 1 { lfo -= 1 }
+            let a = amt.next(amount)
+            for _ in 1..<n { _ = amt.next(amount) }
+            let sweepL = 300 * powf(10, 0.5 + 0.5 * sinf(2 * .pi * lfo))
+            let sweepR = 300 * powf(10, 0.5 + 0.5 * sinf(2 * .pi * (lfo + 0.25)))
+            let tL = tanf(.pi * min(sweepL, sr * 0.4) / sr), tR = tanf(.pi * min(sweepR, sr * 0.4) / sr)
+            let cL = (tL - 1) / (tL + 1), cR = (tR - 1) / (tR + 1)
+            apL.withUnsafeMutableBufferPointer { zl in
+                apR.withUnsafeMutableBufferPointer { zr in
+                    for i in 0..<n {
+                        var xl = l[i] + phFbL * 0.6, xr = r[i] + phFbR * 0.6
+                        for s in 0..<6 {
+                            let yl = cL * xl + zl[s]; zl[s] = xl - cL * yl; xl = yl
+                            let yr = cR * xr + zr[s]; zr[s] = xr - cR * yr; xr = yr
+                        }
+                        phFbL = xl; phFbR = xr
+                        l[i] += xl * a
+                        r[i] += xr * a
+                    }
+                }
+            }
+
+        case .gater:
+            let len = Double(FXTables.gateBeats[FXTables.step(param, FXTables.gateBeats.count)])
+            for i in 0..<n {
+                let a = amt.next(amount)
+                let b = beat + Double(i) * clock.beatsPerSample
+                let ph = (b / len) - (b / len).rounded(.down)
+                let target: Float = ph < 0.5 ? 1 : 0
+                gate += (target - gate) * 0.02
+                let g = 1 - a * (1 - gate)
+                l[i] *= g; r[i] *= g
+            }
+
+        case .crush:
+            for i in 0..<n {
+                let a = amt.next(amount)
+                if a < 0.01 { continue }
+                let levels = powf(2, 16 - a * 13)
+                let factor = 1 + param * 39 * a
+                holdCount += 1
+                if holdCount >= factor {
+                    holdCount -= factor
+                    holdL = (l[i] * levels).rounded() / levels
+                    holdR = (r[i] * levels).rounded() / levels
+                }
+                l[i] = holdL; r[i] = holdR
+            }
+
+        case .beatRepeat:
+            let beats = FXTables.repeatBeats[FXTables.step(param, FXTables.repeatBeats.count)]
+            let len = max(64, min(FXProcessor.size / 2, Int(beats * 60 / max(clock.bpm, 30) * sr)))
+            for i in 0..<n {
+                let a = amt.next(amount)
+                let engaged = amount > 0.05
+                if engaged && !repOn { repOn = true; repStart = w - len; repPos = 0; repLen = len }
+                if !engaged && repOn && a < 0.02 { repOn = false }
+                if repOn {
+                    repLen = len
+                    if repPos >= repLen { repPos = 0 }
+                    let idx = (repStart + repPos) & mask
+                    let edge = Float(min(repPos, repLen - repPos))
+                    let win = min(1, edge / 96)
+                    let mixv = min(1, a * 1.6)
+                    l[i] = l[i] * (1 - mixv) + dl[idx] * win * mixv
+                    r[i] = r[i] * (1 - mixv) + dr[idx] * win * mixv
+                    repPos += 1
+                } else {
+                    dl[w] = l[i]; dr[w] = r[i]
+                    w = (w + 1) & mask
+                }
+            }
+
+        case .drive:
+            let cutoff = 900 * powf(20, param)
+            let c = 1 - expf(-2 * .pi * min(cutoff, sr * 0.45) / sr)
+            for i in 0..<n {
+                let a = amt.next(amount)
+                if a < 0.01 { continue }
+                let pre = 1 + a * 24
+                let comp = 1 / (1 + a * 2.2)
+                toneL += (fastTanh(l[i] * pre) * comp - toneL) * c
+                toneR += (fastTanh(r[i] * pre) * comp - toneR) * c
+                l[i] = toneL; r[i] = toneR
+            }
+        }
+    }
+}
+
+/// A Traktor-style group unit: three chained effects and a dry/wet, inserted on any of the four channels.
+final class FXUnit {
+    struct Slot {
+        var type: FXType
+        var on: Bool
+        var amount: Float
+        var param: Float
+    }
+
+    static let slotCount = 3
+    static let channelCount = 4
+
+    let slots: UnsafeMutablePointer<Slot>
+    let assign: UnsafeMutablePointer<Bool>
+    var mix: Float = 1
+    var on = true
+
+    private let procs: ContiguousArray<FXProcessor>
+    private let dryL = allocFloats(4096), dryR = allocFloats(4096)
+    private var lastMix: Float = 1
+
+    init(sr: Float, defaults: [FXType]) {
+        slots = .allocate(capacity: FXUnit.slotCount)
+        for i in 0..<FXUnit.slotCount {
+            slots.advanced(by: i).initialize(to: Slot(type: defaults[i], on: false, amount: i == 0 ? 0.5 : 0, param: 0.5))
+        }
+        assign = .allocate(capacity: FXUnit.channelCount)
+        assign.initialize(repeating: false, count: FXUnit.channelCount)
+        var p = ContiguousArray<FXProcessor>()
+        for _ in 0..<(FXUnit.slotCount * FXUnit.channelCount) { p.append(FXProcessor(sr: sr)) }
+        procs = p
+    }
+
+    /// Processes one channel in place if this unit is assigned to it.
+    func process(channel: Int, _ l: UnsafeMutablePointer<Float>, _ r: UnsafeMutablePointer<Float>, _ n: Int, clock: BeatClock) {
+        guard on, assign[channel] else { return }
+        let anyOn = slots[0].on || slots[1].on || slots[2].on
+        guard anyOn else { return }
+        let bytes = n * MemoryLayout<Float>.size
+        memcpy(dryL, l, bytes); memcpy(dryR, r, bytes)
+        for s in 0..<FXUnit.slotCount where slots[s].on {
+            let slot = slots[s]
+            procs[channel * FXUnit.slotCount + s].process(slot.type, l, r, n, amount: slot.amount, param: slot.param, clock: clock)
+        }
+        let m = mix
+        if m < 0.999 || lastMix < 0.999 {
+            let step = (m - lastMix) / Float(n)
+            var g = lastMix
+            for i in 0..<n {
+                g += step
+                l[i] = dryL[i] + (l[i] - dryL[i]) * g
+                r[i] = dryR[i] + (r[i] - dryR[i]) * g
+            }
+        }
+        lastMix = m
+    }
+}

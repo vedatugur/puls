@@ -102,13 +102,20 @@ struct CodePanel: View {
         VStack(spacing: 6) {
             askBar.boxed().frame(height: 24)
             HStack(spacing: 6) {
-                fileList.boxed().frame(width: app.codeExpanded ? 200 : 132)
-                VStack(spacing: 5) {
-                    toolbar.boxed().frame(height: 22)
-                    CodeEditor(text: $files.text)
-                        .background(RoundedRectangle(cornerRadius: 8).fill(Color.black.opacity(0.45)))
-                        .overlay(RoundedRectangle(cornerRadius: 8)
-                            .strokeBorder(engine.failed == files.current && !files.current.isEmpty ? Color.red.opacity(0.7) : Theme.stroke, lineWidth: 1))
+                // In the small panel the suggestions take the whole width: their titles and sentences need the room.
+                if app.assistant.options.isEmpty || app.codeExpanded {
+                    fileList.boxed().frame(width: app.codeExpanded ? 200 : 132)
+                }
+                if !app.assistant.options.isEmpty {
+                    suggestions
+                } else {
+                    VStack(spacing: 5) {
+                        toolbar.boxed().frame(height: 22)
+                        CodeEditor(text: $files.text)
+                            .background(RoundedRectangle(cornerRadius: 8).fill(Color.black.opacity(0.45)))
+                            .overlay(RoundedRectangle(cornerRadius: 8)
+                                .strokeBorder(engine.failed == files.current && !files.current.isEmpty ? Color.red.opacity(0.7) : Theme.stroke, lineWidth: 1))
+                    }
                 }
             }
             if let line = engine.console.last {
@@ -138,11 +145,68 @@ struct CodePanel: View {
                 Chip(text: "VAZGEÇ") { ai.cancel() }
             } else {
                 Chip(text: "YAZDIR", on: !ai.prompt.isEmpty, tint: Color(hue: 0.78, saturation: 0.6, brightness: 1)) { ai.ask() }
+                    .fixedSize().help("Yazdığını yapan tek bir dosya yazdırır; dosya editörde açılır.")
+                Chip(text: "ÖNER", tint: Color(hue: 0.78, saturation: 0.6, brightness: 1)) { ai.suggest() }
+                    .fixedSize().disabled(!ai.available)
+                    .help("Claude masanın şu anki hâline bakıp üç farklı seçenek önerir: ses ayarı, pad ve davul, klavye. Kutuya bir şey yazdıysan onu yön olarak alır. Her birini önce dinleyebilir, sonra çalabilirsin.")
             }
             if !ai.status.isEmpty {
                 Text(ai.status).font(Theme.label(9.5)).foregroundStyle(ai.failed ? Color.red : Theme.dim).lineLimit(1)
                     .frame(maxWidth: app.codeExpanded ? 420 : 150, alignment: .leading)
                     .help(ai.status)
+            }
+        }
+    }
+
+    /// ANLAT: whether what plays may also show what it is doing on the screen.
+    private var guideChip: some View {
+        Chip(text: "ANLAT", on: app.tutor.guiding, tint: Color.yellow) { app.tutor.guiding.toggle() }
+            .fixedSize()
+            .help("Açık: çalan dosya ne yaptığını ekranda gösterir (altyazı, sarı çerçeve, sekme ve pad modu geçişi). Kapalı: yalnızca çalar, ekranına dokunmaz.")
+    }
+
+    // MARK: Claude's suggestions
+
+    /// Three cards in place of the editor: listen, play on the next bar, or keep as a file.
+    private var suggestions: some View {
+        let ai = app.assistant, engine = app.engine, preview = app.preview
+        let violet = Color(hue: 0.78, saturation: 0.6, brightness: 1)
+        return VStack(spacing: 5) {
+            HStack(spacing: 6) {
+                Text("CLAUDE'UN ÖNERİLERİ").font(Theme.label(9)).foregroundStyle(violet)
+                if !preview.status.isEmpty { Text(preview.status).font(Theme.label(9)).foregroundStyle(Theme.dim).lineLimit(1) }
+                Spacer(minLength: 2)
+                guideChip
+                Chip(text: "YENİDEN") { ai.suggest() }.fixedSize().help("Aynı yönde üç yeni seçenek iste")
+                Chip(text: "KAPAT") { ai.dismiss() }.fixedSize().help("Önerileri kapat, editöre dön")
+            }
+            .frame(height: 22)
+            ForEach(ai.options) { option in
+                let playing = engine.isRunning(option.layer) || engine.isQueued(option.layer)
+                let listening = preview.subject == option.layer
+                HStack(alignment: .center, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text(option.title).font(.system(size: 11.5, weight: .bold)).foregroundStyle(Theme.text).lineLimit(1)
+                            Text(option.touches.uppercased()).font(Theme.label(8)).foregroundStyle(violet.opacity(0.9)).lineLimit(1)
+                        }
+                        Text(option.problem.map { "Bu öneri çalışmaz: " + $0 } ?? option.what)
+                            .font(.system(size: 10)).foregroundStyle(option.problem == nil ? Theme.dim : Color.red)
+                            .lineLimit(app.codeExpanded ? 3 : 2).fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 2)
+                    if option.problem == nil {
+                        Chip(text: listening ? (preview.busy ? "…" : "■ 🎧") : "🎧", on: listening) { preview.toggle(script: option.code, name: option.layer) }
+                            .frame(width: 34, height: 24).help("Yayına vermeden dinle: kulaklık çıkışı varsa oradan, yoksa ana çıkıştan")
+                        Chip(text: playing ? "■ DUR" : "▶ ÇAL", on: playing, tint: Zone.stage.color) { ai.play(option) }
+                            .frame(width: 50, height: 24).help("Bir sonraki ölçüde başlat; çalarken basarsan durur")
+                    }
+                    Chip(text: "DOSYA") { ai.keep(option) }.frame(width: 46, height: 24).help("Dosya olarak sakla ve editörde aç")
+                }
+                .padding(.horizontal, 8).padding(.vertical, 4)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color.black.opacity(0.45)))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(playing ? Zone.stage.color.opacity(0.8) : Theme.stroke, lineWidth: 1))
             }
         }
     }
@@ -212,6 +276,7 @@ struct CodePanel: View {
                 Text(files.current.isEmpty ? "dosya seç" : files.current + ".js").font(Theme.mono(10.5)).foregroundStyle(Theme.text).lineLimit(1)
             }
             Spacer(minLength: 2)
+            guideChip
             if runningThis {
                 Island { TimelineView(.periodic(from: .now, by: 0.25)) { _ in
                     Canvas { ctx, size in

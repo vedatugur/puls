@@ -216,11 +216,14 @@ final class ScriptEngine {
 
         // Teaching: a caption on screen, optionally pointing at a control.
         put("_say", { [weak self] (text: String, target: String, beats: Double) in
-            guard let self else { return }
+            guard let self, self.app.tutor.guiding else { return }
             let seconds = beats > 0 ? beats * 60 / Double(max(40, self.app.mixer.clock.bpm)) : 6
             self.app.tutor.show(text, target: target, seconds: seconds)
         } as @convention(block) (String, String, Double) -> Void)
-        put("_title", { [weak self] (text: String) in self?.app.tutor.title = text } as @convention(block) (String) -> Void)
+        put("_title", { [weak self] (text: String) in
+            guard let self, self.app.tutor.guiding else { return }
+            self.app.tutor.title = text
+        } as @convention(block) (String) -> Void)
 
         // Synth.
         put("_note", { [weak self, weak run] (note: Double, vel: Double, beat: Double, length: Double) in
@@ -262,7 +265,8 @@ final class ScriptEngine {
         put("_drumClear", { [weak self] (pad: Double) in self?.app.pads.clear(pad < 0 ? nil : Int(pad)) } as @convention(block) (Double) -> Void)
         put("_drumNames", { () -> [String: Int] in DrumKit.aliases } as @convention(block) () -> [String: Int])
         put("_padMode", { [weak self] (mode: String) in
-            guard let self else { return }
+            // Which face the pads show is the performer's screen: a file only changes it while it is allowed to guide.
+            guard let self, self.app.tutor.guiding else { return }
             let wanted = ["drum": PadsModel.Mode.drum, "davul": .drum, "cue": .cue, "fx": .fx, "stage": .stage, "sahne": .stage, "steps": .steps, "dizi": .steps]
             if let m = wanted[mode.lowercased()] { self.app.pads.mode = m }
         } as @convention(block) (String) -> Void)
@@ -282,7 +286,7 @@ final class ScriptEngine {
         } as @convention(block) (String, Double) -> Void)
         put("_save", { [weak self] (name: String) in _ = self?.app.snapshots.save(name) } as @convention(block) (String) -> Void)
         put("_tab", { [weak self] (name: String) in
-            guard let self else { return }
+            guard let self, self.app.tutor.guiding else { return }
             let wanted = ["library": AppModel.Tab.library, "kitaplik": .library, "stage": .stage, "sahne": .stage, "code": .code, "kod": .code, "midi": .midi, "settings": .settings, "ayar": .settings]
             if let t = wanted[name.lowercased()] { self.app.tab = t }
         } as @convention(block) (String) -> Void)

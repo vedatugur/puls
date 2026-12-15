@@ -1,4 +1,5 @@
 import Foundation
+import JavaScriptCore
 import Observation
 
 /// The "magic button": the performer says what they want, Claude writes a performance file
@@ -41,12 +42,96 @@ final class Assistant {
     func ask() {
         let request = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !busy, !request.isEmpty else { return }
+        call(request: request, rules: Assistant.instructions, waiting: "Claude yazıyor…") { text, seconds in
+            let code = Assistant.strip(text)
+            guard !code.isEmpty else { self.failed = true; self.status = "Claude boş cevap verdi"; return }
+            let name = self.app.scripts.write("// İstek: \(request.replacingOccurrences(of: "\n", with: " "))\n" + code + "\n", as: "ai/" + Assistant.slug(request))
+            self.status = String(format: "%@ hazır (%.0f sn). Oku, sonra ▶ ile başlat.", name + ".js", seconds)
+            self.prompt = ""
+            self.options = []
+            self.app.tab = .code
+        }
+    }
+
+    // MARK: Suggestions
+
+    /// One thing Claude proposes to do next. It is not a file and does nothing until the performer plays it.
+    struct Option: Identifiable {
+        let id = UUID()
+        var title: String
+        var what: String
+        var touches: String
+        var code: String
+        /// Set when the code would not even start; the card says so instead of offering to play it.
+        var problem: String?
+        var layer: String { "öneri: " + title }
+    }
+
+    private(set) var options: [Option] = []
+
+    /// Asks for three different next moves from where the surface stands now. What is typed in
+    /// the box, if anything, is taken as a direction ("daha karanlık", "pad'lerle bir şey").
+    func suggest() {
+        let hint = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !busy else { return }
+        let request = hint.isEmpty ? "Suggest what would fit next, from where the surface stands now." : "Suggest what would fit next. The performer's direction: " + hint
+        call(request: request, rules: Assistant.suggestInstructions, waiting: "Claude seçenek düşünüyor…") { text, seconds in
+            let found = Assistant.options(in: text)
+            guard !found.isEmpty else { self.failed = true; self.status = "Claude'un cevabı okunamadı; yeniden dene."; return }
+            self.options = found
+            self.status = String(format: "%d öneri (%.0f sn). 🎧 ile dinle, ▶ ile çal.", found.count, seconds)
+            self.app.tab = .code
+        }
+    }
+
+    /// Starts an option on the next bar line as a layer of its own, or stops it if it is playing.
+    func play(_ option: Option) {
+        if app.engine.isRunning(option.layer) { app.engine.stop(option.layer); return }
+        app.engine.run(option.code, name: option.layer)
+    }
+
+    /// Keeps an option as a file, open in the editor, to change it or play it again later.
+    func keep(_ option: Option) {
+        _ = app.scripts.write("// Öneri: \(option.title). \(option.what)\n" + option.code + "\n", as: "ai/" + Assistant.slug(option.title))
+        options = []
+        status = "Öneri dosya oldu; editörde açık."
+    }
+
+    func dismiss() { options = [] }
+
+    /// Shows options from a saved answer, to look at the cards without asking Claude again.
+    func show(answer: String) { options = Assistant.options(in: answer) }
+
+    /// Reads the options out of Claude's answer: one JSON object, with or without a code fence around it.
+    static func options(in text: String) -> [Option] {
+        guard let open = text.firstIndex(of: "{"), let close = text.lastIndex(of: "}"), open < close,
+              let json = try? JSONSerialization.jsonObject(with: Data(text[open...close].utf8)) as? [String: Any],
+              let list = json["options"] as? [[String: Any]] else { return [] }
+        return list.prefix(4).compactMap { o in
+            guard let title = o["title"] as? String, let code = o["code"] as? String, !code.isEmpty else { return nil }
+            return Option(title: title, what: o["what"] as? String ?? "", touches: o["touches"] as? String ?? "",
+                          code: strip(code), problem: syntaxProblem(code))
+        }
+    }
+
+    /// Whether a script would even start: a syntax error, if any, in one line.
+    static func syntaxProblem(_ code: String) -> String? {
+        guard let context = JSContext() else { return nil }
+        var problem: String?
+        context.exceptionHandler = { _, e in problem = e?.toString() }
+        context.setObject(code, forKeyedSubscript: "__code" as NSString)
+        context.evaluateScript("new Function(__code)")
+        return problem
+    }
+
+    /// Runs Claude once, with no tools, and hands back its text.
+    private func call(request: String, rules: String, waiting: String, done: @escaping (String, Double) -> Void) {
         guard let tool = Assistant.locate() else {
             failed = true
             status = "Claude Code bulunamadı. Terminalde `claude` çalışıyor olmalı."
             return
         }
-        let system = Assistant.instructions + "\n\nAPI\n" + CodePanel.help + "\n\nCONTROLS (id = value now, 0..1)\n" + controls()
+        let system = rules + "\n\nAPI\n" + CodePanel.help + "\n\nCONTROLS (id = value now, 0..1)\n" + controls()
             + "\n\nSTATE\n" + state()
         var args = ["-p", request, "--output-format", "json", "--tools", "", "--no-session-persistence", "--strict-mcp-config",
                     "--system-prompt", system]
@@ -63,7 +148,7 @@ final class Assistant {
         p.standardInput = FileHandle.nullDevice
         busy = true
         failed = false
-        status = "Claude yazıyor…"
+        status = waiting
         process = p
         let started = Date()
         DispatchQueue.global(qos: .userInitiated).async {
@@ -81,25 +166,16 @@ final class Assistant {
                 guard self.process === p else { return }
                 self.process = nil
                 self.busy = false
-                self.finish(output, problem: problem, request: request, seconds: Date().timeIntervalSince(started))
+                guard let json = try? JSONSerialization.jsonObject(with: output) as? [String: Any],
+                      let text = json["result"] as? String, (json["is_error"] as? Bool) != true else {
+                    self.failed = true
+                    let detail = problem.isEmpty ? (String(data: output, encoding: .utf8) ?? "") : problem
+                    self.status = "Claude cevap vermedi: " + String(detail.trimmingCharacters(in: .whitespacesAndNewlines).prefix(160))
+                    return
+                }
+                done(text, Date().timeIntervalSince(started))
             }
         }
-    }
-
-    private func finish(_ output: Data, problem: String, request: String, seconds: Double) {
-        guard let json = try? JSONSerialization.jsonObject(with: output) as? [String: Any],
-              let text = json["result"] as? String, (json["is_error"] as? Bool) != true else {
-            failed = true
-            let detail = problem.isEmpty ? (String(data: output, encoding: .utf8) ?? "") : problem
-            status = "Claude cevap vermedi: " + String(detail.trimmingCharacters(in: .whitespacesAndNewlines).prefix(160))
-            return
-        }
-        let code = Assistant.strip(text)
-        guard !code.isEmpty else { failed = true; status = "Claude boş cevap verdi"; return }
-        let name = app.scripts.write("// İstek: \(request.replacingOccurrences(of: "\n", with: " "))\n" + code + "\n", as: "ai/" + Assistant.slug(request))
-        status = String(format: "%@ hazır (%.0f sn). Oku, sonra ▶ ile başlat.", name + ".js", seconds)
-        prompt = ""
-        app.tab = .code
     }
 
     /// Takes the code out of a Markdown fence, should the answer come wrapped in one.
@@ -138,6 +214,38 @@ final class Assistant {
     - Unless the request gives a length, make it 8 to 16 bars and end with done().
     - Put back what should go back (filters to 0.5, effects off) unless the request is for a lasting change.
     - Stay in the tempo and key of what is playing (see STATE). Use the control ids exactly as listed.
+    """
+
+    static let suggestInstructions = """
+    You are the co-pilot of Puls, a live music app: two DJ decks, a synth played from a keyboard, sixteen drum \
+    pads with a step sequencer, four effect units, a mixer and a stage of visuals. Look at where the surface \
+    stands now (STATE and CONTROLS) and propose three different things the performer could do next. Each one \
+    is a small script the performer can listen to in headphones and then play on the next bar line.
+
+    Answer with one JSON object and nothing else, no Markdown and no code fence:
+    {"options":[{"title":"…","what":"…","touches":"…","code":"…"},{…},{…}]}
+
+    - title: two to four words, in the performer's language (Turkish unless the direction is in another language).
+    - what: one plain sentence saying what will be heard and seen. No jargon.
+    - touches: the parts it changes, a few of: deck, mixer, synth, klavye, pad, davul, efekt, sahne.
+    - code: a complete script, written by the rules below.
+
+    The three must differ in kind, not in degree, and between them reach across the instrument: for example \
+    one that reshapes the set-up (synth patch, effect chain, mixer, a pad mode), one built on the pads and \
+    drums (a pattern in the step sequencer, fills, hits), and one for the keyboard and synth (a bass line, \
+    chords, an arpeggio) or the stage. If the performer gave a direction, all three follow it in different ways. \
+    Every option must be worth hearing from the current state: in its tempo and key, not repeating what already plays.
+
+    Rules for each script
+    - It runs as a layer beside whatever is already playing. Beat 0 is the next bar line; a bar is 4 beats.
+    - Use only the API below. There is no DOM, no network, no timers and no imports; time is at(), ramp() and every().
+    - Never call clock.reset(). Do not load tracks or stop decks unless the direction asks for it.
+    - Move knobs with ramp() rather than jumps. Knob values run 0 to 1; filters and EQ rest at 0.5.
+    - Begin with one comment line saying what it does. At the main moments call say('…') with a short caption \
+    in the performer's language, pointing at the control with { on: 'id' } when there is one.
+    - Make it 8 to 16 bars and end with done(). Put back what should go back (filters to 0.5, effects off) \
+    unless the option is a lasting change of set-up, in which case say so in "what".
+    - Use the control ids exactly as listed.
     """
 
     private func controls() -> String {

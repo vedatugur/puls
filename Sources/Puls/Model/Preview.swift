@@ -43,15 +43,39 @@ final class Preview {
 
     @ObservationIgnored private var app: AppModel { AppModel.shared }
 
+    /// What is being listened to when it is not the open file: one of Claude's suggestions.
+    private(set) var subject = ""
+    @ObservationIgnored private var other: (name: String, script: String)?
+
     func toggle() {
-        if playing { app.mixer.playPreview(nil); playing = false; status = ""; return }
-        guard !busy else { return }
+        if playing { stop(); return }
+        guard !busy, !app.scripts.current.isEmpty else { return }
+        other = nil
+        subject = ""
         start()
+    }
+
+    /// Listens to a script that is not a file yet. Asking for the one already playing stops it.
+    func toggle(script: String, name: String) {
+        let same = subject == name
+        if playing { stop() }
+        guard !same, !busy else { return }
+        other = (name, script)
+        subject = name
+        start()
+    }
+
+    private func stop() {
+        app.mixer.playPreview(nil)
+        playing = false
+        status = ""
+        subject = ""
     }
 
     /// Called every frame.
     func tick() {
         if playing != app.mixer.previewPlaying { playing = app.mixer.previewPlaying }
+        if !playing && !busy && !subject.isEmpty { subject = "" }
     }
 
     private func capture() -> PreviewState {
@@ -80,17 +104,18 @@ final class Preview {
         s.padGrid = app.pads.grid
         s.padRunning = app.pads.running
         s.padSamples = app.pads.samplePaths
-        s.layers = app.engine.layers.filter { $0 != app.scripts.current }.compactMap { name in
-            app.scripts.source(of: name).map { [name, $0] }
+        let name = other?.name ?? app.scripts.current
+        s.layers = app.engine.layers.filter { $0 != name }.compactMap { layer in
+            app.scripts.source(of: layer).map { [layer, $0] }
         }
-        s.script = app.scripts.text
-        s.name = app.scripts.current
+        s.script = other?.script ?? app.scripts.text
+        s.name = name
         s.bars = bars
         return s
     }
 
     private func start() {
-        guard !app.scripts.current.isEmpty, let exe = Bundle.main.executablePath else { return }
+        guard let exe = Bundle.main.executablePath else { return }
         let dir = app.store.folder("Onizleme")
         let stateURL = dir.appendingPathComponent("durum.json"), outURL = dir.appendingPathComponent("onizleme.wav")
         guard let data = try? JSONEncoder().encode(capture()) else { return }
@@ -113,7 +138,7 @@ final class Preview {
             } catch {}
             DispatchQueue.main.async {
                 self.busy = false
-                guard let track else { self.status = "Ön dinleme üretilemedi; dosyada hata olabilir."; return }
+                guard let track else { self.status = "Ön dinleme üretilemedi; dosyada hata olabilir."; self.subject = ""; return }
                 self.app.mixer.playPreview(track)
                 self.playing = true
                 self.status = self.app.cueAvailable ? "Kulaklıkta çalıyor" : "Kulaklık çıkışı yok: ana çıkıştan çalıyor"

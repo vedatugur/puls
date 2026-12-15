@@ -15,6 +15,15 @@ final class Tutor {
 
     @ObservationIgnored private var until: Double = 0
 
+    /// Whether a playing file may show what it does: captions, the yellow frame around a control,
+    /// and switching tabs or the pads' mode to where the action is. Off, a file only plays.
+    var guiding: Bool = UserDefaults.standard.object(forKey: "puls.guiding") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(guiding, forKey: "puls.guiding")
+            if !guiding { clear() }
+        }
+    }
+
     func show(_ text: String, target: String, seconds: Double) {
         self.text = text
         self.target = target

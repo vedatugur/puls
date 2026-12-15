@@ -25,6 +25,20 @@ struct PulsApp: App {
             if !app.assistant.failed { print("----\n" + app.scripts.text) }
             exit(app.assistant.failed ? 1 : 0)
         }
+        if let i = args.firstIndex(of: "--suggest") {
+            // Asks Claude for its three options from the command line and says what came back.
+            let app = AppModel.shared
+            app.scripts.prepare()
+            app.assistant.prompt = i + 1 < args.count ? args[i + 1] : ""
+            app.assistant.suggest()
+            while app.assistant.busy { RunLoop.main.run(until: Date().addingTimeInterval(0.2)) }
+            print(app.assistant.status)
+            for o in app.assistant.options {
+                print("— \(o.title) [\(o.touches)] \(o.what)\n  \(o.code.count) karakter, \(o.problem.map { "HATA: " + $0 } ?? "yazım temiz")")
+            }
+            if args.contains("--code") { for o in app.assistant.options { print("=====\n" + o.code) } }
+            exit(app.assistant.failed || app.assistant.options.contains { $0.problem != nil } ? 1 : 0)
+        }
         if let i = args.firstIndex(of: "--preview"), i + 3 < args.count {
             exit(Preview.render(statePath: args[i + 1], outPath: args[i + 2], sampleRate: Double(args[i + 3]) ?? 48000))
         }
@@ -56,6 +70,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // The control test works on its own window from the back: it must not take the screen.
         if args.contains("--uitest") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { UITest.run() }
+        } else if args.contains("--back") {
+            // Opened only to be looked at by a screenshot: stay behind whatever the user is doing.
         } else {
             NSApp.activate(ignoringOtherApps: true)
         }
@@ -69,6 +85,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 app.scripts.open(name)
                 app.scripts.run()
                 app.tab = .code
+            }
+        }
+        if let i = args.firstIndex(of: "--options"), i + 1 < args.count, let answer = try? String(contentsOfFile: args[i + 1], encoding: .utf8) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                AppModel.shared.assistant.show(answer: answer)
+                AppModel.shared.tab = .code
             }
         }
         if args.contains("--show") {

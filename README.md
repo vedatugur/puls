@@ -183,12 +183,25 @@ artık parçayı değil çizgileri kaydırır ve her vuruş numarasını göster
 **BPM − / +** tempoyu 0,01 adımla düzeltir (iğnenin altındaki vuruş yerinde kalır), **SIFIRLA** analize
 döner. Düzeltme parçayla birlikte saklanır.
 
-## Blokları taşımak ve görünümler
+## Blokları taşımak, boyutlandırmak ve görünümler
 
-Her blok (deck'ler, mixer, iki efekt paneli, synth, pad'ler, giriş, sekmeler) başlığından tutulup başka
-bir bloğun üstüne bırakılabilir: ikisi yer değiştirir. Yeri küçük gelen blok küçültülerek çizilir; hiç
-kullanılamayacak kadar küçülecekse takas reddedilir (örneğin pad'ler ince efekt şeridine sığmaz). Üst
-çubuktaki **GÖRÜNÜM** menüsü kurduğun düzeni adıyla saklar, geri çağırır ve varsayılana döndürür.
+Ekran, satır ve sütunlara bölünmüş bloklardan oluşur (deck'ler, mixer, iki efekt paneli, synth, pad'ler,
+enstrüman girişi, sekmeler, dizi). Her blok her yere gidebilir ve boyutu değişebilir:
+
+- **Boyut:** iki blok arasındaki çizgiyi (ortasında küçük bir çubuk durur) sürükle; iki yan birlikte büyür
+  ve küçülür. Çizgi, bir bloğu kullanılamayacak kadar küçültmeden durur. Dar yere düşen blok küçülerek çizilir.
+- **Taşıma:** bloğun sol üst köşesindeki altı noktadan tutup sürükle. Başka bir bloğun soluna, sağına,
+  üstüne ya da altına bırakınca oraya yerleşir; ortasına bırakınca ikisi yer değiştirir; ekranın en
+  kenarına bırakınca boydan boya bir satır ya da sütun olur. Sürüklerken bloğun düşeceği yer sarı görünür.
+- **Menü:** aynı noktalara tıklayınca bloğun menüsü açılır: **Büyüt** (blok tüm alanı kaplar; üst çubuktaki
+  **↙ TÜM BLOKLAR** geri getirir), **Kapat**, **Varsayılan düzene dön**.
+- **+ BLOK:** bir blok kapalıyken üst çubukta çıkar ve kapatılanı geri getirir.
+- **Dizi:** DİZİ'ye basınca alt satırın yerine açılır, kapatınca alt satır geri gelir. Diziyi başka bir yere
+  taşırsan alt satır kendiliğinden yerine döner ve ikisi birlikte durur.
+- **GÖRÜNÜM:** kurduğun düzeni (yerler ve boyutlar) bir adla saklar, sonra tek tıkla geri getirir. Eski
+  sürümde kaydedilmiş görünümler de açılır.
+
+Düzen uygulama kapanıp açılınca korunur. Plan: `docs/plan-bloklar-enstrumanlar-outlar.md` (bu, A1 aşamasıdır).
 
 ## Eklentiler (Audio Unit ve VST3)
 

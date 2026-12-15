@@ -178,27 +178,153 @@ enum UITest {
             }
             return found
         }
-        // Blocks change places: the mixer and the tabs swap (the mixer is drawn smaller there), nothing
-        // overlaps afterwards, a block that would be unusably small is refused, and the default comes back.
+        // The arrangement. Lines between blocks are dragged with the mouse, blocks are carried by their
+        // handle to a side or the middle of another, or to the rim of the surface; blocks are closed,
+        // brought back and zoomed. After every change nothing overlaps and no control has gone missing,
+        // a knob still turns, and the standard arrangement comes back exactly.
         do {
             let layout = app.layout
-            var before = CGRect.zero
-            steps.append { layout.reset(); before = Registry.shared.params["mixer.xfader"]?.frame ?? .zero }
-            steps.append { _ = layout.swap(.mixer, .tabs) }
-            for _ in 0..<8 { steps.append {} }
-            steps.append {
-                let after = Registry.shared.params["mixer.xfader"]?.frame ?? .zero
+            func idle(_ n: Int = 10) { for _ in 0..<n { steps.append {} } }
+            func shownControls() -> Int { Registry.shared.params.values.filter { $0.frame.width > 0 }.count }
+            /// A mouse drag between two points that are only known when it starts.
+            func carry(_ points: @escaping () -> (CGPoint, CGPoint)) {
+                var a = CGPoint.zero, b = CGPoint.zero
+                steps.append { (a, b) = points(); send(.leftMouseDown, a) }
+                for i in 1...10 {
+                    let t = CGFloat(i) / 10
+                    steps.append { send(.leftMouseDragged, CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)) }
+                }
+                steps.append { send(.leftMouseUp, b) }
+                idle()
+            }
+            /// A block's handle, and a point of a block given as shares of its width and height, in window points.
+            func handle(_ block: Block) -> CGPoint { let f = layout.frames[block] ?? .zero; return CGPoint(x: (f.minX + 8) * scale, y: (f.minY + 10) * scale) }
+            func point(_ block: Block, _ x: CGFloat, _ y: CGFloat) -> CGPoint { let f = layout.frames[block] ?? .zero; return CGPoint(x: (f.minX + f.width * x) * scale, y: (f.minY + f.height * y) * scale) }
+            func sound(_ name: String, _ ok: Bool, _ detail: String) {
                 let bad = overlapsNow()
-                check("bloklar yer değiştirir", layout.order.firstIndex(of: .mixer) == 8 && after.minY > before.minY + 40 && after.width > 100 && bad.isEmpty,
-                      "crossfader y \(Int(before.minY)) → \(Int(after.minY)), genişlik \(Int(before.width)) → \(Int(after.width)); üst üste binen \(bad.count)")
-                let refused = !layout.swap(.synth, .input) && !layout.swap(.pads, .fxLeft)
-                check("sığmayan takas reddedilir", refused, refused ? "synth↔giriş ve pad↔FX reddedildi" : "kabul edildi")
+                check(name, ok && bad.isEmpty, detail + (bad.isEmpty ? "" : "; üst üste binen: " + bad.prefix(3).joined(separator: ", ")))
+            }
+            var first: [Block: CGRect] = [:]
+            var controls = 0
+            steps.append { layout.reset() }
+            idle()
+            steps.append { first = layout.frames; controls = shownControls() }
+
+            // The line between the upper and the lower row, 60 points down.
+            var knobY: CGFloat = 0
+            carry {
+                knobY = Registry.shared.params["synth.cutoff"]?.frame.minY ?? 0
+                let r = layout.dividers.first { $0.path.isEmpty }?.rect ?? .zero
+                return (CGPoint(x: r.midX * scale, y: r.midY * scale), CGPoint(x: r.midX * scale, y: r.midY * scale + 60))
+            }
+            steps.append {
+                let moved = (layout.frames[.synth]?.minY ?? 0) - (first[.synth]?.minY ?? 0)
+                let knob = (Registry.shared.params["synth.cutoff"]?.frame.minY ?? 0) - knobY
+                sound("çizgi sürüklenir: üst ve alt satır", abs(moved * scale - 60) < 2 && knob > 20 && shownControls() == controls,
+                      String(format: "alt satır %.0f nokta indi (beklenen 60), cutoff düğmesi %.0f nokta indi, %d kontrol", moved * scale, knob, shownControls()))
+            }
+            // The line between deck A's column and the mixer, 80 points left: the mixer grows by as much.
+            carry {
+                let r = layout.dividers.first { $0.path == [0] && $0.index == 0 }?.rect ?? .zero
+                return (CGPoint(x: r.midX * scale, y: r.midY * scale), CGPoint(x: r.midX * scale - 80, y: r.midY * scale))
+            }
+            steps.append {
+                let grew = (layout.frames[.mixer]?.width ?? 0) - (first[.mixer]?.width ?? 0)
+                let shrank = (first[.deckA]?.width ?? 0) - (layout.frames[.deckA]?.width ?? 0)
+                sound("çizgi sürüklenir: deck ve mixer", abs(grew * scale - 80) < 2 && abs(shrank - grew) < 1 && layout.frames[.deckB]?.width == first[.deckB]?.width,
+                      String(format: "mixer %.0f nokta genişledi, deck A %.0f daraldı, deck B değişmedi", grew * scale, shrank * scale))
+            }
+            // A line stops where a block would become too small to use.
+            carry {
+                let r = layout.dividers.first { $0.path.isEmpty }?.rect ?? .zero
+                return (CGPoint(x: r.midX * scale, y: r.midY * scale), CGPoint(x: r.midX * scale, y: r.midY * scale + 900))
+            }
+            steps.append {
+                let h = layout.frames[.synth]?.height ?? 0
+                let least = Block.synth.least.height * Arrangement.floor
+                sound("çizgi blokları ezemez", abs(h - least) < 1.5, String(format: "alt satır %.0f noktada durdu (en az %.0f)", h, least))
                 layout.reset()
             }
-            for _ in 0..<8 { steps.append {} }
+            idle()
+
+            // The pads, carried by their handle to the right side of deck B.
+            carry { (handle(.pads), point(.deckB, 0.92, 0.5)) }
             steps.append {
-                let back = Registry.shared.params["mixer.xfader"]?.frame ?? .zero
-                check("varsayılan düzen geri gelir", layout.isDefault && abs(back.minY - before.minY) < 1 && abs(back.width - before.width) < 1, "crossfader y \(Int(back.minY))")
+                let pads = layout.frames[.pads] ?? .zero, deck = layout.frames[.deckB] ?? .zero
+                sound("blok taşınır: bir bloğun yanına", pads.minX > deck.maxX && abs(pads.minY - deck.minY) < 1 && abs(pads.height - deck.height) < 1 && shownControls() == controls,
+                      "pad'ler \(Int(pads.minX)),\(Int(pads.minY)) \(Int(pads.width))×\(Int(pads.height)); deck B \(Int(deck.minX)),\(Int(deck.minY)) \(Int(deck.width))×\(Int(deck.height))")
+            }
+            // The mixer, dropped on the middle of the tabs: the two change places.
+            var mixerWas = CGRect.zero, tabsWas = CGRect.zero
+            carry { mixerWas = layout.frames[.mixer] ?? .zero; tabsWas = layout.frames[.tabs] ?? .zero; return (handle(.mixer), point(.tabs, 0.5, 0.55)) }
+            steps.append {
+                sound("blok taşınır: ortaya bırakınca yer değiştirir", layout.frames[.mixer] == tabsWas && layout.frames[.tabs] == mixerWas && shownControls() == controls,
+                      "mixer \(Int(layout.frames[.mixer]?.minX ?? 0)),\(Int(layout.frames[.mixer]?.minY ?? 0)); sekmeler \(Int(layout.frames[.tabs]?.minX ?? 0)),\(Int(layout.frames[.tabs]?.minY ?? 0))")
+            }
+            // FX 1/3, dropped on the bottom rim of the surface: a row of its own, from side to side.
+            carry {
+                let all = layout.frames.values.reduce(CGRect.null) { $0.union($1) }
+                return (handle(.fxLeft), CGPoint(x: all.midX * scale, y: (all.maxY - 4) * scale))
+            }
+            steps.append {
+                let all = layout.frames.values.reduce(CGRect.null) { $0.union($1) }
+                let fx = layout.frames[.fxLeft] ?? .zero
+                sound("blok taşınır: kenara bırakınca boydan boya", abs(fx.width - all.width) < 1 && abs(fx.maxY - all.maxY) < 1 && shownControls() == controls,
+                      "FX \(Int(fx.width)) genişlikte (alan \(Int(all.width))), altta")
+            }
+            // A knob still takes the hand after all that.
+            var before: Float = 0
+            carry {
+                guard let p = Registry.shared.params["mixer.a.gain"] else { return (.zero, .zero) }
+                p.set(0.3, quiet: true); before = p.value
+                return (CGPoint(x: p.frame.midX, y: p.frame.midY), CGPoint(x: p.frame.midX, y: p.frame.midY - 40))
+            }
+            steps.append {
+                let p = Registry.shared.params["mixer.a.gain"]
+                check("taşınan bloktaki düğme çevrilir", (p?.value ?? 0) > before + 0.15 && p?.held == false, String(format: "%.2f → %.2f", before, p?.value ?? 0))
+            }
+            // Closed, brought back, zoomed.
+            steps.append { layout.close(.input) }
+            idle()
+            steps.append {
+                sound("blok kapanır", layout.frames[.input] == nil && layout.closed == [.input] && Registry.shared.params["input.tone"]?.frame.width == 0,
+                      "kapalı: " + layout.closed.map(\.title).joined(separator: ", "))
+                layout.open(.input)
+            }
+            idle()
+            steps.append {
+                sound("kapanan blok geri gelir", layout.frames[.input] != nil && layout.closed.isEmpty && shownControls() == controls, "\(shownControls()) kontrol")
+                layout.zoomed = .deckA
+            }
+            idle()
+            steps.append {
+                let all = layout.frames
+                check("blok büyütülür", all.count == 1 && (all[.deckA]?.width ?? 0) > 1200, "ekranda \(all.count) blok, deck A \(Int(all[.deckA]?.width ?? 0)) genişlikte")
+                layout.zoomed = nil
+                layout.reset()
+            }
+            idle()
+            // The sequencer takes the bottom row's place, the row can be brought back beside it, and closing it restores everything.
+            var rowWas = CGRect.null
+            steps.append { rowWas = [Block.synth, .pads, .input, .tabs].reduce(CGRect.null) { $0.union(layout.frames[$1] ?? .null) }; app.seq.open = true }
+            idle()
+            steps.append {
+                sound("dizi alt satırın yerine açılır", layout.frames[.seq] == rowWas && layout.frames[.synth] == nil && layout.hasStash,
+                      "dizi \(Int(layout.frames[.seq]?.width ?? 0))×\(Int(layout.frames[.seq]?.height ?? 0))")
+                layout.restoreStash()
+            }
+            idle()
+            steps.append {
+                sound("dizi ve alt satır birlikte durur", layout.frames[.seq] != nil && layout.frames[.synth] != nil && !layout.hasStash, "\(layout.frames.count) blok ekranda")
+                app.seq.open = false
+            }
+            idle()
+            steps.append { layout.reset() }
+            idle()
+            steps.append {
+                let same = first.allSatisfy { abs(($0.value.minX) - (layout.frames[$0.key]?.minX ?? -99)) < 0.5 && abs($0.value.width - (layout.frames[$0.key]?.width ?? -99)) < 0.5
+                    && abs($0.value.minY - (layout.frames[$0.key]?.minY ?? -99)) < 0.5 && abs($0.value.height - (layout.frames[$0.key]?.height ?? -99)) < 0.5 }
+                sound("varsayılan düzen geri gelir", same && layout.isDefault && layout.frames.count == first.count && shownControls() == controls, "\(layout.frames.count) blok, \(shownControls()) kontrol")
             }
         }
 

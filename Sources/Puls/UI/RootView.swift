@@ -312,10 +312,22 @@ struct TopBar: View {
                 }
             } label: { MenuChip(text: "GÖRÜNÜM") }
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().frame(height: 24)
-                .help("Blokların yerleşimi: bir bloğu başlığından tutup başka bir bloğun üstüne bırakınca ikisi yer değiştirir. Kurduğun düzeni buradan adlandırıp saklar, sonra tek tıkla geri çağırırsın.")
+                .help("Blokların yerleşimi: bir bloğu başlığının solundaki noktalardan tutup başka bir bloğun kenarına bırakınca oraya yerleşir, ortasına bırakınca ikisi yer değiştirir; bloklar arasındaki çizgiyi sürükleyince boyutları değişir. Kurduğun düzeni buradan adlandırıp saklar, sonra tek tıkla geri çağırırsın.")
+            if app.layout.zoomed != nil {
+                Chip(text: "↙ TÜM BLOKLAR", on: true, tint: .yellow) { app.layout.zoomed = nil }.fixedSize().frame(height: 24)
+                    .help("Büyütülen bloğu eski boyutuna döndürür, öbür bloklar geri gelir")
+            }
+            if !app.layout.closed.isEmpty || app.layout.hasStash {
+                Menu {
+                    ForEach(app.layout.closed, id: \.self) { block in Button(block.title) { app.layout.open(block) } }
+                    if app.layout.hasStash { Button("Dizinin yerini aldığı alt satır") { app.layout.restoreStash() } }
+                } label: { MenuChip(text: "+ BLOK") }
+                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().frame(height: 24)
+                    .help("Kapattığın blokları geri getirir")
+            }
             Chip(text: "DİZİ", on: app.seq.open, tint: Zone.pads.color) { app.seq.open.toggle() }
                 .frame(width: 46, height: 24)
-                .help("Sequencer: davul satırları ve synth notaları aynı ölçü cetvelinde. Synth, pad ve sekmelerin yerine açılır; yine basınca kapanır.")
+                .help("Sequencer: davul satırları ve synth notaları aynı ölçü cetvelinde. Alt satırın yerine açılır; her blok gibi taşınır ve boyutlanır. Yine basınca kapanır.")
             Pad(trigger: app.hideUI, label: "GİZLE").frame(width: 54, height: 24).help("Arayüzü gizle, sahne tam ekran kalsın (Tab)")
             Chip(text: app.stage.stageWindowOpen ? "2. EKRAN AÇIK" : "2. EKRAN", on: app.stage.stageWindowOpen, tint: Zone.stage.color) {
                 StageWindow.shared.toggle()
@@ -378,9 +390,6 @@ struct TopBar: View {
 
 struct RootView: View {
     @Environment(AppModel.self) private var app
-    /// The block a dragged block is over.
-    @State private var dropTarget: Block?
-
     /// The control surface is laid out for at least this width and scaled down to fit a smaller window.
     static let designWidth: CGFloat = 1512
 
@@ -405,7 +414,12 @@ struct RootView: View {
                     }
                 }
             }
-            .onChange(of: geo.size, initial: true) { _, size in VisualBus.shared.windowSize = size }
+            .onChange(of: geo.size, initial: true) { _, size in
+                VisualBus.shared.windowSize = size
+                app.layout.surfaceScale = min(1, size.width / RootView.designWidth)
+            }
+            // The sequencer says whether it is open; the arrangement gives it a place or takes it away.
+            .onChange(of: app.seq.open, initial: true) { _, open in app.layout.setSequencer(open) }
         }
         .background(Color.black)
         .ignoresSafeArea()
@@ -425,51 +439,35 @@ struct RootView: View {
         }
     }
 
-    /// The control surface. Every panel is given its exact size here: with fixed sizes the
-    /// layout of one panel never has to measure the others, which nested flexible stacks
-    /// otherwise do over and over.
+    /// The control surface. Every block is given its exact place here, worked out from the tree of
+    /// rows and columns in `Arrangement`: with fixed sizes the layout of one block never has to
+    /// measure the others, which nested flexible stacks otherwise do over and over.
     private func surface(_ size: CGSize) -> some View {
-        let gap: CGFloat = 8
-        let w = size.width - gap * 2, h = size.height - gap * 2
+        let gap = Arrangement.gap
+        let w = size.width - gap * 2
         let topH: CGFloat = 38
-        let fxH: CGFloat = 104
-        let upperH = max(400, (size.height - 62) * 0.57)
-        let lowerH = max(200, h - topH - upperH - gap * 2)
-        let mixerW: CGFloat = 426
-        let deckW = (w - mixerW - gap * 2) / 2
-        let deckH = upperH - fxH - gap
-        let inputW: CGFloat = 196
-        let padsW: CGFloat = 268
-        let synthW = max(830, size.width * 0.55) - padsW - gap
-        let tabsW = max(200, w - synthW - padsW - inputW - gap * 3)
-        // The places of the surface, in the order `Block.allCases` fills them by default.
-        let top = gap + topH + gap, low = top + upperH + gap
-        let rightX = gap + deckW + gap + mixerW + gap
-        let padsX = gap + synthW + gap, inputX = padsX + padsW + gap, tabsX = inputX + inputW + gap
-        let places = [CGRect(x: gap, y: top, width: deckW, height: deckH), CGRect(x: gap, y: top + deckH + gap, width: deckW, height: fxH),
-                      CGRect(x: gap + deckW + gap, y: top, width: mixerW, height: upperH),
-                      CGRect(x: rightX, y: top, width: deckW, height: deckH), CGRect(x: rightX, y: top + deckH + gap, width: deckW, height: fxH),
-                      CGRect(x: gap, y: low, width: synthW, height: lowerH), CGRect(x: padsX, y: low, width: padsW, height: lowerH),
-                      CGRect(x: inputX, y: low, width: inputW, height: lowerH), CGRect(x: tabsX, y: low, width: tabsW, height: lowerH)]
-        let _ = app.layout.places = places.map(\.size)
-        let order = app.layout.order
-        // Every block keeps its own spot in this list whatever place it sits in, and is only moved:
-        // it is the same view before and after a swap, so its controls stay registered and it glides over.
+        let layout = app.layout
+        let tree = layout.tree, zoomed = layout.zoomed
+        let _ = layout.plan(in: CGRect(x: gap, y: gap + topH + gap, width: w, height: max(200, size.height - gap * 3 - topH)))
+        let frames = layout.frames, dividers = layout.dividers
+        // Every block keeps its own spot in this list wherever it sits, and is only moved: it is the
+        // same view before and after a change, so its controls stay registered and it glides over.
         return ZStack(alignment: .topLeading) {
             TopBar().boxed().frame(width: w, height: topH).offset(x: gap, y: gap)
             ForEach(Block.allCases, id: \.self) { block in
-                let index = order.firstIndex(of: block) ?? 0
-                // The sequencer takes the whole lower row: the blocks sitting there step aside.
-                if !(app.seq.open && index >= 5) {
-                    place(block, places[index].size).offset(x: places[index].minX, y: places[index].minY)
+                if let f = frames[block] {
+                    place(block, f.size).offset(x: f.minX, y: f.minY)
                 }
             }
-            if app.seq.open {
-                SequencerView().boxed().frame(width: w, height: lowerH).offset(x: gap, y: low)
+            ForEach(dividers) { divider in
+                DividerLine(divider: divider)
+                    .frame(width: divider.rect.width, height: divider.rect.height)
+                    .offset(x: divider.rect.minX, y: divider.rect.minY)
             }
         }
         .frame(width: size.width, height: size.height, alignment: .topLeading)
-        .animation(.easeInOut(duration: 0.28), value: order)
+        .animation(layout.resizing ? nil : .easeInOut(duration: 0.25), value: tree)
+        .animation(.easeInOut(duration: 0.2), value: zoomed)
     }
 
     @ViewBuilder private func content(_ block: Block) -> some View {
@@ -483,14 +481,16 @@ struct RootView: View {
         case .pads: PadsPanel()
         case .input: InputView()
         case .tabs: TabsView()
+        case .seq: SequencerView()
         }
     }
 
     /// One place of the surface with its block in it. A block that is too big for the place is laid
-    /// out at the size it needs and drawn smaller. Its title is a handle: dragged onto another block,
-    /// the two change places.
+    /// out at the size it needs and drawn smaller. The left of its title is a handle: dragged, it
+    /// carries the block to another place; clicked, it opens the block's menu.
     private func place(_ block: Block, _ size: CGSize) -> some View {
         let scale = Arrangement.scale(block, in: size)
+        let layout = app.layout
         return content(block)
             .boxed()
             .frame(width: size.width / scale, height: size.height / scale)
@@ -498,32 +498,75 @@ struct RootView: View {
             .frame(width: size.width, height: size.height)
             .spot(block.rawValue)
             .overlay(alignment: .topLeading) {
-                Color.clear
-                    .frame(width: min(150, size.width * 0.5), height: 26 * scale)
-                    .contentShape(Rectangle())
-                    .draggable("puls.block." + block.rawValue) {
-                        Text(block.title).font(.system(size: 13, weight: .bold, design: .rounded)).foregroundStyle(.black)
-                            .padding(.horizontal, 12).padding(.vertical, 6)
-                            .background(Capsule().fill(Color.yellow))
-                    }
-                    .help("\(block.title): başlığından tutup başka bir bloğun üstüne bırak, ikisi yer değiştirir")
-            }
-            .overlay {
-                if dropTarget == block {
-                    RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(Color.yellow, lineWidth: 3)
-                        .background(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).fill(Color.yellow.opacity(0.12)))
-                        .allowsHitTesting(false)
+                Island(touch: Touch(
+                    down: { point, _, _ in layout.beginDrag(block, at: point) },
+                    move: { point in layout.drag(to: point) },
+                    up: { _ in if !layout.endDrag() { BlockMenu.show(block) } }),
+                       cursor: .openHand) {
+                    // Six dots in the block's left margin: the sign of something that can be picked up.
+                    Text("⠿").font(.system(size: 11, weight: .bold)).foregroundStyle(layout.zoomed == block ? Color.yellow : Theme.dim)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                        .padding(.leading, 1)
                 }
+                .frame(width: min(96 * scale, size.width * 0.4), height: 30 * scale)
+                .help("\(block.title): tutup sürükle, başka bir bloğun kenarına ya da ortasına bırak. Tıkla: büyüt, kapat.")
             }
-            .dropDestination(for: String.self) { items, _ in
-                guard let name = items.first, name.hasPrefix("puls.block."), let other = Block(rawValue: String(name.dropFirst(11))), other != block else { return false }
-                if !app.layout.swap(other, block) {
-                    app.tutor.show("\(other.title) ile \(block.title) yer değiştiremez: biri diğerinin yerine sığmıyor.", target: block.rawValue, seconds: 4)
-                }
-                return true
-            } isTargeted: { over in
-                if over { dropTarget = block } else if dropTarget == block { dropTarget = nil }
-            }
+    }
+}
+
+/// The line between two neighbouring blocks: dragged, the two change size together.
+private struct DividerLine: View {
+    let divider: Arrangement.Divider
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        let layout = app.layout
+        let row = divider.axis == .row
+        Island(touch: Touch(
+            down: { point, _, _ in layout.beginResize(divider, at: point) },
+            move: { point in layout.resize(to: point) },
+            up: { _ in layout.endResize() }),
+               cursor: row ? .resizeLeftRight : .resizeUpDown) {
+            Capsule().fill(Color.white.opacity(0.22))
+                .frame(width: row ? 3 : 44, height: row ? 44 : 3)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .help("Sürükle: iki yandaki blok birlikte boyut değiştirir")
+    }
+}
+
+/// The menu a block's handle opens when it is clicked.
+enum BlockMenu {
+    private final class Action: NSObject {
+        let run: () -> Void
+        init(_ run: @escaping () -> Void) { self.run = run }
+        @objc func fire() { run() }
+    }
+
+    static func show(_ block: Block) {
+        let app = AppModel.shared, layout = app.layout
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        var keep: [Action] = []
+        func add(_ title: String, enabled: Bool = true, _ run: @escaping () -> Void) {
+            let action = Action(run)
+            keep.append(action)
+            let item = NSMenuItem(title: title, action: #selector(Action.fire), keyEquivalent: "")
+            item.target = action
+            item.isEnabled = enabled
+            menu.addItem(item)
+        }
+        add("\(block.title)  ·  taşımak için tutup sürükle", enabled: false) {}
+        menu.addItem(.separator())
+        add(layout.zoomed == block ? "Eski boyutuna dön" : "Büyüt (tüm alanı kaplasın)") { layout.zoomed = layout.zoomed == block ? nil : block }
+        add("Kapat", enabled: layout.shown.count > 1) {
+            if block == .seq { app.seq.open = false } else { layout.close(block) }
+        }
+        if block == .seq, layout.hasStash { add("Alt satırı da göster") { layout.restoreStash() } }
+        menu.addItem(.separator())
+        add("Varsayılan düzene dön") { layout.reset() }
+        menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+        withExtendedLifetime(keep) {}
     }
 }
 
@@ -549,6 +592,20 @@ struct TutorOverlay: View {
                             .shadow(color: .yellow, radius: 10)
                             .frame(width: hole.width, height: hole.height)
                             .position(x: hole.midX, y: hole.midY)
+                    }
+                    if let carried = app.layout.drag, carried.moved {
+                        if let r = carried.landing {
+                            RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.yellow.opacity(0.16))
+                                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.yellow, lineWidth: 3))
+                                .overlay(Text(carried.whole ? "boydan boya buraya" : (carried.edge == .center ? "⇄ yer değiştir" : "buraya"))
+                                    .font(.system(size: 13, weight: .bold, design: .rounded)).foregroundStyle(.yellow))
+                                .frame(width: r.width, height: r.height)
+                                .position(x: r.midX, y: r.midY)
+                        }
+                        Text(carried.block.title).font(.system(size: 13, weight: .bold, design: .rounded)).foregroundStyle(.black)
+                            .padding(.horizontal, 12).padding(.vertical, 6)
+                            .background(Capsule().fill(Color.yellow))
+                            .position(x: carried.point.x, y: carried.point.y - 22)
                     }
                     if app.midi.learning {
                         // MIDI learn says, step by step, what to do next.

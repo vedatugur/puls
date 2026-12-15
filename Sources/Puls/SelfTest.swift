@@ -539,6 +539,57 @@ enum SelfTest {
                   wrong.isEmpty ? "\(reached - 4) kick, her biri bir kez" : "bir kez çalınmayan vuruşlar: " + wrong.prefix(8).map { "\($0)×\(plays[$0])" }.joined(separator: " "))
         }
 
+        // The arrangement of the blocks: a tree of rows and columns.
+        do {
+            let a = Arrangement()
+            let area = CGRect(x: 8, y: 54, width: 1496, height: 838)
+            a.plan(in: area)
+            func covered() -> Bool {
+                // The blocks tile the area: their sizes plus the gaps add up, and none overlaps another.
+                let f = Array(a.frames.values)
+                for i in f.indices { for j in f.indices where j > i { if f[i].insetBy(dx: 1, dy: 1).intersects(f[j]) { return false } } }
+                return f.allSatisfy { area.insetBy(dx: -0.5, dy: -0.5).contains($0) } && abs(f.reduce(CGRect.null) { $0.union($1) }.width - area.width) < 0.5
+            }
+            let mixer = a.frames[.mixer] ?? .zero
+            check("layout: standard", a.frames.count == 9 && covered() && abs(mixer.width - 426) < 3 && abs((a.frames[.fxLeft]?.height ?? 0) - 104) < 6,
+                  "9 blok; mixer \(Int(mixer.width)) genişlikte, FX \(Int(a.frames[.fxLeft]?.height ?? 0)) yükseklikte")
+            a.move(.pads, to: .deckB, .right); a.plan(in: area)
+            let beside = (a.frames[.pads]?.minX ?? 0) > (a.frames[.deckB]?.maxX ?? 9999) && a.frames[.pads]?.minY == a.frames[.deckB]?.minY
+            a.move(.mixer, to: .tabs, .center); a.plan(in: area)
+            a.dock(.fxLeft, edge: .bottom); a.plan(in: area)
+            let rowed = abs((a.frames[.fxLeft]?.width ?? 0) - area.width) < 0.5
+            a.move(.synth, to: .deckA, .top); a.move(.input, to: .synth, .left); a.plan(in: area)
+            check("layout: carry, swap, dock", beside && rowed && a.frames.count == 9 && covered(), "9 blok hâlâ ekranı tam döşüyor")
+            a.close(.deckB); a.close(.fxRight); a.plan(in: area)
+            let fewer = a.frames.count == 7 && covered() && a.closed == [.deckB, .fxRight]
+            a.open(.deckB); a.open(.fxRight); a.plan(in: area)
+            check("layout: close and bring back", fewer && a.frames.count == 9 && covered() && a.closed.isEmpty, "7 blok, sonra yine 9")
+            for b in Block.allCases where b != .seq && b != .mixer { a.close(b) }
+            a.close(.mixer); a.plan(in: area)
+            check("layout: the last block stays", a.frames.count == 1 && a.frames[.mixer] == area, "\(a.frames.count) blok")
+            a.reset(); a.plan(in: area)
+            // A line dragged far past its limit stops where the smaller side is still usable.
+            if let line = a.dividers.first(where: { $0.path == [0] && $0.index == 0 }) {
+                a.beginResize(line); a.resize(by: -5000); a.endResize(); a.plan(in: area)
+            }
+            let narrow = a.frames[.deckA]?.width ?? 0
+            check("layout: a line stops at the least size", abs(narrow - Block.deckA.least.width * Arrangement.floor) < 1 && covered(), String(format: "deck A %.0f noktada durdu", narrow))
+            a.reset()
+            a.setSequencer(true); a.plan(in: area)
+            let over = a.frames[.seq] != nil && a.frames[.synth] == nil && a.hasStash
+            // Carried out of that place, the row it had put aside comes back on its own.
+            a.move(.seq, to: .mixer, .right); a.plan(in: area)
+            let together = a.frames.count == 10 && !a.hasStash && covered()
+            a.setSequencer(false); a.plan(in: area)
+            check("layout: sequencer takes the bottom row and gives it back", over && together && a.frames[.seq] == nil && a.frames.count == 9 && covered() && !a.hasStash, "\(a.frames.count) blok")
+            // Saved and read back, the tree is the same; an arrangement from before resizing keeps its blocks' places.
+            a.reset(); a.move(.pads, to: .deckB, .right)
+            let data = try? JSONEncoder().encode(a.tree)
+            let back = data.flatMap { try? JSONDecoder().decode(Pane.self, from: $0) }
+            let old = Pane.standard([.deckB, .fxRight, .mixer, .deckA, .fxLeft, .tabs, .pads, .input, .synth])
+            check("layout: saved and read back", back == a.tree && old.blocks.first == .deckB && old.valid, "\(data?.count ?? 0) bayt")
+        }
+
         // 4c. Whichever deck has SYNC and whichever is started first, the second deck is on the beat
         // within a quarter of a second of its PLAY, also when it starts from the very top of the track
         // (where it cannot step back and must step forward).

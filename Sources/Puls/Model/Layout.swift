@@ -2,10 +2,9 @@ import Foundation
 import Observation
 import CoreGraphics
 
-/// The blocks of the control surface. Each sits in one of the surface's places; dragging a
-/// block onto another makes the two change places.
+/// The blocks of the control surface.
 enum Block: String, CaseIterable, Codable {
-    case deckA, fxLeft, mixer, deckB, fxRight, synth, pads, input, tabs
+    case deckA, fxLeft, mixer, deckB, fxRight, synth, pads, input, tabs, seq
 
     var title: String {
         switch self {
@@ -18,94 +17,570 @@ enum Block: String, CaseIterable, Codable {
         case .pads: "Pad'ler"
         case .input: "Enstrüman girişi"
         case .tabs: "Sekmeler"
+        case .seq: "Dizi"
         }
     }
 
-    /// The smallest size the block is laid out at. In a smaller place it is drawn at this size
-    /// and scaled down to fit; below `Arrangement.smallest` of its size it is not allowed there.
+    /// The smallest size the block is laid out at. In a smaller place it is laid out at this size
+    /// and drawn smaller to fit; the lines between blocks stop at `Arrangement.floor` of it.
     var least: CGSize {
         switch self {
-        case .deckA, .deckB: CGSize(width: 520, height: 380)
+        case .deckA, .deckB: CGSize(width: 520, height: 360)
         case .fxLeft, .fxRight: CGSize(width: 500, height: 100)
         case .mixer: CGSize(width: 400, height: 470)
         case .synth: CGSize(width: 540, height: 330)
         case .pads: CGSize(width: 250, height: 320)
         case .input: CGSize(width: 190, height: 320)
         case .tabs: CGSize(width: 420, height: 320)
+        case .seq: CGSize(width: 1220, height: 300)
         }
     }
 }
 
-/// Which block is in which place, and the arrangements saved under a name.
+/// One piece of the surface: a block, or a row or column of further pieces. The surface is one
+/// such piece, so the whole arrangement is a tree, and the lines between pieces can be dragged.
+struct Pane: Codable, Equatable {
+    enum Axis: String, Codable {
+        /// The pieces sit side by side.
+        case row
+        /// The pieces sit one above the other.
+        case column
+    }
+
+    var block: Block?
+    var axis: Axis = .row
+    var children: [Pane] = []
+    /// The piece's share of its row's width or its column's height, against its neighbours' weights.
+    var weight: Double = 1
+
+    static func leaf(_ block: Block, _ weight: Double = 1) -> Pane { Pane(block: block, weight: weight) }
+    static func split(_ axis: Axis, _ weight: Double = 1, _ children: [Pane]) -> Pane { Pane(block: nil, axis: axis, children: children, weight: weight) }
+
+    var blocks: [Block] { block.map { [$0] } ?? children.flatMap(\.blocks) }
+
+    /// Every block at most once, and at least one of them.
+    var valid: Bool {
+        let all = blocks
+        return !all.isEmpty && Set(all).count == all.count
+    }
+
+    subscript(path: [Int]) -> Pane {
+        get { path.isEmpty ? self : children[path[0]][Array(path.dropFirst())] }
+        set { if path.isEmpty { self = newValue } else { children[path[0]][Array(path.dropFirst())] = newValue } }
+    }
+
+    func path(to target: Block) -> [Int]? {
+        if block == target { return [] }
+        for (i, child) in children.enumerated() { if let rest = child.path(to: target) { return [i] + rest } }
+        return nil
+    }
+
+    /// Puts the tree back in its plainest form after a change: no empty rows, no row holding a
+    /// single piece, no row directly inside a row.
+    mutating func tidy() {
+        guard block == nil else { return }
+        for i in children.indices { children[i].tidy() }
+        children.removeAll { $0.block == nil && $0.children.isEmpty }
+        var flat: [Pane] = []
+        for child in children {
+            if child.block == nil, child.axis == axis {
+                let total = child.children.reduce(0) { $0 + $1.weight }
+                for var inner in child.children {
+                    inner.weight = total > 0 ? inner.weight / total * child.weight : child.weight
+                    flat.append(inner)
+                }
+            } else {
+                flat.append(child)
+            }
+        }
+        children = flat
+        if children.count == 1 {
+            let mine = weight
+            self = children[0]
+            weight = mine
+        }
+    }
+
+    /// Takes a block out. Answers false when it is not here, or is the only thing here.
+    mutating func remove(_ target: Block) -> Bool {
+        for i in children.indices {
+            if children[i].block == target { children.remove(at: i); return true }
+            if children[i].remove(target) { return true }
+        }
+        return false
+    }
+
+    /// Puts a block on one side of another: in the same row when the row runs that way, otherwise
+    /// the two share the place the other had.
+    mutating func insert(_ new: Block, beside target: Block, _ edge: Arrangement.Edge) -> Bool {
+        let need: Axis = edge == .left || edge == .right ? .row : .column
+        let first = edge == .left || edge == .top
+        if block == target {
+            self = .split(need, weight, first ? [.leaf(new), .leaf(target)] : [.leaf(target), .leaf(new)])
+            return true
+        }
+        for i in children.indices {
+            if children[i].block == target, axis == need {
+                let half = children[i].weight / 2
+                children[i].weight = half
+                children.insert(.leaf(new, half), at: first ? i : i + 1)
+                return true
+            }
+            if children[i].insert(new, beside: target, edge) { return true }
+        }
+        return false
+    }
+
+    /// The arrangement the app starts with, with the nine first blocks in a given order
+    /// (the order the old fixed places listed them in).
+    static func standard(_ order: [Block] = Array(Block.allCases.prefix(9))) -> Pane {
+        let b = order.count == 9 ? order : Array(Block.allCases.prefix(9))
+        return .split(.column, 1, [
+            .split(.row, 478, [
+                .split(.column, 527, [.leaf(b[0], 366), .leaf(b[1], 104)]),
+                .leaf(b[2], 426),
+                .split(.column, 527, [.leaf(b[3], 366), .leaf(b[4], 104)]),
+            ]),
+            .split(.row, 352, [.leaf(b[5], 556), .leaf(b[6], 268), .leaf(b[7], 196), .leaf(b[8], 452)]),
+        ])
+    }
+}
+
+/// Where every block sits and how big it is, the arrangements saved under a name, and the two
+/// things done by hand: dragging a line between blocks, and dragging a block to another place.
 @Observable
 final class Arrangement {
-    /// A block may be drawn this much smaller than it was designed, no more: below that its
-    /// knobs and words stop being usable.
-    static let smallest: CGFloat = 0.62
+    enum Edge: String { case left, right, top, bottom, center }
 
-    /// The block in each place, in the order the surface lists its places.
-    private(set) var order: [Block] = Block.allCases
+    /// The room between two pieces; the line that is dragged lives in it.
+    static let gap: CGFloat = 8
+    /// A line cannot be dragged so far that a block would be drawn below this share of its size.
+    static let floor: CGFloat = 0.55
+
+    /// A line between two neighbours.
+    struct Divider: Identifiable, Equatable {
+        let id: String
+        /// The row or column the line is in, and the piece it follows.
+        let path: [Int]
+        let index: Int
+        let axis: Pane.Axis
+        let rect: CGRect
+    }
+
+    /// A block being carried to another place.
+    struct Drag: Equatable {
+        var block: Block
+        /// Where the pointer is, in window points.
+        var point: CGPoint
+        /// The block it is over and the side of it, or a side of the whole surface.
+        var target: Block?
+        var edge: Edge = .center
+        var whole = false
+        /// Where the block would land, in window points.
+        var landing: CGRect?
+        /// The pointer has moved far enough for this to be a drag and not a click.
+        var moved = false
+    }
+
+    private(set) var tree: Pane = .standard()
+    /// The bottom row, put aside while the sequencer sits in its place.
+    private(set) var stash: Pane?
+    /// One block shown over the whole surface for a while; the arrangement itself is untouched.
+    var zoomed: Block?
+    private(set) var drag: Drag?
+    /// A line is being dragged: the surface follows without easing.
+    private(set) var resizing = false
     /// Saved arrangements by name.
-    private(set) var views: [String: [String]] = [:]
-    /// The name of the saved arrangement on screen, if the current one is one of them.
-    var current: String? { views.first { $0.value == order.map(\.rawValue) }?.key }
-    var isDefault: Bool { order == Block.allCases }
+    private(set) var views: [String: Data] = [:]
 
-    /// The size of every place, set by the surface each time it is laid out.
-    @ObservationIgnored var places: [CGSize] = []
+    // What the surface last drew, in its own points: read to find what the pointer is over.
+    @ObservationIgnored private(set) var frames: [Block: CGRect] = [:]
+    @ObservationIgnored private(set) var dividers: [Divider] = []
+    @ObservationIgnored private var lengths: [String: [CGFloat]] = [:]
+    @ObservationIgnored private var area: CGRect = .zero
+    /// How much smaller than its own points the surface is drawn in the window.
+    @ObservationIgnored var surfaceScale: CGFloat = 1
+    @ObservationIgnored private var grabbed: (path: [Int], index: Int, first: CGFloat, second: CGFloat, least: (CGFloat, CGFloat))?
+    @ObservationIgnored private var dragStart: CGPoint = .zero
+    @ObservationIgnored private var resizeStart: CGPoint = .zero
+    @ObservationIgnored private var resizeAxis: Pane.Axis = .row
 
-    /// Test runs keep to themselves: they start from the default arrangement and store nothing.
-    @ObservationIgnored private let stored = !(CommandLine.arguments.contains("--sandbox") || CommandLine.arguments.contains("--uitest"))
+    /// Test runs keep to themselves: they start from the standard arrangement and store nothing.
+    @ObservationIgnored private let stored = !["--sandbox", "--uitest", "--selftest"].contains(where: CommandLine.arguments.contains)
+
+    private struct Saved: Codable { var tree: Pane; var stash: Pane? }
 
     init() {
         guard stored else { return }
         let d = UserDefaults.standard
-        if let saved = d.stringArray(forKey: "puls.layout"), let blocks = Arrangement.blocks(saved) { order = blocks }
-        if let saved = d.dictionary(forKey: "puls.views") as? [String: [String]] { views = saved.filter { Arrangement.blocks($0.value) != nil } }
+        if let data = d.data(forKey: "puls.panes"), let saved = try? JSONDecoder().decode(Saved.self, from: data), saved.tree.valid {
+            tree = saved.tree
+            stash = saved.stash
+        } else if let old = d.stringArray(forKey: "puls.layout"), let blocks = Arrangement.nine(old) {
+            // An arrangement from before the blocks could be resized: the same blocks in the same places.
+            tree = .standard(blocks)
+        }
+        if let saved = d.dictionary(forKey: "puls.paneViews") as? [String: Data] {
+            views = saved.filter { (try? JSONDecoder().decode(Saved.self, from: $0.value))?.tree.valid == true }
+        } else if let old = d.dictionary(forKey: "puls.views") as? [String: [String]] {
+            for (name, names) in old {
+                if let blocks = Arrangement.nine(names), let data = try? JSONEncoder().encode(Saved(tree: .standard(blocks), stash: nil)) { views[name] = data }
+            }
+        }
     }
 
-    /// A stored arrangement is only taken if it names every block exactly once.
-    private static func blocks(_ names: [String]) -> [Block]? {
+    private static func nine(_ names: [String]) -> [Block]? {
         let blocks = names.compactMap(Block.init(rawValue:))
-        return blocks.count == Block.allCases.count && Set(blocks).count == blocks.count ? blocks : nil
+        return blocks.count == 9 && Set(blocks).count == 9 && !blocks.contains(.seq) ? blocks : nil
     }
 
-    /// How much a block has to be scaled to sit in a place: 1 when it fits as designed.
+    // MARK: What is where
+
+    var shown: [Block] { tree.blocks }
+    /// Blocks that were closed and can be brought back.
+    var closed: [Block] {
+        let here = Set(tree.blocks + (stash?.blocks ?? []))
+        return Block.allCases.filter { !here.contains($0) && $0 != .seq }
+    }
+    /// The bottom row is put aside under the sequencer.
+    var hasStash: Bool { stash != nil }
+    var isDefault: Bool { tree == .standard() && stash == nil }
+    /// The name of the saved arrangement on screen, if the current one is one of them.
+    var current: String? {
+        guard let now = try? JSONEncoder().encode(Saved(tree: tree, stash: stash)) else { return nil }
+        return views.first { $0.value == now }?.key
+    }
+
+    /// How much a block has to be drawn smaller to sit in a place: 1 when it fits as designed.
     static func scale(_ block: Block, in place: CGSize) -> CGFloat {
-        min(1, place.width / block.least.width, place.height / block.least.height)
+        max(0.2, min(1, place.width / block.least.width, place.height / block.least.height))
     }
 
-    func fits(_ block: Block, place index: Int) -> Bool {
-        guard index < places.count else { return true }
-        return Arrangement.scale(block, in: places[index]) >= Arrangement.smallest
+    // MARK: Sizes
+
+    /// The smallest a piece may be made by dragging lines.
+    static func least(_ pane: Pane) -> CGSize {
+        if let block = pane.block { return CGSize(width: block.least.width * floor, height: block.least.height * floor) }
+        var along: CGFloat = 0, across: CGFloat = 0
+        for child in pane.children {
+            let s = least(child)
+            along += pane.axis == .row ? s.width : s.height
+            across = max(across, pane.axis == .row ? s.height : s.width)
+        }
+        along += gap * CGFloat(max(0, pane.children.count - 1))
+        return pane.axis == .row ? CGSize(width: along, height: across) : CGSize(width: across, height: along)
     }
 
-    /// Makes two blocks change places. Answers false, and changes nothing, when one of them
-    /// would be too small to use in the other's place.
-    @discardableResult
-    func swap(_ a: Block, _ b: Block) -> Bool {
-        guard a != b, let i = order.firstIndex(of: a), let j = order.firstIndex(of: b) else { return false }
-        guard fits(a, place: j), fits(b, place: i) else { return false }
-        order.swapAt(i, j)
+    /// How a row's width (or a column's height) is shared out: by weight, but nobody below their least.
+    static func share(_ pane: Pane, of total: CGFloat) -> [CGFloat] {
+        let n = pane.children.count
+        guard n > 0 else { return [] }
+        let room = max(0, total - gap * CGFloat(n - 1))
+        let leasts = pane.children.map { pane.axis == .row ? least($0).width : least($0).height }
+        let need = leasts.reduce(0, +)
+        if need >= room { return leasts.map { need > 0 ? $0 / need * room : room / CGFloat(n) } }
+        var result = [CGFloat](repeating: 0, count: n)
+        var held = [Bool](repeating: false, count: n)
+        while true {
+            let taken = (0..<n).reduce(CGFloat(0)) { $0 + (held[$1] ? leasts[$1] : 0) }
+            let weights = (0..<n).reduce(0.0) { $0 + (held[$1] ? 0 : max(0.0001, pane.children[$1].weight)) }
+            var again = false
+            for i in 0..<n {
+                if held[i] { result[i] = leasts[i]; continue }
+                result[i] = (room - taken) * CGFloat(max(0.0001, pane.children[i].weight) / weights)
+                if result[i] < leasts[i] { held[i] = true; again = true }
+            }
+            if !again { return result }
+        }
+    }
+
+    private static func key(_ path: [Int]) -> String { path.map(String.init).joined(separator: ".") }
+
+    private func place(_ pane: Pane, _ rect: CGRect, _ path: [Int]) {
+        if let block = pane.block { frames[block] = rect; return }
+        let row = pane.axis == .row
+        let sizes = Arrangement.share(pane, of: row ? rect.width : rect.height)
+        lengths[Arrangement.key(path)] = sizes
+        var at = row ? rect.minX : rect.minY
+        for (i, child) in pane.children.enumerated() {
+            let r = row ? CGRect(x: at, y: rect.minY, width: sizes[i], height: rect.height) : CGRect(x: rect.minX, y: at, width: rect.width, height: sizes[i])
+            place(child, r, path + [i])
+            at += sizes[i]
+            if i < pane.children.count - 1 {
+                // The line takes the gap and a little of each neighbour's edge, so it is easy to catch.
+                let line = row ? CGRect(x: at - 2, y: rect.minY, width: Arrangement.gap + 4, height: rect.height)
+                               : CGRect(x: rect.minX, y: at - 2, width: rect.width, height: Arrangement.gap + 4)
+                dividers.append(Divider(id: Arrangement.key(path) + "/\(i)", path: path, index: i, axis: pane.axis, rect: line))
+                at += Arrangement.gap
+            }
+        }
+    }
+
+    /// Works out where every block goes inside `rect` (the surface's own points). Called by the surface as it draws.
+    func plan(in rect: CGRect) {
+        frames = [:]; dividers = []; lengths = [:]
+        area = rect
+        if let zoomed, tree.blocks.contains(zoomed) { frames[zoomed] = rect; return }
+        place(tree, rect, [])
+    }
+
+    // MARK: Dragging a line
+
+    /// A line is caught at a point of the window; `resize(to:)` then follows the pointer.
+    func beginResize(_ divider: Divider, at point: CGPoint) {
+        resizeStart = point
+        resizeAxis = divider.axis
+        beginResize(divider)
+    }
+
+    func resize(to point: CGPoint) {
+        let moved = resizeAxis == .row ? point.x - resizeStart.x : point.y - resizeStart.y
+        resize(by: moved / max(0.01, surfaceScale))
+    }
+
+    func beginResize(_ divider: Divider) {
+        guard let sizes = lengths[Arrangement.key(divider.path)], divider.index + 1 < sizes.count else { return }
+        var pane = tree[divider.path]
+        guard pane.children.count == sizes.count else { return }
+        // From here on the weights of this row are its sizes in points, so a drag moves exactly what it shows.
+        for i in pane.children.indices { pane.children[i].weight = Double(sizes[i]) }
+        tree[divider.path] = pane
+        let row = pane.axis == .row
+        let a = Arrangement.least(pane.children[divider.index]), b = Arrangement.least(pane.children[divider.index + 1])
+        grabbed = (divider.path, divider.index, sizes[divider.index], sizes[divider.index + 1], (row ? a.width : a.height, row ? b.width : b.height))
+        resizing = true
+    }
+
+    /// Moves the grabbed line `delta` points (the surface's own) from where it was grabbed.
+    func resize(by delta: CGFloat) {
+        guard let g = grabbed else { return }
+        let both = g.first + g.second
+        let first = min(max(g.first + delta, g.least.0), max(g.least.0, both - g.least.1))
+        var pane = tree[g.path]
+        guard g.index + 1 < pane.children.count else { return }
+        pane.children[g.index].weight = Double(first)
+        pane.children[g.index + 1].weight = Double(both - first)
+        if pane != tree[g.path] { tree[g.path] = pane }
+    }
+
+    func endResize() {
+        guard grabbed != nil else { return }
+        grabbed = nil
+        resizing = false
         persist()
+    }
+
+    // MARK: Carrying a block
+
+    /// What the pointer is over, at a point in the surface's own points.
+    func target(at p: CGPoint, carrying block: Block) -> (target: Block?, edge: Edge, whole: Bool, landing: CGRect?) {
+        // The rim of the whole surface: the block becomes a full row or column there.
+        let rim: CGFloat = 14
+        if area.insetBy(dx: -rim, dy: -rim).contains(p), tree.blocks.count > 1 {
+            var edge: Edge?
+            if p.x < area.minX + rim { edge = .left } else if p.x > area.maxX - rim { edge = .right }
+            else if p.y < area.minY + rim { edge = .top } else if p.y > area.maxY - rim { edge = .bottom }
+            if let edge {
+                let w = area.width * 0.28, h = area.height * 0.3
+                let landing: CGRect = switch edge {
+                case .left: CGRect(x: area.minX, y: area.minY, width: w, height: area.height)
+                case .right: CGRect(x: area.maxX - w, y: area.minY, width: w, height: area.height)
+                case .top: CGRect(x: area.minX, y: area.minY, width: area.width, height: h)
+                default: CGRect(x: area.minX, y: area.maxY - h, width: area.width, height: h)
+                }
+                return (nil, edge, true, landing)
+            }
+        }
+        guard let (over, f) = frames.first(where: { $0.key != block && $0.value.insetBy(dx: -Arrangement.gap / 2, dy: -Arrangement.gap / 2).contains(p) }) else { return (nil, .center, false, nil) }
+        // The nearest side when the pointer is in the outer third, the middle otherwise.
+        let x = (p.x - f.minX) / max(1, f.width), y = (p.y - f.minY) / max(1, f.height)
+        let sides: [(Edge, CGFloat)] = [(.left, x), (.right, 1 - x), (.top, y), (.bottom, 1 - y)]
+        let near = sides.min { $0.1 < $1.1 }!
+        let edge: Edge = near.1 < 0.3 ? near.0 : .center
+        let landing: CGRect = switch edge {
+        case .left: CGRect(x: f.minX, y: f.minY, width: f.width / 2, height: f.height)
+        case .right: CGRect(x: f.midX, y: f.minY, width: f.width / 2, height: f.height)
+        case .top: CGRect(x: f.minX, y: f.minY, width: f.width, height: f.height / 2)
+        case .bottom: CGRect(x: f.minX, y: f.midY, width: f.width, height: f.height / 2)
+        case .center: f
+        }
+        return (over, edge, false, landing)
+    }
+
+    func beginDrag(_ block: Block, at point: CGPoint) {
+        dragStart = point
+        drag = Drag(block: block, point: point)
+    }
+
+    func drag(to point: CGPoint) {
+        guard var d = drag else { return }
+        d.point = point
+        if !d.moved, hypot(point.x - dragStart.x, point.y - dragStart.y) > 5 { d.moved = true }
+        if d.moved {
+            let k = surfaceScale
+            let found = target(at: CGPoint(x: point.x / k, y: point.y / k), carrying: d.block)
+            d.target = found.target; d.edge = found.edge; d.whole = found.whole
+            d.landing = found.landing.map { CGRect(x: $0.minX * k, y: $0.minY * k, width: $0.width * k, height: $0.height * k) }
+        }
+        if d != drag { drag = d }
+    }
+
+    /// Lets the block go. Answers whether it was carried at all (false: it was only clicked).
+    @discardableResult
+    func endDrag() -> Bool {
+        guard let d = drag else { return false }
+        drag = nil
+        guard d.moved else { return false }
+        if d.whole { dock(d.block, edge: d.edge) } else if let target = d.target { move(d.block, to: target, d.edge) }
         return true
     }
 
-    func reset() {
-        order = Block.allCases
+    // MARK: Changes
+
+    /// Puts a block on a side of another, or, with `.center`, makes the two change places.
+    func move(_ block: Block, to target: Block, _ edge: Edge) {
+        guard block != target, tree.blocks.contains(block), tree.blocks.contains(target) else { return }
+        var next = tree
+        if edge == .center {
+            guard let a = next.path(to: block), let b = next.path(to: target) else { return }
+            next[a].block = target
+            next[b].block = block
+        } else {
+            guard next.remove(block) else { return }
+            next.tidy()
+            guard next.insert(block, beside: target, edge) else { return }
+            next.tidy()
+        }
+        commit(next)
+    }
+
+    /// Makes a block a full row or column along one side of the whole surface.
+    func dock(_ block: Block, edge: Edge) {
+        guard edge != .center, tree.blocks.count > 1 else { return }
+        var next = tree
+        guard next.remove(block) else { return }
+        next.tidy()
+        let axis: Pane.Axis = edge == .left || edge == .right ? .row : .column
+        var rest = next
+        rest.weight = 0.7
+        let piece = Pane.leaf(block, 0.3)
+        next = .split(axis, 1, edge == .left || edge == .top ? [piece, rest] : [rest, piece])
+        next.tidy()
+        commit(next)
+    }
+
+    /// Takes a block off the surface; "+ BLOK" brings it back. The last block stays.
+    func close(_ block: Block) {
+        var next = tree
+        guard next.blocks.count > 1, next.remove(block) else { return }
+        next.tidy()
+        commit(next)
+    }
+
+    /// Brings a closed block back: it shares the place of the biggest block on screen.
+    func open(_ block: Block) {
+        guard !tree.blocks.contains(block), stash?.blocks.contains(block) != true else { return }
+        var next = tree
+        let biggest = frames.filter { next.blocks.contains($0.key) }.max { $0.value.width * $0.value.height < $1.value.width * $1.value.height }
+        guard let host = biggest ?? next.blocks.first.map({ ($0, CGRect(x: 0, y: 0, width: 2, height: 1)) }) else { return }
+        _ = next.insert(block, beside: host.0, host.1.width >= host.1.height * 1.2 ? .right : .bottom)
+        next.tidy()
+        commit(next)
+    }
+
+    /// Shows or hides the sequencer. It opens in the place of the bottom row, which is put aside
+    /// and comes back when the sequencer closes; from there it can be moved and sized like any block.
+    func setSequencer(_ on: Bool) {
+        let here = tree.blocks.contains(.seq)
+        guard on != here else { return }
+        var next = tree
+        if on {
+            if next.block == nil, next.axis == .column, next.children.count >= 2 {
+                let row = next.children.removeLast()
+                stash = row
+                next.children.append(.leaf(.seq, row.weight))
+            } else {
+                var rest = next
+                rest.weight = 0.57
+                next = .split(.column, 1, [rest, .leaf(.seq, 0.43)])
+            }
+        } else {
+            if let row = stash {
+                if next.block == nil, next.axis == .column, next.children.last?.block == .seq {
+                    next.children[next.children.count - 1] = row
+                } else {
+                    _ = next.remove(.seq)
+                    next.tidy()
+                    var rest = next
+                    rest.weight = 0.57
+                    var back = row
+                    back.weight = 0.43
+                    next = .split(.column, 1, [rest, back])
+                }
+                stash = nil
+            } else if next.block == .seq {
+                next = .standard()
+            } else {
+                _ = next.remove(.seq)
+            }
+            if zoomed == .seq { zoomed = nil }
+        }
+        next.tidy()
+        commit(next)
+    }
+
+    /// Brings the row the sequencer put aside back while the sequencer stays: all three on screen.
+    func restoreStash() {
+        guard var row = stash else { return }
+        var rest = tree
+        rest.weight = 0.62
+        row.weight = 0.38
+        stash = nil
+        var next = Pane.split(.column, 1, [rest, row])
+        next.tidy()
+        commit(next)
+    }
+
+    private func commit(_ changed: Pane) {
+        var next = changed
+        // The sequencer sat in the bottom row's place; once it is carried elsewhere that place is
+        // free again, and the row that was put aside comes back to it.
+        if var row = stash, next.blocks.contains(.seq), !(next.block == nil && next.axis == .column && next.children.last?.block == .seq) {
+            var rest = next
+            rest.weight = 0.6
+            row.weight = 0.4
+            next = .split(.column, 1, [rest, row])
+            next.tidy()
+            stash = nil
+        }
+        guard next.valid else { return }
+        if let z = zoomed, !next.blocks.contains(z) { zoomed = nil }
+        tree = next
         persist()
+    }
+
+    func reset() {
+        let seq = tree.blocks.contains(.seq)
+        stash = nil
+        zoomed = nil
+        tree = .standard()
+        if seq { setSequencer(true) } else { persist() }
     }
 
     func save(as name: String) {
         let name = name.trimmingCharacters(in: .whitespaces)
-        guard !name.isEmpty else { return }
-        views[name] = order.map(\.rawValue)
+        guard !name.isEmpty, let data = try? JSONEncoder().encode(Saved(tree: tree, stash: stash)) else { return }
+        views[name] = data
         persist()
     }
 
     func apply(_ name: String) {
-        guard let saved = views[name], let blocks = Arrangement.blocks(saved) else { return }
-        order = blocks
+        guard let data = views[name], let saved = try? JSONDecoder().decode(Saved.self, from: data), saved.tree.valid else { return }
+        zoomed = nil
+        tree = saved.tree
+        stash = saved.stash
+        // Whether the sequencer is open is the sequencer's to say; the surface brings the two in line.
+        AppModel.shared.seq.open = tree.blocks.contains(.seq)
         persist()
     }
 
@@ -116,7 +591,7 @@ final class Arrangement {
 
     private func persist() {
         guard stored else { return }
-        UserDefaults.standard.set(order.map(\.rawValue), forKey: "puls.layout")
-        UserDefaults.standard.set(views, forKey: "puls.views")
+        if let data = try? JSONEncoder().encode(Saved(tree: tree, stash: stash)) { UserDefaults.standard.set(data, forKey: "puls.panes") }
+        UserDefaults.standard.set(views, forKey: "puls.paneViews")
     }
 }

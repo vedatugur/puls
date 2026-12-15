@@ -130,8 +130,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let pair = value("--swap") {
             // Swaps two blocks by name, to look at an arrangement: --swap=deckB,tabs
             let names = pair.split(separator: ",").compactMap { Block(rawValue: String($0)) }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { if names.count == 2 { AppModel.shared.layout.swap(names[0], names[1]) } }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { if names.count == 2 { AppModel.shared.layout.move(names[0], to: names[1], .center) } }
         }
+        if let spec = value("--dock") {
+            // Puts a block on a side of another, to look at an arrangement: --dock=pads,deckB,right  (several with ';')
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                for one in spec.split(separator: ";") {
+                    let parts = one.split(separator: ",").map(String.init)
+                    guard parts.count == 3, let a = Block(rawValue: parts[0]), let edge = Arrangement.Edge(rawValue: parts[2]) else { continue }
+                    if parts[1] == "all" { AppModel.shared.layout.dock(a, edge: edge) }
+                    else if let b = Block(rawValue: parts[1]) { AppModel.shared.layout.move(a, to: b, edge) }
+                }
+            }
+        }
+        if let spec = value("--carry") {
+            // Holds a block in mid-drag over a point of another, to look at what is shown: --carry=pads,deckB,0.9,0.5
+            let parts = spec.split(separator: ",").map(String.init)
+            if parts.count == 4, let a = Block(rawValue: parts[0]), let b = Block(rawValue: parts[1]), let x = Double(parts[2]), let y = Double(parts[3]) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+                    let layout = AppModel.shared.layout, k = layout.surfaceScale
+                    guard let from = layout.frames[a], let to = layout.frames[b] else { return }
+                    layout.beginDrag(a, at: CGPoint(x: (from.minX + 8) * k, y: (from.minY + 10) * k))
+                    layout.drag(to: CGPoint(x: (to.minX + to.width * x) * k, y: (to.minY + to.height * y) * k))
+                }
+            }
+        }
+        if let name = value("--close"), let block = Block(rawValue: name) { DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { AppModel.shared.layout.close(block) } }
+        if let name = value("--zoom"), let block = Block(rawValue: name) { DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { AppModel.shared.layout.zoomed = block } }
         if let name = value("--plugin") {
             // Loads an effect by name on the master and an instrument by name, to look at the tab: --plugin=AUDelay
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {

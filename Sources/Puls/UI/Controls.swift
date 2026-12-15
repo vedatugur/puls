@@ -136,6 +136,9 @@ final class IslandView<Content: View>: NSView {
     var hand: Hand?
     /// Set for a surface that wants to know where it is pressed (the sequencer's grid).
     var touch: Touch?
+    /// The pointer's shape over this island (a line between blocks shows which way it moves).
+    var cursor: NSCursor? { didSet { if cursor !== oldValue { window?.invalidateCursorRects(for: self) } } }
+    override func resetCursorRects() { if let cursor { addCursorRect(bounds, cursor: cursor) } }
 
     /// Where an event is in the window, in points from the top-left: the same space SwiftUI's global frames use.
     private func place(_ event: NSEvent) -> CGPoint {
@@ -297,11 +300,13 @@ struct Hand {
 struct Island<Content: View>: NSViewRepresentable {
     let hand: Hand?
     let touch: Touch?
+    let cursor: NSCursor?
     let content: Content
 
-    init(hand: Hand? = nil, touch: Touch? = nil, @ViewBuilder _ content: () -> Content) {
+    init(hand: Hand? = nil, touch: Touch? = nil, cursor: NSCursor? = nil, @ViewBuilder _ content: () -> Content) {
         self.hand = hand
         self.touch = touch
+        self.cursor = cursor
         self.content = content()
     }
 
@@ -309,6 +314,7 @@ struct Island<Content: View>: NSViewRepresentable {
         let v = IslandView(content)
         v.hand = hand
         v.touch = touch
+        v.cursor = cursor
         return v
     }
 
@@ -316,6 +322,7 @@ struct Island<Content: View>: NSViewRepresentable {
         nsView.host.rootView = content
         nsView.hand = hand
         nsView.touch = touch
+        nsView.cursor = cursor
     }
 
     /// The island takes the space it is offered; SwiftUI never has to ask the view inside.

@@ -72,7 +72,7 @@ struct Block: Hashable, Codable {
         case .pads: CGSize(width: 250, height: 320)
         case .input: CGSize(width: 190, height: 320)
         case .tabs: CGSize(width: 420, height: 320)
-        case .seq: CGSize(width: 1220, height: 300)
+        case .seq: CGSize(width: 1360, height: 300)
         case .keys: CGSize(width: 420, height: 130)
         }
     }

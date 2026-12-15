@@ -1047,6 +1047,57 @@ enum SelfTest {
                   "eklendi: \(made), out silinince geri döndü: \(back)")
         }
 
+        // Sequencer lanes: two lanes on two instruments play at the same time, each its own notes; what is
+        // played by hand is recorded to the lane on screen only when it is that lane's instrument; a state
+        // saved before lanes still reads.
+        do {
+            let app = AppModel.shared
+            let seq = app.seq
+            let before = seq.state
+            let second = app.addInstrument()
+            seq.state = SeqState()
+            _ = seq.addNote(note: 45, step: 0, length: 4, velocity: 0.9, to: 0)
+            seq.addLane(instrument: second?.index ?? 0)
+            _ = seq.addNote(note: 64, step: 0, length: 4, velocity: 0.9, to: 0)
+            let split = seq.laneInstruments == [0, 1] && seq.lane == 1 && seq.notes[0].map(\.note) == [64] && seq.others(0).map(\.note) == [45]
+            app.mixer.transportReset = true
+            app.pads.setRunning(true)
+            var first = false, other = false, crossed = false
+            for _ in 0..<Int(sr * 0.6) / block {
+                seq.tick()
+                app.mixer.render(block, l, r, cueL: nil, cueR: nil)
+                if app.mixer.synth.isNoteActive(45) { first = true }
+                if app.mixer.instrument(1)?.engine.isNoteActive(64) == true { other = true }
+                if app.mixer.synth.isNoteActive(64) || app.mixer.instrument(1)?.engine.isNoteActive(45) == true { crossed = true }
+            }
+            // Recording: the lane on screen plays the second instrument, so only that one's playing is written.
+            seq.recording = true
+            let had = seq.notes[0].count
+            seq.noteDown(72, velocity: 0.8, instrument: 0); seq.noteUp(72)
+            let ignored = seq.notes[0].count == had
+            seq.noteDown(74, velocity: 0.8, instrument: 1); seq.noteUp(74)
+            let written = seq.notes[0].contains { $0.note == 74 }
+            seq.recording = false
+            app.pads.setRunning(false)
+            // Saved and read back; and a state from before lanes becomes one lane on the first instrument.
+            let saved = seq.state
+            seq.state = SeqState()
+            seq.state = saved
+            let kept = seq.laneInstruments == [0, 1] && seq.others(0).map(\.note) == [45]
+            var old = SeqState()
+            old.notes[0] = [SeqNote(step: 2, length: 2, note: 50, vel: 0.8)]
+            seq.state = old
+            let migrated = seq.laneInstruments == [0] && seq.notes[0].map(\.note) == [50]
+            // The instrument a lane plays is removed: the lane falls back to the first.
+            seq.state = saved
+            if let second { app.removeInstrument(second.index) }
+            let fell = seq.laneInstruments == [0, 0]
+            seq.state = before
+            app.mixer.synth.allNotesOff()
+            check("sequencer lanes", split && first && other && !crossed && ignored && written && kept && migrated && fell,
+                  "iki şerit: \(split), her biri kendi enstrümanında çaldı: \(first && other && !crossed), kayıt yalnız şeridin enstrümanından: \(ignored && written), kayıt ve eski durum: \(kept && migrated), silinince: \(fell)")
+        }
+
         // The pads as a keyboard: on the NOTES face a pad holds a note of the instrument it is turned to,
         // every pad is in the scale, and letting go ends the note.
         do {

@@ -18,7 +18,16 @@ struct SeqNote: Codable, Equatable {
 }
 
 /// What a session keeps of the patterns.
+/// A lane of notes: which instrument it plays, and its notes in each of the four patterns.
+struct SeqLane: Codable {
+    var instrument = 0
+    var notes: [[SeqNote]] = [[], [], [], []]
+}
+
 struct SeqState: Codable {
+    /// Every note lane. A state saved before there were several has none: its `notes` are the one lane.
+    var lanes: [SeqLane]?
+    var lane: Int?
     var bars = [1, 1, 1, 1]
     /// Per pattern: the drum hits as pad, step, velocity, one after another.
     var drums: [[Int]] = [[], [], [], []]
@@ -56,7 +65,61 @@ final class Sequencer {
     var noteLength = 2
     private(set) var canUndo = false
 
-    @ObservationIgnored private(set) var notes: [[SeqNote]] = [[], [], [], []]
+    /// The note lanes. Each plays one instrument; all of them sound, one is on screen (`lane`).
+    static let maxLanes = 4
+    @ObservationIgnored private var store: [SeqLane] = [SeqLane()]
+    /// The lane the piano roll shows and edits, and which instrument each lane plays.
+    private(set) var lane = 0
+    private(set) var laneInstruments = [0]
+    /// The notes of the lane on screen, by pattern.
+    private(set) var notes: [[SeqNote]] {
+        get { store[lane].notes }
+        set { store[lane].notes = newValue }
+    }
+    /// The notes the other lanes hold in a pattern, drawn faintly behind the lane on screen.
+    func others(_ pattern: Int) -> [SeqNote] { store.indices.filter { $0 != lane }.flatMap { store[$0].notes[pattern] } }
+
+    func selectLane(_ index: Int) {
+        guard index >= 0, index < store.count, index != lane else { return }
+        clearSelection()
+        lane = index
+    }
+
+    /// Adds a lane for an instrument and turns the roll to it.
+    func addLane(instrument: Int) {
+        guard store.count < Sequencer.maxLanes else { return }
+        clearSelection()
+        store.append(SeqLane(instrument: instrument))
+        laneInstruments = store.map(\.instrument)
+        lane = store.count - 1
+        app.saveSoon()
+    }
+
+    /// Removes the lane on screen with its notes. The last lane stays.
+    func removeLane() {
+        guard store.count > 1 else { return }
+        clearSelection()
+        store.remove(at: lane)
+        lane = min(lane, store.count - 1)
+        laneInstruments = store.map(\.instrument)
+        undoStack = []; canUndo = false
+        app.saveSoon()
+    }
+
+    /// Turns the lane on screen to another instrument: the same notes, another sound.
+    func setLaneInstrument(_ instrument: Int) {
+        store[lane].instrument = instrument
+        laneInstruments = store.map(\.instrument)
+        app.saveSoon()
+    }
+
+    /// An instrument was removed: lanes that played it play the first one.
+    func instrumentRemoved(_ instrument: Int) {
+        for i in store.indices where store[i].instrument == instrument { store[i].instrument = 0 }
+        laneInstruments = store.map(\.instrument)
+    }
+
+    private func engine(_ instrument: Int) -> Synth { (app.instrument(instrument) ?? app.instruments[0]).synth.engine }
     /// Where the grid is in the window, top-left origin, so a press can be turned into a cell.
     @ObservationIgnored var canvasFrame: CGRect = .zero
 
@@ -66,7 +129,7 @@ final class Sequencer {
     @ObservationIgnored private var predicted = 0
     @ObservationIgnored private var pending: (step: Int, to: Int)?
     @ObservationIgnored private var sounding: [Int: (at: Double, vel: Float)] = [:]
-    @ObservationIgnored private var undoStack: [(pattern: Int, bars: Int, cells: [UInt8], notes: [SeqNote])] = []
+    @ObservationIgnored private var undoStack: [(pattern: Int, bars: Int, cells: [UInt8], notes: [[SeqNote]])] = []
     @ObservationIgnored private var undoPass = Int.min
 
     var running: Bool { app.pads.running }
@@ -120,10 +183,12 @@ final class Sequencer {
             for pad in 0..<DrumMachine.padCount {
                 for s in from..<(n * DrumMachine.stepCount) { drums.setStep(edit, pad, s, drums.step(edit, pad, s % from)) }
             }
-            var extra: [SeqNote] = []
-            for copy in 1..<(n / old) { for note in notes[edit] where note.step < from { var c = note; c.step += copy * from; extra.append(c) } }
-            notes[edit].removeAll { $0.step >= from }
-            notes[edit] += extra
+            for i in store.indices {
+                var extra: [SeqNote] = []
+                for copy in 1..<(n / old) { for note in store[i].notes[edit] where note.step < from { var c = note; c.step += copy * from; extra.append(c) } }
+                store[i].notes[edit].removeAll { $0.step >= from }
+                store[i].notes[edit] += extra
+            }
         }
         bars[edit] = n
         drums.lengths[edit] = Int32(n * DrumMachine.stepCount)
@@ -134,7 +199,7 @@ final class Sequencer {
     func clear() {
         pushUndo()
         for pad in 0..<DrumMachine.padCount { for s in 0..<DrumMachine.maxSteps { drums.setStep(edit, pad, s, 0) } }
-        notes[edit] = []
+        for i in store.indices { store[i].notes[edit] = [] }
         app.pads.gridVersion += 1
         app.saveSoon()
     }
@@ -143,7 +208,7 @@ final class Sequencer {
     func copy(to target: Int) {
         guard target != edit, target >= 0, target < DrumMachine.patternCount else { return }
         for pad in 0..<DrumMachine.padCount { for s in 0..<DrumMachine.maxSteps { drums.setStep(target, pad, s, drums.step(edit, pad, s)) } }
-        notes[target] = notes[edit]
+        for i in store.indices { store[i].notes[target] = store[i].notes[edit] }
         bars[target] = bars[edit]
         drums.lengths[target] = drums.lengths[edit]
         app.saveSoon()
@@ -209,7 +274,7 @@ final class Sequencer {
 
     /// Plays a note once, to hear what a row of the roll is.
     func audition(note: Int) {
-        app.mixer.synth.schedule(note: note, velocity: 0.8, at: app.mixer.transport, length: 0.4)
+        engine(store[lane].instrument).schedule(note: note, velocity: 0.8, at: app.mixer.transport, length: 0.4)
     }
 
     // MARK: Selection
@@ -370,7 +435,7 @@ final class Sequencer {
     func pushUndo(_ pattern: Int? = nil) {
         let p = pattern ?? edit
         let cells = (0..<(DrumMachine.padCount * DrumMachine.maxSteps)).map { drums.step(p, $0 / DrumMachine.maxSteps, $0 % DrumMachine.maxSteps) }
-        undoStack.append((p, bars[p], cells, notes[p]))
+        undoStack.append((p, bars[p], cells, store.map { $0.notes[p] }))
         if undoStack.count > 40 { undoStack.removeFirst() }
         canUndo = true
     }
@@ -378,7 +443,7 @@ final class Sequencer {
     func undo() {
         guard let last = undoStack.popLast() else { return }
         for (i, v) in last.cells.enumerated() { drums.setStep(last.pattern, i / DrumMachine.maxSteps, i % DrumMachine.maxSteps, v) }
-        notes[last.pattern] = last.notes
+        for (i, saved) in last.notes.enumerated() where i < store.count { store[i].notes[last.pattern] = saved }
         bars[last.pattern] = last.bars
         drums.lengths[last.pattern] = Int32(last.bars * DrumMachine.stepCount)
         canUndo = !undoStack.isEmpty
@@ -409,8 +474,9 @@ final class Sequencer {
         app.saveSoon()
     }
 
-    func noteDown(_ note: Int, velocity: Float, at transport: Double? = nil) {
-        guard recording, running else { return }
+    func noteDown(_ note: Int, velocity: Float, at transport: Double? = nil, instrument: Int = 0) {
+        // What is played is written to the lane on screen, when that lane plays the instrument being played.
+        guard recording, running, store[lane].instrument == instrument else { return }
         sounding[note] = (transport ?? app.mixer.transport, velocity)
     }
 
@@ -451,8 +517,12 @@ final class Sequencer {
             if let sw = pending, s >= sw.step { predicted = sw.to; pending = nil }
             let length = steps(predicted)
             let index = ((s % length) + length) % length
-            for n in notes[predicted] where n.step == index && n.skip != s {
-                app.mixer.synth.schedule(note: n.note, velocity: n.vel, at: beat, length: Double(n.length) * 0.25 * 0.92)
+            for lane in store {
+                var target: Synth?
+                for n in lane.notes[predicted] where n.step == index && n.skip != s {
+                    if target == nil { target = engine(lane.instrument) }
+                    target?.schedule(note: n.note, velocity: n.vel, at: beat, length: Double(n.length) * 0.25 * 0.92)
+                }
             }
         }
     }
@@ -471,7 +541,9 @@ final class Sequencer {
         get {
             var s = SeqState()
             s.bars = bars
-            s.notes = notes
+            s.notes = store[0].notes
+            s.lanes = store
+            s.lane = lane
             s.edit = edit
             s.base = base
             s.noteLength = noteLength
@@ -485,6 +557,18 @@ final class Sequencer {
             return s
         }
         set {
+            func clean(_ list: [[SeqNote]]) -> [[SeqNote]] {
+                (0..<DrumMachine.patternCount).map { p in
+                    p < list.count ? list[p].filter { $0.step >= 0 && $0.step < DrumMachine.maxSteps && $0.note >= 0 && $0.note <= 127 } : []
+                }
+            }
+            if let lanes = newValue.lanes, !lanes.isEmpty {
+                store = lanes.prefix(Sequencer.maxLanes).map { SeqLane(instrument: max(0, min(Mixer.maxInstruments - 1, $0.instrument)), notes: clean($0.notes)) }
+            } else {
+                store = [SeqLane(instrument: 0, notes: clean(newValue.notes))]
+            }
+            lane = min(store.count - 1, max(0, newValue.lane ?? 0))
+            laneInstruments = store.map(\.instrument)
             for p in 0..<DrumMachine.patternCount {
                 bars[p] = p < newValue.bars.count && [1, 2, 4].contains(newValue.bars[p]) ? newValue.bars[p] : 1
                 drums.lengths[p] = Int32(bars[p] * DrumMachine.stepCount)
@@ -499,7 +583,6 @@ final class Sequencer {
                         i += 3
                     }
                 }
-                notes[p] = p < newValue.notes.count ? newValue.notes[p].filter { $0.step >= 0 && $0.step < DrumMachine.maxSteps && $0.note >= 0 && $0.note <= 127 } : []
             }
             edit = min(DrumMachine.patternCount - 1, max(0, newValue.edit))
             drums.editPattern = edit

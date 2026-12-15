@@ -138,6 +138,33 @@ struct SequencerView: View {
                 Chip(text: "\(n)", on: seq.steps(seq.edit) == n * 16) { seq.setBars(n) }.frame(width: 24)
                     .help("Make the pattern \(n) bars long; when it gets longer the existing bar is copied into the new ones")
             }
+            // The note lanes: which one the roll shows, and the instrument it plays.
+            Menu {
+                Section("Lane on screen") {
+                    ForEach(seq.laneInstruments.indices, id: \.self) { i in
+                        Button((i == seq.lane ? "✓ " : "   ") + "Lane \(i + 1)  →  " + (app.instrument(seq.laneInstruments[i])?.name ?? "SYNTH")) { seq.selectLane(i) }
+                    }
+                }
+                Section("This lane plays") {
+                    ForEach(app.instruments) { instrument in
+                        Button((instrument.index == seq.laneInstruments[seq.lane] ? "✓ " : "   ") + instrument.name) { seq.setLaneInstrument(instrument.index) }
+                    }
+                }
+                Section("Add a lane for") {
+                    ForEach(app.instruments) { instrument in
+                        Button(instrument.name) { seq.addLane(instrument: instrument.index) }.disabled(seq.laneInstruments.count >= Sequencer.maxLanes)
+                    }
+                }
+                if seq.laneInstruments.count > 1 { Button("Remove this lane and its notes") { seq.removeLane() } }
+            } label: {
+                Text("LANE \(seq.lane + 1)/\(seq.laneInstruments.count) → " + (app.instrument(seq.laneInstruments[seq.lane])?.name ?? "SYNTH") + " ▾")
+                    .font(Theme.label(9.5)).foregroundStyle(.black).lineLimit(1)
+                    .padding(.horizontal, 7).frame(maxHeight: .infinity)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(Zone.synth.color)).contentShape(Rectangle())
+            }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().padding(.leading, 6)
+            .spot("seq.lanes")
+            .help("The note lanes. Each lane plays one instrument, so the sequencer can play a bass on one synth and chords on another while you play a third by hand. The roll shows one lane; the others' notes are faint behind it.")
             // While things are picked the row is theirs: the length and octave buttons step aside.
             if !seq.hasSelection {
                 Text("NOTE").font(Theme.label(8.5)).foregroundStyle(Theme.faint).fixedSize().padding(.leading, 6)
@@ -402,6 +429,11 @@ struct SequencerCanvas: View {
                         ctx.fill(Path(roundedRect: r, cornerRadius: 2.5), with: .color(color.opacity(v > 110 ? 1 : 0.72)))
                         if seq.isSelected(hit: pad, step) { ctx.stroke(Path(roundedRect: r.insetBy(dx: -1, dy: -1), cornerRadius: 3), with: .color(.white), lineWidth: 1.5) }
                     }
+                }
+                // What the other lanes play in this pattern, faint, behind the lane being edited.
+                for n in seq.others(seq.edit) {
+                    guard let r = l.noteRect(n) else { continue }
+                    ctx.fill(Path(roundedRect: r.insetBy(dx: 1, dy: 2.5), cornerRadius: 2), with: .color(Color.white.opacity(0.16)))
                 }
                 for n in seq.notes[seq.edit] {
                     guard let r = l.noteRect(n) else { continue }

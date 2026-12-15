@@ -263,19 +263,18 @@ final class SynthModel {
         guard held[key] == nil, note >= 0, note <= 127 else { return }
         held[key] = note
         engine.noteOn(note, velocity: velocity)
-        // The sequencer's note lane belongs to the first instrument: only what is played on it is recorded.
-        if index == 0 { AppModel.shared.seq.noteDown(note, velocity: velocity) }
+        AppModel.shared.seq.noteDown(note, velocity: velocity, instrument: index)
     }
 
     func noteUp(key: Int) {
         guard let note = held.removeValue(forKey: key) else { return }
         engine.noteOff(note)
-        if index == 0 { AppModel.shared.seq.noteUp(note) }
+        AppModel.shared.seq.noteUp(note)
     }
 
     /// Lets every held key go: the keyboard is being handed to another instrument.
     func releaseAll() {
-        for (_, note) in held { engine.noteOff(note); if index == 0 { AppModel.shared.seq.noteUp(note) } }
+        for (_, note) in held { engine.noteOff(note); AppModel.shared.seq.noteUp(note) }
         held = [:]
     }
 
@@ -889,6 +888,8 @@ final class AppModel {
         mixer.setInstrument(index, nil)
         instruments.removeAll { $0.index == index }
         layout.forget(.synth(of: index)); layout.forget(.keys(of: index))
+        seq.instrumentRemoved(index)
+        if pads.noteTarget == index { pads.noteTarget = 0 }
         Registry.shared.remove(prefix: SynthModel.prefix(index) + ".")
         plugins.outsChanged()
         saveSoon()

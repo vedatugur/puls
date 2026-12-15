@@ -32,6 +32,15 @@ int vst3_get_state(vst3_plugin *plugin, void **data, int *size);
 int vst3_set_state(vst3_plugin *plugin, const void *data, int size);
 void vst3_free(void *data);
 
+/// The plug-in's knobs, for a plain panel when it brings none of its own. Values run 0...1. Main thread.
+int vst3_param_count(vst3_plugin *plugin);
+/// Answers 1 when the parameter is one a person would turn (not hidden, not read-only).
+int vst3_param_info(vst3_plugin *plugin, int index, unsigned int *id, char *name, int name_size);
+double vst3_param_get(vst3_plugin *plugin, unsigned int id);
+void vst3_param_set(vst3_plugin *plugin, unsigned int id, double value);
+/// The value as the plug-in words it ("-6.0 dB").
+void vst3_param_text(vst3_plugin *plugin, unsigned int id, char *text, int text_size);
+
 /// Puts the plug-in's own panel inside an NSView. Answers 1 and the size it wants, or 0 when it has no panel.
 int vst3_open_view(vst3_plugin *plugin, void *ns_view, int *width, int *height);
 void vst3_close_view(vst3_plugin *plugin);

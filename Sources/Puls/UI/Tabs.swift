@@ -501,16 +501,33 @@ struct PluginsPanel: View {
     var body: some View {
         let plugins = app.plugins
         VStack(alignment: .leading, spacing: 5) {
-            Text("Bu Mac'te \(plugins.effects.count) efekt ve \(plugins.instruments.count) enstrüman eklentisi (Audio Unit) bulundu. Yeni kurduğun bir eklenti uygulamayı yeniden açınca listeye gelir.")
-                .font(.system(size: 9.5, weight: .medium)).foregroundStyle(Theme.faint).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 6) {
+                Text("Audio Unit: \(plugins.effects.count) efekt, \(plugins.instruments.count) enstrüman.  VST3: "
+                     + (plugins.scanning ? "aranıyor…" : "\(plugins.vst3.filter { !$0.instrument }.count) efekt, \(plugins.vst3.filter { $0.instrument }.count) enstrüman.")
+                     + (plugins.unreadable.isEmpty ? "" : "  Açılamayan: " + plugins.unreadable.joined(separator: ", ")))
+                    .font(.system(size: 9.5, weight: .medium)).foregroundStyle(Theme.faint).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Chip(text: "YENİDEN TARA") { plugins.scan(fresh: true) }.fixedSize().opacity(plugins.scanning ? 0.35 : 1)
+                    .help("Yeni kurduğun VST3 eklentilerini bulur. Her eklenti ayrı bir yardımcı süreçte açılıp bakılır; bozuk bir eklenti Puls'u kapatamaz. Yeni Audio Unit'ler uygulama yeniden açılınca gelir.")
+            }
             ForEach(plugins.slots) { slot in
                 HStack(spacing: 5) {
                     Text(slot.title).font(Theme.label(9)).tracking(0.6).foregroundStyle(slot.insert == nil ? Zone.synth.color : Theme.dim)
                         .frame(width: 74, alignment: .leading)
                     Menu {
                         if slot.loaded { Button("Kaldır") { plugins.remove(slot.id) }; Divider() }
-                        ForEach(plugins.choices(for: slot)) { info in
-                            Button(info.maker + "  ·  " + info.name) { plugins.load(slot.id, info) }
+                        let vst = plugins.vst3Choices(for: slot)
+                        if !vst.isEmpty {
+                            Section("VST3") {
+                                ForEach(vst) { info in
+                                    Button((info.maker.isEmpty ? "" : info.maker + "  ·  ") + info.name) { plugins.load(slot.id, info) }
+                                }
+                            }
+                        }
+                        Section("Audio Unit") {
+                            ForEach(plugins.choices(for: slot)) { info in
+                                Button(info.maker + "  ·  " + info.name) { plugins.load(slot.id, info) }
+                            }
                         }
                     } label: {
                         Text((slot.loading ? "açılıyor…" : (slot.loaded ? slot.name : (slot.insert == nil ? "Puls synth" : "yok"))) + " ▾")
@@ -535,6 +552,41 @@ struct PluginsPanel: View {
                 }
             }
             Spacer(minLength: 0)
+        }
+        .onAppear { plugins.scan() }
+    }
+}
+
+/// The window of a VST3 that brings no panel of its own: its knobs as plain sliders.
+enum PluginPlainPanel {
+    static func view(for unit: PluginUnit) -> NSView {
+        let host = NSHostingView(rootView: Panel(unit: unit, parameters: unit.parameters))
+        host.frame.size = host.fittingSize
+        return host
+    }
+
+    private struct Panel: View {
+        let unit: PluginUnit
+        let parameters: [(id: UInt32, name: String)]
+        @State private var values: [UInt32: Double] = [:]
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 6) {
+                if parameters.isEmpty {
+                    Text("Bu eklentinin ayarlanacak bir düğmesi yok.").font(.system(size: 11)).foregroundStyle(.secondary)
+                }
+                ForEach(parameters, id: \.id) { p in
+                    HStack(spacing: 8) {
+                        Text(p.name).font(.system(size: 11)).frame(width: 130, alignment: .leading).lineLimit(1)
+                        Slider(value: Binding(get: { values[p.id] ?? unit.parameter(p.id) },
+                                              set: { values[p.id] = $0; unit.setParameter(p.id, $0) }), in: 0...1)
+                            .frame(width: 180)
+                        Text(unit.parameterText(p.id)).font(.system(size: 10).monospacedDigit()).foregroundStyle(.secondary).frame(width: 70, alignment: .trailing).lineLimit(1)
+                    }
+                }
+            }
+            .padding(14)
+            .frame(minWidth: 300)
         }
     }
 }

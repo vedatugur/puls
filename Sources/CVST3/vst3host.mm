@@ -6,6 +6,7 @@
 #include "public.sdk/source/vst/hosting/eventlist.h"
 #include "public.sdk/source/vst/hosting/parameterchanges.h"
 #include "public.sdk/source/common/memorystream.h"
+#include "public.sdk/source/vst/utility/stringconvert.h"
 #include "pluginterfaces/vst/ivstaudioprocessor.h"
 #include "pluginterfaces/vst/ivsteditcontroller.h"
 #include "pluginterfaces/vst/ivstevents.h"
@@ -319,6 +320,32 @@ int vst3_set_state (vst3_plugin *p, const void *data, int size) {
 }
 
 void vst3_free (void *data) { std::free (data); }
+
+int vst3_param_count (vst3_plugin *p) { return p && p->controller ? p->controller->getParameterCount () : 0; }
+
+int vst3_param_info (vst3_plugin *p, int index, unsigned int *id, char *name, int nameSize) {
+    if (!p || !p->controller) return 0;
+    ParameterInfo info {};
+    if (p->controller->getParameterInfo (index, info) != kResultOk) return 0;
+    if (id) *id = info.id;
+    copy (name, nameSize, Vst::StringConvert::convert (info.title));
+    return (info.flags & (ParameterInfo::kIsReadOnly | ParameterInfo::kIsHidden)) ? 0 : 1;
+}
+
+double vst3_param_get (vst3_plugin *p, unsigned int id) { return p && p->controller ? p->controller->getParamNormalized (id) : 0; }
+
+void vst3_param_set (vst3_plugin *p, unsigned int id, double value) {
+    if (!p || !p->controller) return;
+    p->controller->setParamNormalized (id, value);
+    p->handler.performEdit (id, value);
+}
+
+void vst3_param_text (vst3_plugin *p, unsigned int id, char *text, int textSize) {
+    if (!p || !p->controller) { copy (text, textSize, ""); return; }
+    String128 string {};
+    p->controller->getParamStringByValue (id, p->controller->getParamNormalized (id), string);
+    copy (text, textSize, Vst::StringConvert::convert (string));
+}
 
 int vst3_open_view (vst3_plugin *p, void *nsView, int *width, int *height) {
     if (!p || !p->controller || !nsView) return 0;

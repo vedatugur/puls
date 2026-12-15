@@ -7,6 +7,7 @@ struct PulsApp: App {
 
     init() {
         let args = CommandLine.arguments
+        if let i = args.firstIndex(of: "--vst3-scan"), i + 1 < args.count { exit(PluginCatalog.printVST3(args[i + 1])) }
         if args.contains("--selftest") { exit(SelfTest.run()) }
         if let i = args.firstIndex(of: "--write-demo"), i + 1 < args.count {
             exit(SelfTest.writeDemo(to: URL(fileURLWithPath: args[i + 1])))
@@ -130,6 +131,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 if let info = p.effects.first(where: { $0.name == name }) { p.load("master", info) }
                 if let info = p.instruments.first(where: { $0.name == name }) { p.load("instrument", info) }
                 AppModel.shared.tab = .plugins
+                // A VST3 by name, once the search for them is through: on DECK A if it is an effect.
+                p.scan()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 4.0) {
+                    for info in p.vst3 where info.name == name {
+                        let place = info.instrument ? "instrument" : "a"
+                        p.load(place, info)
+                        if args.contains("--pluginwin") { DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { p.openWindow(place) } }
+                    }
+                }
             }
         }
         if let path = value("--load") {

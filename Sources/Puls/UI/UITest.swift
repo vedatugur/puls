@@ -301,6 +301,33 @@ enum UITest {
         }
         steps.append { seq.state = SeqState(); seq.open = false }
 
+        // A VST3 with a panel of its own (the test plug-in of Tests/vst3): its window opens at the size
+        // the plug-in asks for, with the plug-in's view inside, and a knob turned in that panel reaches the sound.
+        let splitPath = FileManager.default.currentDirectoryPath + "/build/vst3/PulsTestSplit.vst3"
+        if FileManager.default.fileExists(atPath: splitPath) {
+            var unit: PluginUnit?
+            steps.append {
+                unit = PluginCatalog.readVST3(splitPath)?.first.flatMap { try? PluginUnit(vst3: $0, sampleRate: 48000) }
+                unit?.openWindow()
+            }
+            steps.append {}
+            steps.append {
+                guard let u = unit, let panel = u.panel else { check("VST3 penceresi", false, "eklenti ya da pencere açılamadı"); return }
+                let l = UnsafeMutablePointer<Float>.allocate(capacity: 256), r = UnsafeMutablePointer<Float>.allocate(capacity: 256)
+                for i in 0..<256 { l[i] = 0.8; r[i] = 0.8 }
+                u.process(l, r, 256)
+                let out = l[100]
+                l.deallocate(); r.deallocate()
+                check("VST3 penceresi", abs(panel.size.width - 360) < 1 && abs(panel.size.height - 200) < 1 && panel.views == 1,
+                      "\(Int(panel.size.width))×\(Int(panel.size.height)), içinde \(panel.views) görünüm (eklenti 360×200 istedi)")
+                check("VST3 panelindeki düğme sese ulaşır", abs(out - 0.6) < 0.001, String(format: "panel düğmeyi 0.75'e aldı, 0.8 giren ses %.3f çıktı", out))
+                u.closeWindow()
+                unit = nil
+            }
+        } else {
+            print("      VST3 penceresi denenmedi: build/vst3/PulsTestSplit.vst3 yok")
+        }
+
         steps.append {
             print(failed == 0 ? "ALL PASS" : "FAILED: \(failed)")
             exit(failed == 0 ? 0 : 1)

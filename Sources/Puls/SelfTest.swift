@@ -638,6 +638,107 @@ enum SelfTest {
                 check("plug-in instrument", false, "enstrüman bulunamadı ya da açılamadı (\(instruments.count) bulundu)")
             }
             print("      bu Mac'te \(effects.count) efekt, \(instruments.count) enstrüman eklentisi var")
+
+            // VST3, tried with the two small plug-ins of Tests/vst3 (built by scripts/build-vst3-fixture.sh):
+            // an effect that multiplies the sound by its one knob, and an instrument that plays a sine.
+            let fixture = FileManager.default.currentDirectoryPath + "/build/vst3/PulsTest.vst3"
+            if FileManager.default.fileExists(atPath: fixture) {
+                let found = PluginCatalog.readVST3(fixture) ?? []
+                check("vst3 scan", found.count == 2 && found.contains { $0.instrument } && found.contains { !$0.instrument },
+                      "pakette \(found.count) eklenti: " + found.map { $0.name + ($0.instrument ? " (enstrüman)" : " (efekt)") }.joined(separator: ", "))
+                // The same through the helper process the app uses, with the fixture's folder as an extra place to look.
+                setenv("PULS_VST3", FileManager.default.currentDirectoryPath + "/build/vst3", 1)
+                let viaHelper = PluginCatalog.scanVST3().found.filter { $0.path == fixture }
+                check("vst3 scan in a helper process", viaHelper.count == 2, "yardımcı süreç \(viaHelper.count) eklenti buldu")
+
+                func level(_ unit: PluginUnit, insert rack: PluginRack) -> Float {
+                    var peak: Float = 0
+                    for _ in 0..<4 {
+                        for i in 0..<block { l[i] = 0.8; r[i] = -0.8 }
+                        rack.process(insert: 0, l, r, block)
+                        for i in 0..<block { peak = max(peak, abs(l[i]), abs(r[i])) }
+                    }
+                    return peak
+                }
+                if let info = found.first(where: { !$0.instrument }), let unit = try? PluginUnit(vst3: info, sampleRate: sr) {
+                    let vstRack = PluginRack()
+                    vstRack.setInsert(0, unit)
+                    let half = level(unit, insert: vstRack)
+                    check("vst3 effect", abs(half - 0.4) < 0.001, String(format: "0.8 giren ses %.3f çıktı (düğme 0.5)", half))
+                    // The knob, turned the way the plain panel turns it, reaches the sound on the next block.
+                    let knob = unit.parameters.first
+                    if let knob { unit.setParameter(knob.id, 0.25) }
+                    let quarter = level(unit, insert: vstRack)
+                    check("vst3 parameter", knob?.name == "Gain" && abs(quarter - 0.2) < 0.001, String(format: "düğme %@ 0.25'e alındı, ses %.3f çıktı", knob?.name ?? "yok", quarter))
+                    // Its settings saved, and given to a second copy of the plug-in.
+                    let saved = unit.state
+                    if let other = try? PluginUnit(vst3: info, sampleRate: sr) {
+                        let before = { () -> Float in let k = PluginRack(); k.setInsert(0, other); return level(other, insert: k) }()
+                        other.state = saved
+                        let after = { () -> Float in let k = PluginRack(); k.setInsert(0, other); return level(other, insert: k) }()
+                        check("vst3 state", abs(before - 0.4) < 0.001 && abs(after - 0.2) < 0.001 && (saved?.count ?? 0) > 4,
+                              String(format: "yeni kopya %.3f, kayıtlı ayar verilince %.3f (%d bayt)", before, after, saved?.count ?? 0))
+                    } else { check("vst3 state", false, "ikinci kopya açılamadı") }
+                    unit.enabled = false
+                    let off = level(unit, insert: vstRack)
+                    check("vst3 effect off", abs(off - 0.8) < 0.0001, String(format: "kapalıyken %.3f", off))
+                } else {
+                    check("vst3 effect", false, "test efekti açılamadı")
+                }
+                if let info = found.first(where: { $0.instrument }), let unit = try? PluginUnit(vst3: info, sampleRate: sr) {
+                    let vstRack = PluginRack()
+                    vstRack.setInstrument(unit)
+                    let notes = UnsafeMutablePointer<UInt32>.allocate(capacity: 4)
+                    var crossings = 0, samples = 0
+                    var peak: Float = 0, tail: Float = 0, last: Float = 0
+                    let blocks = Int(sr * 0.5) / block
+                    for b in 0..<(blocks * 2) {
+                        // A4 held for half a second, then let go.
+                        var count = 0
+                        if b == 0 { notes[0] = UInt32(69) << 16 | UInt32(100) << 24; count = 1 }
+                        if b == blocks { notes[0] = UInt32(69) << 16; count = 1 }
+                        _ = vstRack.play(notes: notes, count: count, l, r, block)
+                        for i in 0..<block {
+                            if b < blocks {
+                                peak = max(peak, abs(l[i]))
+                                if last <= 0 && l[i] > 0 { crossings += 1 }
+                                last = l[i]; samples += 1
+                            } else if b > blocks { tail = max(tail, abs(l[i])) }
+                        }
+                    }
+                    notes.deallocate()
+                    let hz = Double(crossings) / (Double(samples) / sr)
+                    check("vst3 instrument", abs(peak - 0.3) < 0.01 && abs(hz - 440) < 4 && tail == 0,
+                          String(format: "nota 69: tepe %.3f, %.1f Hz; bırakınca %.4f", peak, hz, tail))
+                } else {
+                    check("vst3 instrument", false, "test enstrümanı açılamadı")
+                }
+                // A plug-in in two parts (sound and knobs separate), the way most are built.
+                let split = FileManager.default.currentDirectoryPath + "/build/vst3/PulsTestSplit.vst3"
+                if let info = PluginCatalog.readVST3(split)?.first, let unit = try? PluginUnit(vst3: info, sampleRate: sr) {
+                    let k = PluginRack()
+                    k.setInsert(0, unit)
+                    let half = level(unit, insert: k)
+                    let knob = unit.parameters.first
+                    if let knob { unit.setParameter(knob.id, 0.25) }
+                    let quarter = level(unit, insert: k)
+                    let saved = unit.state
+                    var restored: Float = -1, shown = -1.0
+                    if let other = try? PluginUnit(vst3: info, sampleRate: sr) {
+                        other.state = saved
+                        let k2 = PluginRack(); k2.setInsert(0, other)
+                        restored = level(other, insert: k2)
+                        // The knob part must have heard of the saved setting too, or the panel would show the old value.
+                        shown = other.parameters.first.map { other.parameter($0.id) } ?? -1
+                    }
+                    check("vst3 two-part plug-in", abs(half - 0.4) < 0.001 && abs(quarter - 0.2) < 0.001 && abs(restored - 0.2) < 0.001 && abs(shown - 0.25) < 0.001,
+                          String(format: "%@: düğme 0.5'te %.3f, 0.25'te %.3f; kayıtlı ayarla açılan kopya %.3f, düğmesi %.2f gösteriyor", info.name, half, quarter, restored, shown))
+                } else {
+                    check("vst3 two-part plug-in", false, "PulsTestSplit.vst3 bulunamadı ya da açılamadı")
+                }
+            } else {
+                print("      VST3 denenmedi: build/vst3/PulsTest.vst3 yok (./scripts/build-vst3-fixture.sh ile kurulur)")
+            }
         }
 
         // 8. Input strip.

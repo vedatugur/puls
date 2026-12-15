@@ -190,13 +190,29 @@ bir bloğun üstüne bırakılabilir: ikisi yer değiştirir. Yeri küçük gele
 kullanılamayacak kadar küçülecekse takas reddedilir (örneğin pad'ler ince efekt şeridine sığmaz). Üst
 çubuktaki **GÖRÜNÜM** menüsü kurduğun düzeni adıyla saklar, geri çağırır ve varsayılana döndürür.
 
-## Eklentiler (Audio Unit)
+## Eklentiler (Audio Unit ve VST3)
 
-**EKLENTİ** sekmesi bu Mac'te kurulu Audio Unit'leri listeler (macOS'in kendi efekt ve enstrümanları
-dahil). **ENSTRÜMAN** satırına bir enstrüman seçersen klavye, arpej ve dizi Puls'un kendi synth'i yerine
-onu çalar. Altındaki satırlar her kanalın ve master'ın sesinin geçeceği efekt eklentisidir (kanalın
-EQ'sundan ve FX ünitelerinden önce). **PENCERE** eklentinin kendi ayar ekranını açar; seçimler ve
-eklentilerin ayarları oturumla birlikte saklanır. VST3 henüz yok.
+**EKLENTİ** sekmesi bu Mac'te kurulu Audio Unit'leri (macOS'in kendi efekt ve enstrümanları dahil) ve
+VST3 eklentilerini listeler. En üstteki **ENSTRÜMAN** satırına bir eklenti seçersen klavye, arpej ve dizi
+Puls'un kendi synth'i yerine onu çalar. Altındaki satırlar her kanalın ve master'ın sesinin geçeceği efekt
+eklentisidir (kanalın EQ'sundan ve FX ünitelerinden önce). **PENCERE** eklentinin kendi ayar ekranını açar;
+kendi ekranı olmayan bir VST3 için düğmeleri sade kaydırıcılar olarak gösterilir. Seçimler ve eklentilerin
+ayarları oturumla birlikte saklanır.
+
+VST3 eklentileri `/Library/Audio/Plug-Ins/VST3` ve `~/Library/Audio/Plug-Ins/VST3` klasörlerinde aranır
+(`PULS_VST3` ortam değişkeni bir klasör daha ekler). Her eklenti paketine ayrı bir yardımcı süreçte
+bakılır; bakılırken çöken ya da 20 saniyede yanıt vermeyen bir eklenti Puls'u kapatamaz, yalnızca
+"Açılamayan" diye adı yazılır. Bulunanlar paket değişene kadar hatırlanır; **YENİDEN TARA** hepsine
+yeniden bakar. Seçilen eklentinin kendisi Puls'un içinde çalışır.
+
+VST3 tarafı Steinberg'in VST3 SDK'sıyla (3.8.1, MIT lisansı, `Vendor/vst3`) yazıldı; köprü
+`Sources/CVST3` altındadır. Testler `Tests/vst3` altındaki üç küçük eklentiyi kullanır:
+
+```bash
+/Users/vedataydinugur/Developer/puls/scripts/build-vst3-fixture.sh
+```
+
+Bu betik onları `build/vst3` altına kurar; kurulu değillerse VST3 testleri atlanır.
 
 ## Dalga formunun renkleri
 

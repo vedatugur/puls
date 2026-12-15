@@ -296,6 +296,7 @@ final class Mixer {
             c.beat = freeBeat
             freeBeat += Double(n) * c.beatsPerSample
         }
+        PluginUnit.tempo = Double(c.bpm)
         if transportReset {
             transport = 0
             transportReset = false

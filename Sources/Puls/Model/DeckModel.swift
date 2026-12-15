@@ -41,6 +41,9 @@ final class DeckModel {
     /// Seconds of audio visible in the scrolling waveform.
     var zoom: Double = 8
     var deleteMode = false
+    /// What the loaded track is when it did not come from a file: 0 and 1 are the show's two
+    /// tracks, 10 and 11 the demo loops, -1 a file or nothing.
+    @ObservationIgnored var generated = -1
 
     @ObservationIgnored private(set) var tempo: Param!
     @ObservationIgnored private(set) var jog: Param!
@@ -161,13 +164,15 @@ final class DeckModel {
             DispatchQueue.main.async {
                 guard token == self.loadToken else { return }
                 self.install(demo.track, an, url: nil, title: demo.title, artist: "Puls")
+                self.generated = 10 + variant
             }
         }
     }
 
     /// Puts a track written in code on the deck, with a tempo that is known rather than guessed.
-    func installStem(_ t: TrackBuffer, title: String, bpm: Double) {
+    func installStem(_ t: TrackBuffer, title: String, bpm: Double, kind: Int = -1) {
         loadToken += 1
+        defer { generated = kind }
         var an = TrackLoader.analyze(t)
         an.bpm = bpm
         an.gridOffset = 0
@@ -210,6 +215,7 @@ final class DeckModel {
         key = an.key
         duration = t.duration
         self.url = url
+        generated = -1
         self.title = title
         self.artist = artist
         loading = false

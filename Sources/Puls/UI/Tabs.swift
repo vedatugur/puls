@@ -8,6 +8,7 @@ struct BrowserView: View {
     @State private var selected: String?
 
     var body: some View {
+        let _ = Debug.changes ? Self._printChanges() : ()
         @Bindable var lib = app.library
         VStack(spacing: 6) {
             HStack(spacing: 6) {
@@ -392,6 +393,7 @@ struct TabsView: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
+        let _ = Debug.changes ? Self._printChanges() : ()
         Panel(app.tab.rawValue, .stage, trailing: AnyView(
             Segments(options: AppModel.Tab.allCases.map(\.rawValue), selected: AppModel.Tab.allCases.firstIndex(of: app.tab) ?? 0, tint: .white) {
                 app.tab = AppModel.Tab.allCases[$0]
@@ -401,7 +403,16 @@ struct TabsView: View {
             switch app.tab {
             case .library: BrowserView()
             case .stage: StagePanel()
-            case .code: CodePanel()
+            case .code:
+                if app.codeExpanded {
+                    VStack(spacing: 8) {
+                        Text("Kod alanı büyütüldü").font(Theme.label(11)).foregroundStyle(Theme.dim)
+                        Chip(text: "KÜÇÜLT") { app.codeExpanded = false }.frame(height: 22)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    CodePanel()
+                }
             case .midi: MidiPanel()
             case .settings: SettingsPanel()
             }

@@ -14,6 +14,20 @@ struct PulsApp: App {
         if let i = args.firstIndex(of: "--analyze"), i + 1 < args.count {
             exit(SelfTest.analyze(Array(args[(i + 1)...])))
         }
+        if let i = args.firstIndex(of: "--ask"), i + 1 < args.count {
+            // Asks Claude for a file from the command line, to try the magic button without the window.
+            let app = AppModel.shared
+            app.scripts.prepare()
+            app.assistant.prompt = args[i + 1]
+            app.assistant.ask()
+            while app.assistant.busy { RunLoop.main.run(until: Date().addingTimeInterval(0.2)) }
+            print(app.assistant.status)
+            if !app.assistant.failed { print("----\n" + app.scripts.text) }
+            exit(app.assistant.failed ? 1 : 0)
+        }
+        if let i = args.firstIndex(of: "--preview"), i + 3 < args.count {
+            exit(Preview.render(statePath: args[i + 1], outPath: args[i + 2], sampleRate: Double(args[i + 3]) ?? 48000))
+        }
         if let i = args.firstIndex(of: "--render-show"), i + 1 < args.count {
             exit(SelfTest.renderShow(to: URL(fileURLWithPath: args[i + 1])))
         }

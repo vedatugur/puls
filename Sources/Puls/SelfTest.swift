@@ -71,7 +71,7 @@ enum SelfTest {
         app.setManualBPM(120)
         let before = mixer.synth.flashCount
         engine.run("synth.arp(false); synth.seq('a3 c4 [e4 g4] ~, a2*2', { cycle: 4 }); at(2, () => set('mixer.a.filter', 0.2)); ramp('mixer.b.filter', 4, 8, 0.5, 0.9)", name: "test")
-        check("script runs", engine.running, engine.console.last ?? "")
+        check("script runs", engine.isRunning("test"), engine.console.last ?? "")
         advance(beats: 8.2)
         let played = mixer.synth.flashCount - before
         // Per four-beat cycle: a3, c4, e4, g4 and two a2 = 6 notes; two full cycles plus the start of a third.
@@ -80,13 +80,19 @@ enum SelfTest {
         check("script ramp()", abs((Registry.shared.params["mixer.b.filter"]?.value ?? 0) - 0.9) < 0.001, "filtre \(Registry.shared.params["mixer.b.filter"]?.value ?? -1)")
 
         // Live update: the new version waits for the bar line.
-        engine.run("synth.seq('c5*4', { cycle: 4 })", name: "test", onTheBar: true)
+        engine.run("synth.seq('c5*4', { cycle: 4 })", name: "test")
         let mark = mixer.synth.flashCount
         advance(beats: 4.2)
-        check("live update", engine.running && mixer.synth.flashCount - mark >= 3, "\(mixer.synth.flashCount - mark) nota yeni sürümden sonra")
+        check("live update", engine.isRunning("test") && mixer.synth.flashCount - mark >= 3, "\(mixer.synth.flashCount - mark) nota yeni sürümden sonra")
+
+        // Two files at once: a second layer joins on the bar line while the first keeps playing.
+        engine.run("drums.seq('rim*4', { cycle: 4 })", name: "katman")
+        let rims = mixer.drums.hits[10]
+        advance(beats: 8.2)
+        check("two layers", engine.layers.count == 2 && mixer.drums.hits[10] - rims >= 3, "\(engine.layers.count) katman, \(mixer.drums.hits[10] - rims) rim")
 
         // Drums: a hit makes sound, the step sequencer and a scripted beat play the right number of hits.
-        engine.stop()
+        engine.stopAll()
         let drums = mixer.drums
         drums.hit(0, velocity: 1)
         var drumPeak: Float = 0
@@ -101,16 +107,42 @@ enum SelfTest {
         app.pads.clear(nil)
         kicks = drums.hits[0]
         let claps = drums.hits[5]
-        engine.run("drums.seq('kick*4, ~ clap ~ clap', { cycle: 4 })", name: "davul")
+        engine.run("drums.seq('kick*4, ~ clap ~ clap', { cycle: 4 })", name: "davul", onTheBar: false)
         advance(beats: 8.1)
-        engine.stop()
+        engine.stopAll()
         check("scripted drums", drums.hits[0] - kicks >= 8 && drums.hits[0] - kicks <= 9 && drums.hits[5] - claps == 4,
               "\(drums.hits[0] - kicks) kick, \(drums.hits[5] - claps) clap (beklenen 8 ve 4)")
 
         // A broken script stops with the user's own line number.
         engine.run("bpm(120);\nset('mixer.a.filter', 0.5);\nthis is not javascript", name: "bozuk")
-        check("script error", !engine.running && (engine.console.last ?? "").contains("satır 3"), engine.console.last ?? "")
-        engine.stop()
+        check("script error", !engine.isRunning("bozuk") && (engine.console.last ?? "").contains("satır 3"), engine.console.last ?? "")
+        engine.stopAll()
+
+        // Pre-listen: a second copy of the app, given the state and a file, hands back the sound.
+        if let exe = Bundle.main.executablePath {
+            var state = PreviewState()
+            state.snapshot = app.snapshots.capture()
+            state.bpm = 120
+            state.script = "drums.seq('kick*4, ~ clap ~ clap', { cycle: 4 }); synth.seq('a3 c4 e4 c4', { cycle: 4 })"
+            state.name = "onizleme-testi"
+            state.bars = 2
+            let dir = URL(fileURLWithPath: NSTemporaryDirectory())
+            let stateURL = dir.appendingPathComponent("puls-onizleme.json"), outURL = dir.appendingPathComponent("puls-onizleme.wav")
+            try? JSONEncoder().encode(state).write(to: stateURL)
+            try? FileManager.default.removeItem(at: outURL)
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: exe)
+            p.arguments = ["--preview", stateURL.path, outURL.path, "48000"]
+            p.standardOutput = FileHandle.nullDevice
+            p.standardError = FileHandle.nullDevice
+            try? p.run()
+            p.waitUntilExit()
+            let track = try? TrackLoader.load(url: outURL, sampleRate: 48000)
+            var peak: Float = 0
+            if let track { for i in 0..<track.frames { peak = max(peak, abs(track.l[i])) } }
+            check("pre-listen", p.terminationStatus == 0 && (track?.duration ?? 0) > 3.5 && peak > 0.2,
+                  String(format: "çıkış %d, %.1f s, tepe %.2f", p.terminationStatus, track?.duration ?? 0, peak))
+        }
 
         // Snapshots: save, change, recall over four beats.
         let filter = Registry.shared.params["mixer.a.filter"]!
@@ -164,7 +196,7 @@ enum SelfTest {
             }
             limit = max(limit, mixer.limiting)
             for c in 0..<3 { chPeak[c] = max(chPeak[c], mixer.strips[c].peak * mixer.strips[c].fader * mixer.strips[c].fader) }
-            let at = engine.beat
+            let at = engine.beat(of: DefaultScripts.showName)
             if (at > 96.5 && at < 183.9) || at > 192.5, mixer.decks[0].playing, mixer.decks[1].playing {
                 drift = max(drift, abs(mixer.decks[0].position - mixer.decks[1].position))
             }

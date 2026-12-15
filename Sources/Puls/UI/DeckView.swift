@@ -16,9 +16,12 @@ struct WaveformView: View {
     @State private var dragStart: Double?
 
     var body: some View {
+        let _ = Debug.changes ? Self._printChanges() : ()
         GeometryReader { geo in
-            TimelineView(.animation(minimumInterval: 1.0 / 60, paused: model.analysis == nil)) { _ in
-                Canvas { ctx, size in draw(&ctx, size) }
+            Island {
+                TimelineView(.animation(minimumInterval: 1.0 / 60, paused: model.analysis == nil)) { _ in
+                    Canvas { ctx, size in draw(&ctx, size) }
+                }
             }
             .contentShape(Rectangle())
             .gesture(
@@ -143,8 +146,9 @@ struct OverviewView: View {
     let model: DeckModel
 
     var body: some View {
+        let _ = Debug.changes ? Self._printChanges() : ()
         GeometryReader { geo in
-            TimelineView(.animation(minimumInterval: 1.0 / 20)) { _ in
+            Island { TimelineView(.animation(minimumInterval: 1.0 / 20)) { _ in
                 Canvas { ctx, size in
                     guard let an = model.analysis, !an.overview.isEmpty, model.deck.frames > 0 else { return }
                     let w = size.width, h = size.height
@@ -171,7 +175,7 @@ struct OverviewView: View {
                     }
                     ctx.fill(Path(CGRect(x: frac * w - 1, y: 0, width: 2, height: h)), with: .color(.white))
                 }
-            }
+            } }
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0).onChanged { g in
                 guard model.loaded else { return }
@@ -188,18 +192,19 @@ struct DeckView: View {
     let model: DeckModel
 
     var body: some View {
+        let _ = Debug.changes ? Self._printChanges() : ()
         Panel("DECK \(model.letter)", model.zone, trailing: AnyView(headerButtons)) {
             HStack(spacing: 8) {
-                if model.index == 0 { tempoColumn }
+                if model.index == 0 { tempoColumn.boxed().frame(width: 40) }
                 VStack(spacing: 6) {
-                    info
+                    info.boxed().frame(height: 34)
                     WaveformView(model: model).frame(minHeight: 56, maxHeight: .infinity)
                     OverviewView(model: model).frame(height: 24)
-                    transport.frame(height: 32)
-                    cues.frame(height: 28)
-                    gridRow.frame(height: 20)
+                    transport.boxed().frame(height: 32)
+                    cues.boxed().frame(height: 28)
+                    gridRow.boxed().frame(height: 20)
                 }
-                if model.index == 1 { tempoColumn }
+                if model.index == 1 { tempoColumn.boxed().frame(width: 40) }
             }
         }
         .dropDestination(for: URL.self) { urls, _ in
@@ -221,7 +226,7 @@ struct DeckView: View {
     }
 
     private var info: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
+        HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 1) {
                 Text(model.title.isEmpty ? "Boş" : model.title)
                     .font(.system(size: 14, weight: .semibold, design: .rounded)).foregroundStyle(Theme.text).lineLimit(1)
@@ -233,16 +238,18 @@ struct DeckView: View {
                     .padding(.horizontal, 6).padding(.vertical, 2)
                     .background(RoundedRectangle(cornerRadius: 4).fill(Theme.well))
             }
-            TimelineView(.animation(minimumInterval: 0.1)) { _ in
-                let deck = model.deck
-                let remain = max(0, (Double(deck.frames) - deck.position) / deck.sr / max(0.01, deck.tempo))
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text(String(format: "-%d:%02d", Int(remain) / 60, Int(remain) % 60)).font(Theme.mono(12)).foregroundStyle(Theme.dim)
-                    Text(deck.bpm > 0 ? String(format: "%.2f", deck.effectiveBPM) : "—")
+            Island { TimelineView(.animation(minimumInterval: 0.1)) { _ in
+                Canvas { ctx, size in
+                    let deck = model.deck
+                    let remain = max(0, (Double(deck.frames) - deck.position) / deck.sr / max(0.01, deck.tempo))
+                    let bpm = Text(deck.bpm > 0 ? String(format: "%.2f", deck.effectiveBPM) : "—")
                         .font(Theme.mono(19, .bold)).foregroundStyle(model.zone.color)
-                        .shadow(color: model.zone.color.opacity(0.6), radius: 4)
+                    ctx.draw(ctx.resolve(bpm), at: CGPoint(x: size.width, y: size.height / 2), anchor: .trailing)
+                    let time = Text(String(format: "-%d:%02d", Int(remain) / 60, Int(remain) % 60)).font(Theme.mono(12)).foregroundStyle(Theme.dim)
+                    ctx.draw(ctx.resolve(time), at: CGPoint(x: size.width - 92, y: size.height / 2 + 2), anchor: .trailing)
                 }
-            }
+            } }
+            .frame(width: 140, height: 24)
         }
     }
 
@@ -254,11 +261,14 @@ struct DeckView: View {
             .frame(height: 18)
             .help("Tempo aralığı")
             VFader(param: model.tempo, inverted: true).frame(maxHeight: .infinity)
-            Text(model.tempo.display).font(Theme.mono(9)).foregroundStyle(Theme.dim).lineLimit(1).minimumScaleFactor(0.7)
+            Island {
+                Text(model.tempo.display).font(Theme.mono(9)).foregroundStyle(Theme.dim).lineLimit(1).minimumScaleFactor(0.7)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .frame(height: 12)
             Pad(trigger: model.nudgeUp, symbol: "plus").frame(height: 24)
             Pad(trigger: model.nudgeDown, symbol: "minus").frame(height: 24)
         }
-        .frame(width: 40)
     }
 
     private var transport: some View {

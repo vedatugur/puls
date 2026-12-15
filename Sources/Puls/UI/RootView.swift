@@ -138,6 +138,7 @@ struct TopBar: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
+        let _ = Debug.changes ? Self._printChanges() : ()
         HStack(spacing: 10) {
             Color.clear.frame(width: 70)
             Text("PULS").font(.system(size: 15, weight: .heavy, design: .rounded)).tracking(4).foregroundStyle(Theme.text)
@@ -173,25 +174,28 @@ struct TopBar: View {
 
     private var tempo: some View {
         HStack(spacing: 8) {
-            TimelineView(.animation(minimumInterval: 1.0 / 30)) { _ in
-                let clock = app.mixer.clock
-                let master = app.mixer.masterDeck
-                let beatInBar = Int(clock.beat.rounded(.down)) & 3
-                HStack(spacing: 8) {
-                    Text(String(format: "%.1f", clock.bpm)).font(Theme.mono(17, .bold)).foregroundStyle(Theme.text).frame(width: 62, alignment: .trailing)
-                    Text("BPM").font(Theme.label(8.5)).foregroundStyle(Theme.faint)
-                    HStack(spacing: 4) {
-                        ForEach(0..<4, id: \.self) { i in
-                            RoundedRectangle(cornerRadius: 2)
-                                .fill(i == beatInBar ? (i == 0 ? Color.white : Zone.stage.color) : Color.white.opacity(0.14))
-                                .frame(width: 14, height: 8)
-                        }
+            // Drawn in a canvas so the changing numbers never ask the window to lay itself out again.
+            Island { TimelineView(.animation(minimumInterval: 1.0 / 20)) { _ in
+                Canvas { ctx, size in
+                    let clock = app.mixer.clock
+                    let master = app.mixer.masterDeck
+                    let beatInBar = Int(clock.beat.rounded(.down)) & 3
+                    ctx.draw(ctx.resolve(Text(String(format: "%.1f", clock.bpm)).font(Theme.mono(17, .bold)).foregroundStyle(Theme.text)),
+                             at: CGPoint(x: 62, y: size.height / 2), anchor: .trailing)
+                    ctx.draw(ctx.resolve(Text("BPM").font(Theme.label(8.5)).foregroundStyle(Theme.faint)),
+                             at: CGPoint(x: 70, y: size.height / 2 + 2), anchor: .leading)
+                    for i in 0..<4 {
+                        let r = CGRect(x: 96 + CGFloat(i) * 18, y: size.height / 2 - 4, width: 14, height: 8)
+                        ctx.fill(Path(roundedRect: r, cornerRadius: 2),
+                                 with: .color(i == beatInBar ? (i == 0 ? Color.white : Zone.stage.color) : Color.white.opacity(0.14)))
                     }
-                    Text(master >= 0 ? "MASTER \(master == 0 ? "A" : "B")" : "SERBEST")
-                        .font(Theme.label(8.5)).foregroundStyle(master == 0 ? Zone.deckA.color : (master == 1 ? Zone.deckB.color : Theme.faint))
-                        .frame(width: 58, alignment: .leading)
+                    let label = master >= 0 ? "MASTER \(master == 0 ? "A" : "B")" : "SERBEST"
+                    let color = master == 0 ? Zone.deckA.color : (master == 1 ? Zone.deckB.color : Theme.faint)
+                    ctx.draw(ctx.resolve(Text(label).font(Theme.label(8.5)).foregroundStyle(color)),
+                             at: CGPoint(x: 174, y: size.height / 2 + 1), anchor: .leading)
                 }
-            }
+            } }
+            .frame(width: 232, height: 26)
             if !app.decks[0].playing && !app.decks[1].playing {
                 HStack(spacing: 3) {
                     Chip(text: "−") { app.setManualBPM(app.manualBPM - 1) }
@@ -212,16 +216,26 @@ struct RootView: View {
     static let designWidth: CGFloat = 1512
 
     var body: some View {
+        let _ = Debug.changes ? Self._printChanges() : ()
         GeometryReader { geo in
             let scale = min(1, geo.size.width / RootView.designWidth)
             let design = CGSize(width: geo.size.width / scale, height: geo.size.height / scale)
             ZStack {
-                StageView(behindControls: true)
+                if Debug.noStage { Color.black } else { StageView(behindControls: true) }
                 if app.stage.uiVisible {
                     surface(design)
+                        .boxed()
                         .frame(width: design.width, height: design.height)
                         .scaleEffect(scale)
                         .frame(width: geo.size.width, height: geo.size.height)
+                    if app.codeExpanded {
+                        Color.black.opacity(0.45).onTapGesture { app.codeExpanded = false }
+                        Panel("KOD", .stage) { CodePanel() }
+                            .boxed()
+                            .frame(width: geo.size.width * 0.64, height: geo.size.height * 0.8)
+                            .shadow(color: .black.opacity(0.6), radius: 30)
+                    }
+                    TutorOverlay().boxed()
                 } else {
                     VStack {
                         Spacer()
@@ -237,29 +251,88 @@ struct RootView: View {
         .onAppear { Keys.shared.install() }
     }
 
+    /// The control surface. Every panel is given its exact size here: with fixed sizes the
+    /// layout of one panel never has to measure the others, which nested flexible stacks
+    /// otherwise do over and over.
     private func surface(_ size: CGSize) -> some View {
-        let fxHeight: CGFloat = 104
-        let upper = max(400, (size.height - 62) * 0.57)
-        return VStack(spacing: 8) {
-            TopBar().frame(height: 38)
-            HStack(spacing: 8) {
-                VStack(spacing: 8) {
-                    DeckView(model: app.decks[0])
-                    FXUnitView(units: [app.fx[0], app.fx[2]]).frame(height: fxHeight)
+        let gap: CGFloat = 8
+        let w = size.width - gap * 2, h = size.height - gap * 2
+        let topH: CGFloat = 38
+        let fxH: CGFloat = 104
+        let upperH = max(400, (size.height - 62) * 0.57)
+        let lowerH = max(200, h - topH - upperH - gap * 2)
+        let mixerW: CGFloat = 426
+        let deckW = (w - mixerW - gap * 2) / 2
+        let deckH = upperH - fxH - gap
+        let inputW: CGFloat = 196
+        let synthW = max(830, size.width * 0.55)
+        let tabsW = max(200, w - synthW - inputW - gap * 2)
+        return VStack(spacing: gap) {
+            TopBar().boxed().frame(width: w, height: topH)
+            HStack(spacing: gap) {
+                VStack(spacing: gap) {
+                    DeckView(model: app.decks[0]).boxed().frame(width: deckW, height: deckH)
+                    FXUnitView(units: [app.fx[0], app.fx[2]]).boxed().frame(width: deckW, height: fxH)
                 }
-                MixerView().frame(width: 426)
-                VStack(spacing: 8) {
-                    DeckView(model: app.decks[1])
-                    FXUnitView(units: [app.fx[1], app.fx[3]]).frame(height: fxHeight)
+                MixerView().boxed().frame(width: mixerW, height: upperH)
+                VStack(spacing: gap) {
+                    DeckView(model: app.decks[1]).boxed().frame(width: deckW, height: deckH)
+                    FXUnitView(units: [app.fx[1], app.fx[3]]).boxed().frame(width: deckW, height: fxH)
                 }
             }
-            .frame(height: upper)
-            HStack(spacing: 8) {
-                SynthView(synth: app.synth).frame(width: max(830, size.width * 0.55))
-                InputView().frame(width: 196)
-                TabsView()
+            .frame(width: w, height: upperH)
+            HStack(spacing: gap) {
+                SynthView(synth: app.synth).boxed().frame(width: synthW, height: lowerH)
+                InputView().boxed().frame(width: inputW, height: lowerH)
+                TabsView().boxed().frame(width: tabsW, height: lowerH)
             }
+            .frame(width: w, height: lowerH)
         }
-        .padding(8)
+        .frame(width: size.width, height: size.height)
+    }
+}
+
+/// The captions a performance writes on the screen, and the ring around the control it is talking about.
+struct TutorOverlay: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        let _ = Debug.changes ? Self._printChanges() : ()
+        let tutor = app.tutor
+        GeometryReader { geo in
+            ZStack {
+                if !tutor.title.isEmpty {
+                    Text(tutor.title).font(.system(size: 13, weight: .bold, design: .rounded)).tracking(1.5).foregroundStyle(.black)
+                        .padding(.horizontal, 14).padding(.vertical, 5)
+                        .background(Capsule().fill(Color.yellow))
+                        .position(x: geo.size.width / 2, y: 64)
+                }
+                if let f = tutor.frame {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(Color.yellow, lineWidth: 2.5)
+                        .shadow(color: .yellow, radius: 9)
+                        .frame(width: f.width + 14, height: f.height + 14)
+                        .position(x: f.midX, y: f.midY)
+                }
+                if !tutor.text.isEmpty {
+                    let f = tutor.frame
+                    let width = min(460, geo.size.width - 40)
+                    let x = min(geo.size.width - width / 2 - 16, max(width / 2 + 16, f?.midX ?? geo.size.width / 2))
+                    let y: CGFloat = f.map { $0.minY > 110 ? $0.minY - 44 : $0.maxY + 44 } ?? geo.size.height * 0.47
+                    Text(tutor.text).font(.system(size: 15, weight: .semibold, design: .rounded)).foregroundStyle(.white)
+                        .multilineTextAlignment(.center).lineLimit(3)
+                        .padding(.horizontal, 14).padding(.vertical, 9)
+                        .frame(maxWidth: width)
+                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.black.opacity(0.88)))
+                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.yellow.opacity(0.9), lineWidth: 1.5))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .position(x: x, y: y)
+                        .id(tutor.step)
+                        .transition(.opacity)
+                }
+            }
+            .animation(.easeOut(duration: 0.18), value: tutor.step)
+        }
+        .allowsHitTesting(false)
     }
 }

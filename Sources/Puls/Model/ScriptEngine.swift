@@ -2,120 +2,169 @@ import Foundation
 import JavaScriptCore
 import Observation
 
+/// One running script: its own JavaScript world and its own beat zero.
+private final class ScriptRun {
+    let name: String
+    let ctx: JSContext
+    var tickFn: JSValue?
+    var origin: Double
+    var waitingReset = false
+    var finishRequested = false
+    var threw = false
+    var pending: (source: String, at: Double)?
+
+    init(name: String, ctx: JSContext, origin: Double) {
+        self.name = name
+        self.ctx = ctx
+        self.origin = origin
+    }
+}
+
 /// Runs performances and live code written in JavaScript.
 ///
 /// A script sees the same controls a performer does: every knob and button by its id, the
-/// decks, the synth, the effects, the scenes and the saved snapshots. Time is counted in
-/// beats on the mixer's transport, so a script stays with the music whatever the frame rate.
-/// The JavaScript engine is the one that ships with macOS; nothing is downloaded or bundled.
+/// decks, the synth, the pads, the effects, the scenes and the saved snapshots. Several
+/// scripts can run at once as layers, each started on a bar line: a beat in one file, a
+/// bass line in another, a filter sweep in a third. Time is counted in beats on the mixer's
+/// transport, so scripts stay with the music whatever the frame rate. The JavaScript engine
+/// is the one that ships with macOS; nothing is downloaded or bundled.
 @Observable
 final class ScriptEngine {
     static let shared = ScriptEngine()
 
-    private(set) var running = false
-    private(set) var name = ""
+    /// The scripts running now, in the order they started.
+    private(set) var layers: [String] = []
     private(set) var console: [String] = []
-    private(set) var failed = false
+    /// The last script that stopped on an error, until it runs cleanly again.
+    private(set) var failed = ""
 
-    @ObservationIgnored private var ctx: JSContext?
-    @ObservationIgnored private var tickFn: JSValue?
-    @ObservationIgnored private var origin = 0.0
-    @ObservationIgnored private var waitingReset = false
-    @ObservationIgnored private var pending: (source: String, name: String, at: Double)?
-    @ObservationIgnored private var threw = false
-    @ObservationIgnored private var finishRequested = false
+    @ObservationIgnored private var runs: [String: ScriptRun] = [:]
+    @ObservationIgnored private var queued: [(source: String, name: String, at: Double)] = []
     @ObservationIgnored private var stems: [Int: TrackBuffer] = [:]
     @ObservationIgnored private var app: AppModel { AppModel.shared }
 
-    /// Where the running script is, in beats from its start.
-    var beat: Double { running ? app.mixer.transport - origin : 0 }
+    var running: Bool { !layers.isEmpty }
+    func isRunning(_ name: String) -> Bool { runs[name] != nil }
+    func isQueued(_ name: String) -> Bool { queued.contains { $0.name == name } }
+
+    /// Where a running script is, in beats from its start.
+    func beat(of name: String) -> Double {
+        guard let run = runs[name] else { return 0 }
+        return app.mixer.transport - run.origin
+    }
 
     // MARK: Running
 
-    /// Starts a script. With `onTheBar`, and a script already running, the old one keeps
-    /// playing until the next bar line and the new one takes over there: that is live coding.
-    func run(_ source: String, name: String, onTheBar: Bool = false) {
-        if onTheBar, running {
-            let t = app.mixer.transport - origin
-            pending = (source, name, origin + (t / 4).rounded(.up) * 4)
-            say("⏱ \(name): bir sonraki ölçüde devreye girecek")
+    /// Starts a script as a layer. If it is already running, the new version takes over on
+    /// the next bar line and the old one keeps playing until then: that is live coding.
+    /// A new layer also waits for the bar when anything else is playing, so it comes in on time.
+    func run(_ source: String, name: String, onTheBar: Bool = true) {
+        let transport = app.mixer.transport
+        if let run = runs[name] {
+            guard onTheBar else {
+                stop(name)
+                start(source, name: name, origin: transport)
+                return
+            }
+            let t = transport - run.origin
+            run.pending = (source, run.origin + (t / 4).rounded(.up) * 4)
+            say("⏱ \(name): yeni hâli bir sonraki ölçüde devreye girecek")
             return
         }
-        start(source, name: name, origin: app.mixer.transport)
+        queued.removeAll { $0.name == name }
+        let busy = !runs.isEmpty || app.decks.contains { $0.deck.playing } || app.pads.running
+        if onTheBar, busy {
+            queued.append((source, name, ((transport + 0.02) / 4).rounded(.up) * 4))
+            say("⏱ \(name): bir sonraki ölçüde başlayacak")
+        } else {
+            start(source, name: name, origin: transport)
+        }
     }
 
-    func stop() {
-        pending = nil
-        guard running else { return }
-        _ = ctx?.objectForKeyedSubscript("__runStop")?.call(withArguments: [])
-        finish()
+    func stop(_ name: String) {
+        queued.removeAll { $0.name == name }
+        guard let run = runs[name] else { return }
+        _ = run.ctx.objectForKeyedSubscript("__runStop")?.call(withArguments: [])
+        finish(run)
+        say("■ \(name) durdu")
     }
 
-    private func finish() {
-        running = false
-        ctx = nil
-        tickFn = nil
-        app.showButton.isOn = false
+    func stopAll() {
+        queued.removeAll()
+        for name in layers { stop(name) }
+    }
+
+    private func finish(_ run: ScriptRun) {
+        runs[run.name] = nil
+        layers.removeAll { $0 == run.name }
+        if run.name == DefaultScripts.showName { app.showButton.isOn = false }
     }
 
     private func start(_ source: String, name: String, origin: Double) {
-        if running { _ = ctx?.objectForKeyedSubscript("__runSwap")?.call(withArguments: []) }
+        if let old = runs[name] { finish(old) }
         let c = JSContext()!
-        threw = false
-        failed = false
-        c.exceptionHandler = { [weak self] _, error in
+        let run = ScriptRun(name: name, ctx: c, origin: origin)
+        c.exceptionHandler = { [weak self, weak run] _, error in
             guard let self, let error else { return }
             let line = error.objectForKeyedSubscript("line")?.toInt32() ?? 0
             // The prelude sits above the user's code; report the line as they see it.
             let shown = max(0, Int(line) - ScriptPrelude.lineCount)
-            self.say("✕ \(shown > 0 ? "satır \(shown): " : "")\(error.toString() ?? "hata")")
-            self.threw = true
+            self.say("✕ \(name)\(shown > 0 ? ", satır \(shown)" : ""): \(error.toString() ?? "hata")")
+            run?.threw = true
         }
-        self.origin = origin
-        self.name = name
-        waitingReset = false
-        finishRequested = false
-        ctx = c
-        bind(c)
-        running = true
+        runs[name] = run
+        layers.append(name)
+        bind(c, run)
         c.evaluateScript(ScriptPrelude.source + "\n" + source)
-        if threw {
-            failed = true
-            finish()
+        if run.threw {
+            failed = name
+            finish(run)
             return
         }
-        tickFn = c.objectForKeyedSubscript("__tick")
+        if failed == name { failed = "" }
+        run.tickFn = c.objectForKeyedSubscript("__tick")
+        if name == DefaultScripts.showName { app.showButton.isOn = true }
         say("▶ \(name)")
     }
 
     /// Called every frame.
     func tick() {
-        let transport = app.mixer.transport
-        if let p = pending, transport >= p.at {
-            pending = nil
-            start(p.source, name: p.name, origin: p.at)
+        if !queued.isEmpty {
+            let transport = app.mixer.transport
+            let due = queued.filter { transport >= $0.at }
+            queued.removeAll { transport >= $0.at }
+            for q in due { start(q.source, name: q.name, origin: q.at) }
         }
-        guard running, let tickFn else { return }
-        if waitingReset {
-            if app.mixer.transportReset { return }
-            waitingReset = false
-        }
-        let t = app.mixer.transport - origin
-        let limit = pending.map { $0.at - origin } ?? 1e18
-        threw = false
-        tickFn.call(withArguments: [t, limit])
-        if threw {
-            failed = true
-            stop()
-        } else if finishRequested {
-            say("■ \(name) bitti")
-            finish()
+        for name in layers {
+            guard let run = runs[name] else { continue }
+            if let p = run.pending, app.mixer.transport >= p.at {
+                run.pending = nil
+                _ = run.ctx.objectForKeyedSubscript("__runSwap")?.call(withArguments: [])
+                start(p.source, name: name, origin: p.at)
+                continue
+            }
+            guard let tickFn = run.tickFn else { continue }
+            if run.waitingReset {
+                if app.mixer.transportReset { continue }
+                run.waitingReset = false
+            }
+            let t = app.mixer.transport - run.origin
+            let limit = run.pending.map { $0.at - run.origin } ?? 1e18
+            run.threw = false
+            tickFn.call(withArguments: [t, limit])
+            if run.threw {
+                failed = name
+                stop(name)
+            } else if run.finishRequested {
+                say("■ \(name) bitti")
+                finish(run)
+            }
         }
     }
 
     private func say(_ line: String) {
         console.append(line)
-        if console.count > 60 { console.removeFirst(console.count - 60) }
+        if console.count > 80 { console.removeFirst(console.count - 80) }
     }
 
     // MARK: What scripts can reach
@@ -127,19 +176,20 @@ final class ScriptEngine {
         return t
     }
 
-    private func bind(_ c: JSContext) {
+    private func bind(_ c: JSContext, _ run: ScriptRun) {
         func put<T>(_ name: String, _ block: T) { c.setObject(unsafeBitCast(block, to: AnyObject.self), forKeyedSubscript: name as NSString) }
         let params = { Registry.shared.params }
         let triggers = { Registry.shared.triggers }
+        let layer = run.name
 
-        put("_log", { [weak self] (m: String) in self?.say(m) } as @convention(block) (String) -> Void)
+        put("_log", { [weak self] (m: String) in self?.say("\(layer): \(m)") } as @convention(block) (String) -> Void)
         put("_set", { [weak self] (id: String, v: Double) in
-            if let p = params()[id] { p.set(Float(v)) } else { self?.say("? bilinmeyen kontrol: \(id)") }
+            if let p = params()[id] { p.set(Float(v)) } else { self?.say("? \(layer): bilinmeyen kontrol \(id)") }
         } as @convention(block) (String, Double) -> Void)
         put("_get", { (id: String) in Double(params()[id]?.value ?? 0) } as @convention(block) (String) -> Double)
         put("_reset", { (id: String) in params()[id]?.reset() } as @convention(block) (String) -> Void)
         put("_press", { [weak self] (id: String) in
-            if let t = triggers()[id] { t.press() } else { self?.say("? bilinmeyen düğme: \(id)") }
+            if let t = triggers()[id] { t.press() } else { self?.say("? \(layer): bilinmeyen düğme \(id)") }
         } as @convention(block) (String) -> Void)
         put("_release", { (id: String) in triggers()[id]?.release() } as @convention(block) (String) -> Void)
         put("_isOn", { (id: String) in triggers()[id]?.isOn ?? false } as @convention(block) (String) -> Bool)
@@ -148,19 +198,31 @@ final class ScriptEngine {
         // Time.
         put("_bpm", { [weak self] (v: Double) in self?.app.setManualBPM(v) } as @convention(block) (Double) -> Void)
         put("_tempo", { [weak self] () in Double(self?.app.mixer.clock.bpm ?? 120) } as @convention(block) () -> Double)
-        put("_resetClock", { [weak self] () in
-            guard let self else { return }
+        put("_resetClock", { [weak self, weak run] () in
+            guard let self, let run else { return }
+            // The transport starts again from zero; every other layer keeps its own place.
+            let now = self.app.mixer.transport
+            for other in self.runs.values where other !== run { other.origin -= now }
+            self.queued = self.queued.map { ($0.source, $0.name, $0.at - now) }
             self.app.mixer.transportReset = true
-            self.origin = 0
-            self.waitingReset = true
+            run.origin = 0
+            run.waitingReset = true
         } as @convention(block) () -> Void)
-        put("_done", { [weak self] () in self?.finishRequested = true } as @convention(block) () -> Void)
+        put("_done", { [weak run] () in run?.finishRequested = true } as @convention(block) () -> Void)
+
+        // Teaching: a caption on screen, optionally pointing at a control.
+        put("_say", { [weak self] (text: String, target: String, beats: Double) in
+            guard let self else { return }
+            let seconds = beats > 0 ? beats * 60 / Double(max(40, self.app.mixer.clock.bpm)) : 6
+            self.app.tutor.show(text, target: target, seconds: seconds)
+        } as @convention(block) (String, String, Double) -> Void)
+        put("_title", { [weak self] (text: String) in self?.app.tutor.title = text } as @convention(block) (String) -> Void)
 
         // Synth.
-        put("_note", { [weak self] (note: Double, vel: Double, beat: Double, length: Double) in
-            guard let self else { return }
+        put("_note", { [weak self, weak run] (note: Double, vel: Double, beat: Double, length: Double) in
+            guard let self, let run else { return }
             let n = min(127, max(0, Int(note.rounded())))
-            self.app.mixer.synth.schedule(note: n, velocity: Float(vel), at: self.origin + beat, length: length)
+            self.app.mixer.synth.schedule(note: n, velocity: Float(vel), at: run.origin + beat, length: length)
         } as @convention(block) (Double, Double, Double, Double) -> Void)
         put("_chord", { [weak self] (notes: [Double]) in
             guard let self else { return }
@@ -183,9 +245,9 @@ final class ScriptEngine {
         } as @convention(block) (JSValue) -> Void)
 
         // Drums.
-        put("_drum", { [weak self] (pad: Double, vel: Double, beat: Double) in
-            guard let self else { return }
-            self.app.mixer.drums.schedule(Int(pad), velocity: Float(vel), at: self.origin + beat)
+        put("_drum", { [weak self, weak run] (pad: Double, vel: Double, beat: Double) in
+            guard let self, let run else { return }
+            self.app.mixer.drums.schedule(Int(pad), velocity: Float(vel), at: run.origin + beat)
         } as @convention(block) (Double, Double, Double) -> Void)
         put("_drumStep", { [weak self] (pad: Double, step: Double, vel: Double) in
             guard let self, pad >= 0, pad < 16, step >= 0, step < 16 else { return }
@@ -195,6 +257,11 @@ final class ScriptEngine {
         put("_drumRun", { [weak self] (on: Bool) in self?.app.pads.setRunning(on) } as @convention(block) (Bool) -> Void)
         put("_drumClear", { [weak self] (pad: Double) in self?.app.pads.clear(pad < 0 ? nil : Int(pad)) } as @convention(block) (Double) -> Void)
         put("_drumNames", { () -> [String: Int] in DrumKit.aliases } as @convention(block) () -> [String: Int])
+        put("_padMode", { [weak self] (mode: String) in
+            guard let self else { return }
+            let wanted = ["drum": PadsModel.Mode.drum, "davul": .drum, "cue": .cue, "fx": .fx, "stage": .stage, "sahne": .stage, "steps": .steps, "dizi": .steps]
+            if let m = wanted[mode.lowercased()] { self.app.pads.mode = m }
+        } as @convention(block) (String) -> Void)
 
         // Stage and snapshots.
         put("_scene", { [weak self] (which: JSValue) in
@@ -202,21 +269,36 @@ final class ScriptEngine {
             let scenes = StageRenderer.shared.scenes
             let wanted = which.toString()?.uppercased() ?? ""
             let index = which.isNumber ? Int(which.toInt32()) : (scenes.firstIndex { $0.name.uppercased() == wanted } ?? -1)
-            guard index >= 0, index < max(scenes.count, self.app.sceneButtons.count) else { self.say("? bilinmeyen sahne: \(wanted)"); return }
+            guard index >= 0, index < max(scenes.count, self.app.sceneButtons.count) else { self.say("? \(layer): bilinmeyen sahne \(wanted)"); return }
             if index < self.app.sceneButtons.count { self.app.sceneButtons[index].press() } else { self.app.stage.scene = index }
         } as @convention(block) (JSValue) -> Void)
         put("_recall", { [weak self] (name: String, beats: Double) in
             guard let self else { return }
-            if !self.app.snapshots.recall(name, beats: beats < 0 ? nil : beats) { self.say("? ayar anı bulunamadı: \(name)") }
+            if !self.app.snapshots.recall(name, beats: beats < 0 ? nil : beats) { self.say("? \(layer): ayar anı bulunamadı: \(name)") }
         } as @convention(block) (String, Double) -> Void)
         put("_save", { [weak self] (name: String) in _ = self?.app.snapshots.save(name) } as @convention(block) (String) -> Void)
+        put("_tab", { [weak self] (name: String) in
+            guard let self else { return }
+            let wanted = ["library": AppModel.Tab.library, "kitaplik": .library, "stage": .stage, "sahne": .stage, "code": .code, "kod": .code, "midi": .midi, "settings": .settings, "ayar": .settings]
+            if let t = wanted[name.lowercased()] { self.app.tab = t }
+        } as @convention(block) (String) -> Void)
+
+        // Layers: one script can start and stop others.
+        put("_layer", { [weak self] (name: String, on: Bool) in
+            guard let self else { return }
+            if on {
+                if let source = self.app.scripts.source(of: name) { self.run(source, name: name) } else { self.say("? \(layer): dosya yok: \(name)") }
+            } else if name != layer {
+                self.stop(name)
+            }
+        } as @convention(block) (String, Bool) -> Void)
 
         // Effects and routing.
         put("_fxSlot", { [weak self] (unit: Double, slot: Double, type: String, amount: Double, param: Double, on: Double) in
             guard let self, let u = self.unit(unit), let i = self.slotIndex(slot) else { return }
             let s = self.app.fx[u].slots[i]
             if !type.isEmpty {
-                guard let t = ScriptEngine.fxTypes[type.lowercased()] else { self.say("? bilinmeyen efekt: \(type)"); return }
+                guard let t = ScriptEngine.fxTypes[type.lowercased()] else { self.say("? \(layer): bilinmeyen efekt \(type)"); return }
                 if s.type != t { s.setType(t, keepAmount: true) }
             }
             if amount >= 0 { s.amount.set(Float(amount)) }
@@ -241,6 +323,9 @@ final class ScriptEngine {
             guard let self else { return }
             self.app.decks[index > 0.5 ? 1 : 0].load(URL(fileURLWithPath: (path as NSString).expandingTildeInPath))
         } as @convention(block) (Double, String) -> Void)
+        put("_deckCue", { [weak self] (index: Double, number: Double, beat: Double) in
+            self?.setCue(deck: index > 0.5 ? 1 : 0, number: Int(number), beat: beat)
+        } as @convention(block) (Double, Double, Double) -> Void)
         put("_deck", { [weak self] (index: Double, command: String, arg: Double) -> Double in
             guard let self else { return 0 }
             return self.deck(index > 0.5 ? 1 : 0, command, arg)
@@ -277,7 +362,7 @@ final class ScriptEngine {
         func tap(_ t: Trigger) { t.press(); t.release() }
         switch command {
         case "loadStem":
-            m.installStem(stem(arg > 0.5 ? 1 : 0), title: arg > 0.5 ? "Pad ve motif" : "Davul ve bas", bpm: ShowStems.bpm)
+            m.installStem(stem(arg > 0.5 ? 1 : 0), title: arg > 0.5 ? "Pad ve motif" : "Davul ve bas", bpm: ShowStems.bpm, kind: arg > 0.5 ? 1 : 0)
         case "play": if !d.playing { tap(m.play) }
         case "pause": if d.playing { tap(m.play) }
         case "isPlaying": return d.playing ? 1 : 0
@@ -307,6 +392,13 @@ final class ScriptEngine {
             say("? bilinmeyen deck komutu: \(command)")
         }
         return 0
+    }
+
+    /// Sets a hot cue at a beat of the track.
+    private func setCue(deck i: Int, number: Int, beat: Double) {
+        let m = app.decks[i]
+        guard number >= 1, number <= 8, m.deck.beatLength > 0 else { return }
+        m.hotCues[number - 1] = m.deck.gridOffset + beat * m.deck.beatLength
     }
 }
 
@@ -340,6 +432,12 @@ enum ScriptPrelude {
     const clock = { reset: () => { _resetClock(); __now = 0; __last = -1; } };
     const done = () => _done();
     const onStop = fn => { __stop = fn; };
+    /// A caption on screen for the audience and for learners; `on` points at a control, `for` is beats.
+    const say = (text, o = {}) => _say(String(text), o.on ?? '', o.for ?? 0);
+    const title = text => _title(String(text));
+    /// Starts or stops another file as a layer: layer('davul', true).
+    const layer = (name, on) => _layer(String(name), on !== false);
+    const tab = name => _tab(String(name));
     const scene = x => _scene(x);
     const recall = (name, o) => _recall(name, o && o.over !== undefined ? o.over : -1);
     const snapshot = { save: name => _save(name), recall };
@@ -443,6 +541,8 @@ enum ScriptPrelude {
       },
       run: on => _drumRun(on !== false),
       clear: name => _drumClear(name === undefined ? -1 : __pad(name)),
+      /// What the pads on screen do: 'drum', 'cue', 'fx', 'stage' or 'steps'.
+      mode: m => _padMode(String(m)),
     };
     function deck(x) {
       const i = (x === 'B' || x === 'b' || x === 1) ? 1 : 0, id = 'deck' + 'AB'[i];
@@ -457,7 +557,7 @@ enum ScriptPrelude {
         sync: on => cmd('sync', on ? 1 : 0), keylock: on => cmd('keylock', on ? 1 : 0), quantize: on => cmd('quantize', on ? 1 : 0),
         loop: on => cmd('loop', on ? 1 : 0), loopBeats: n => cmd('loopBeats', n), isLooping: () => cmd('isLooping') > 0,
         halve: () => cmd('halve'), double: () => cmd('double'), jump: dir => cmd('jump', dir),
-        cue: n => cmd('cue', n), alignTo: other => cmd('alignTo', other.index),
+        cue: n => cmd('cue', n), setCue: (n, beat) => _deckCue(i, n, beat), alignTo: other => cmd('alignTo', other.index),
         tempo: v => set(id + '.tempo', v),
       };
     }

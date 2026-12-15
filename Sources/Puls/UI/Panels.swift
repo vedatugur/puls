@@ -9,6 +9,7 @@ struct StripView: View {
     let strip: StripModel
 
     var body: some View {
+        let _ = Debug.changes ? Self._printChanges() : ()
         VStack(spacing: 3) {
             Text(strip.name).font(Theme.label(10)).foregroundStyle(strip.zone.color)
             Knob(param: strip.gain, size: 28)
@@ -37,7 +38,6 @@ struct StripView: View {
                 .frame(height: 17)
                 .help("Crossfader tarafı")
         }
-        .frame(maxWidth: .infinity)
     }
 }
 
@@ -45,13 +45,14 @@ struct MixerView: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
+        let _ = Debug.changes ? Self._printChanges() : ()
         Panel("MIXER", .mixer) {
             VStack(spacing: 8) {
                 HStack(alignment: .top, spacing: 6) {
                     // The pads sit between the synth and the input, where they are on the surface below.
-                    ForEach([0, 1, 2, 4, 3], id: \.self) { StripView(strip: app.strips[$0]) }
+                    ForEach([0, 1, 2, 4, 3], id: \.self) { StripView(strip: app.strips[$0]).boxed() }
                     Rectangle().fill(Theme.stroke).frame(width: 1)
-                    masterColumn.frame(width: 54)
+                    masterColumn.boxed().frame(width: 54)
                 }
                 HStack(spacing: 8) {
                     Text("A").font(Theme.label(12)).foregroundStyle(Zone.deckA.color)
@@ -71,10 +72,14 @@ struct MixerView: View {
                 Meter(level: { app.mixer.masterPeakR }, color: .green).frame(width: 9)
             }
             .frame(maxHeight: .infinity)
-            TimelineView(.animation(minimumInterval: 0.1)) { _ in
-                Text("LIMIT").font(Theme.label(8))
-                    .foregroundStyle(app.mixer.limiting > 0.02 ? Color.red : Theme.faint)
-            }
+            Island { TimelineView(.animation(minimumInterval: 0.1)) { _ in
+                Canvas { ctx, size in
+                    let on = app.mixer.limiting > 0.02
+                    ctx.draw(ctx.resolve(Text("LIMIT").font(Theme.label(8)).foregroundStyle(on ? Color.red : Theme.faint)),
+                             at: CGPoint(x: size.width / 2, y: size.height / 2))
+                }
+            } }
+            .frame(height: 12)
             Group {
                 Knob(param: app.cueMix, size: 30)
                 Knob(param: app.cueVolume, size: 30)
@@ -96,6 +101,7 @@ struct FXUnitView: View {
     private var unit: FXUnitModel { units[min(page, units.count - 1)] }
 
     var body: some View {
+        let _ = Debug.changes ? Self._printChanges() : ()
         Panel("FX \(unit.index + 1)", unit.zone, trailing: AnyView(
             Segments(options: units.map { "FX \($0.index + 1)" }, selected: page, tint: unit.zone.color) { page = $0 }
                 .frame(height: 17)
@@ -108,7 +114,7 @@ struct FXUnitView: View {
                 }
                 ForEach(unit.slots) { slot in
                     Rectangle().fill(Theme.stroke).frame(width: 1)
-                    slotView(slot)
+                    slotView(slot).boxed()
                 }
             }
             .frame(maxWidth: .infinity)
@@ -138,7 +144,6 @@ struct FXUnitView: View {
             Knob(param: slot.amount, size: 32, label: "AMOUNT")
             Knob(param: slot.param, size: 32, label: slot.type.paramName)
         }
-        .frame(maxWidth: .infinity)
     }
 }
 
@@ -170,8 +175,9 @@ struct KeyboardView: View {
     }
 
     var body: some View {
+        let _ = Debug.changes ? Self._printChanges() : ()
         GeometryReader { geo in
-            TimelineView(.animation(minimumInterval: 1.0 / 30)) { _ in
+            Island { TimelineView(.animation(minimumInterval: 1.0 / 30)) { _ in
                 Canvas { ctx, size in
                     let ww = size.width / CGFloat(whiteCount)
                     let accent = Zone.synth.color
@@ -201,7 +207,7 @@ struct KeyboardView: View {
                         }
                     }
                 }
-            }
+            } }
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 0)
@@ -239,6 +245,7 @@ struct SynthView: View {
     }
 
     var body: some View {
+        let _ = Debug.changes ? Self._printChanges() : ()
         Panel("SYNTH + PAD", .synth, trailing: AnyView(presetMenu)) {
             HStack(spacing: 10) {
                 VStack(spacing: 6) {
@@ -261,7 +268,7 @@ struct SynthView: View {
                     KeyboardView(synth: synth).frame(minHeight: 60, maxHeight: .infinity)
                 }
                 Rectangle().fill(Theme.stroke).frame(width: 1)
-                PadsView().frame(width: 248)
+                PadsView().boxed().frame(width: 248)
             }
         }
     }
@@ -310,6 +317,7 @@ struct InputView: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
+        let _ = Debug.changes ? Self._printChanges() : ()
         let input = app.input
         Panel("ENSTRÜMAN GİRİŞİ", .input) {
             VStack(spacing: 7) {
@@ -346,7 +354,7 @@ struct InputView: View {
     }
 
     private var levelRow: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30)) { _ in
+        Island { TimelineView(.animation(minimumInterval: 1.0 / 30)) { _ in
             Canvas { ctx, size in
                 let db = linToDb(app.input.strip.level)
                 let v = CGFloat(min(1, max(0, (db + 54) / 54)))
@@ -358,31 +366,29 @@ struct InputView: View {
                     ctx.fill(Path(CGRect(x: size.width * (1 - gr), y: size.height - 3, width: size.width * gr, height: 3)), with: .color(.yellow))
                 }
             }
-        }
+        } }
     }
 
+    /// The tuner listens only while the input is open, and draws in a canvas.
     private var tuner: some View {
-        TimelineView(.periodic(from: .now, by: 0.09)) { _ in
-            let reading = app.input.enabled ? PitchDetector.detect(ring: app.input.strip.tunerRing, sr: Float(app.mixer.sr)) : nil
-            let inTune = reading.map { abs($0.cents) < 5 } ?? false
-            VStack(spacing: 3) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(reading?.note ?? "—").font(.system(size: 26, weight: .bold, design: .rounded))
-                        .foregroundStyle(inTune ? Color.green : Theme.text)
-                    Text(reading.map { String(format: "%+.0f cent", $0.cents) } ?? "akort").font(Theme.mono(10)).foregroundStyle(Theme.dim)
+        Island { TimelineView(.periodic(from: .now, by: app.input.enabled ? 0.1 : 2)) { _ in
+            Canvas { ctx, size in
+                let reading = app.input.enabled ? PitchDetector.detect(ring: app.input.strip.tunerRing, sr: Float(app.mixer.sr)) : nil
+                let inTune = reading.map { abs($0.cents) < 5 } ?? false
+                let midY = size.height / 2
+                let note = Text(reading?.note ?? "—").font(.system(size: 26, weight: .bold, design: .rounded))
+                    .foregroundStyle(inTune ? Color.green : Theme.text)
+                ctx.draw(ctx.resolve(note), at: CGPoint(x: size.width / 2 - 8, y: midY - 12), anchor: .trailing)
+                let cents = Text(reading.map { String(format: "%+.0f cent", $0.cents) } ?? "akort").font(Theme.mono(10)).foregroundStyle(Theme.dim)
+                ctx.draw(ctx.resolve(cents), at: CGPoint(x: size.width / 2, y: midY - 8), anchor: .leading)
+                let bar = CGRect(x: 0, y: midY + 12, width: size.width, height: 10)
+                ctx.fill(Path(roundedRect: bar, cornerRadius: 5), with: .color(Theme.well))
+                ctx.fill(Path(CGRect(x: bar.midX, y: bar.minY, width: 1, height: bar.height)), with: .color(Color.white.opacity(0.4)))
+                if let r = reading {
+                    let x = (CGFloat(min(50, max(-50, r.cents))) / 100 + 0.5) * (size.width - 10)
+                    ctx.fill(Path(ellipseIn: CGRect(x: x, y: bar.minY, width: 10, height: 10)), with: .color(inTune ? Color.green : Zone.input.color))
                 }
-                GeometryReader { geo in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(Theme.well)
-                        Rectangle().fill(Color.white.opacity(0.4)).frame(width: 1).offset(x: geo.size.width / 2)
-                        if let r = reading {
-                            Circle().fill(inTune ? Color.green : Zone.input.color).frame(width: 10, height: 10)
-                                .offset(x: (CGFloat(min(50, max(-50, r.cents))) / 100 + 0.5) * (geo.size.width - 10))
-                        }
-                    }
-                }
-                .frame(height: 10)
             }
-        }
+        } }
     }
 }

@@ -324,6 +324,11 @@ final class AppModel {
     let snapshots = Snapshots()
     let scripts = ScriptFiles()
     let engine = ScriptEngine.shared
+    let tutor = Tutor()
+    let assistant = Assistant()
+    let preview = Preview()
+    /// The code panel can open large, over the decks, for writing.
+    var codeExpanded = false
     let decks: [DeckModel]
     let strips: [StripModel]
     let fx: [FXUnitModel]
@@ -409,6 +414,8 @@ final class AppModel {
         decks.forEach { $0.tick() }
         _ = elapsed
         engine.tick()
+        tutor.tick()
+        preview.tick()
         snapshots.tick(transport: mixer.transport)
         frames += 1
         if frames % 45 == 0 { scripts.watch() }
@@ -438,9 +445,9 @@ final class AppModel {
 
     /// Starts the built-in show from its file, or stops it if it is running.
     func toggleShow() {
-        if engine.running, engine.name == DefaultScripts.showName {
-            engine.stop()
-            showButton.isOn = false
+        if engine.isRunning(DefaultScripts.showName) {
+            engine.stop(DefaultScripts.showName)
+            tutor.clear()
             return
         }
         scripts.open(DefaultScripts.showName)

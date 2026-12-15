@@ -1,8 +1,10 @@
 import Foundation
 import AppKit
 import Observation
+import UniformTypeIdentifiers
 
-/// The performance files on disk and the one open in the editor.
+/// The performance files on disk and the one open in the editor. Files can sit in
+/// folders; a file's name is its path inside the Performanslar folder without ".js".
 @Observable
 final class ScriptFiles {
     var files: [String] = []
@@ -21,6 +23,7 @@ final class ScriptFiles {
     /// Copies the built-in scripts into the folder the first time, then opens the show.
     func prepare() {
         for (name, source) in DefaultScripts.all where !FileManager.default.fileExists(atPath: url(name).path) {
+            try? FileManager.default.createDirectory(at: url(name).deletingLastPathComponent(), withIntermediateDirectories: true)
             try? source.write(to: url(name), atomically: true, encoding: .utf8)
         }
         refresh()
@@ -28,13 +31,42 @@ final class ScriptFiles {
     }
 
     func refresh() {
-        let found = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
-        files = found.filter { $0.pathExtension == "js" }.map { $0.deletingPathExtension().lastPathComponent }
-            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        var found: [String] = []
+        let base = folder.standardizedFileURL.path
+        if let walker = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) {
+            for case let file as URL in walker where file.pathExtension == "js" {
+                let path = file.standardizedFileURL.path
+                guard path.hasPrefix(base) else { continue }
+                found.append(String(path.dropFirst(base.count + 1).dropLast(3)))
+            }
+        }
+        files = found.sorted { a, b in
+            // Files at the top level first, then folder by folder.
+            let da = a.contains("/"), db = b.contains("/")
+            return da == db ? a.localizedStandardCompare(b) == .orderedAscending : !da
+        }
+    }
+
+    /// The folders that hold files, in order, with "" for the top level.
+    var groups: [(folder: String, files: [String])] {
+        var order: [String] = []
+        var map: [String: [String]] = [:]
+        for f in files {
+            let dir = (f as NSString).deletingLastPathComponent
+            if map[dir] == nil { order.append(dir) }
+            map[dir, default: []].append(f)
+        }
+        return order.map { ($0, map[$0] ?? []) }
+    }
+
+    func source(of name: String) -> String? {
+        if name == current { return text }
+        return try? String(contentsOf: url(name), encoding: .utf8)
     }
 
     func open(_ name: String) {
         guard let source = try? String(contentsOf: url(name), encoding: .utf8) else { return }
+        if dirty { save() }
         current = name
         text = source
         savedText = source
@@ -54,13 +86,37 @@ final class ScriptFiles {
         return true
     }
 
-    func create() {
-        var n = 1
-        while FileManager.default.fileExists(atPath: url("yeni-\(n)").path) { n += 1 }
-        let name = "yeni-\(n)"
-        try? "// Yeni performans. ⌘S ile kaydet, ÇALIŞTIR ile başlat.\n\nbpm(124);\n".write(to: url(name), atomically: true, encoding: .utf8)
+    /// Writes a new file and opens it. Used for new files, imports and what Claude writes.
+    @discardableResult
+    func write(_ source: String, as wanted: String) -> String {
+        var name = wanted
+        var n = 2
+        while FileManager.default.fileExists(atPath: url(name).path) { name = "\(wanted)-\(n)"; n += 1 }
+        try? FileManager.default.createDirectory(at: url(name).deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? source.write(to: url(name), atomically: true, encoding: .utf8)
         refresh()
         open(name)
+        return name
+    }
+
+    func create(in dir: String = "") {
+        write("// Yeni katman. ⌘S ile kaydet, ▶ ile başlat: bir sonraki ölçüde devreye girer.\n\n", as: dir.isEmpty ? "yeni" : dir + "/yeni")
+    }
+
+    func createFolder() {
+        var n = 1
+        while FileManager.default.fileExists(atPath: folder.appendingPathComponent("klasor-\(n)").path) { n += 1 }
+        create(in: "klasor-\(n)")
+    }
+
+    func delete(_ name: String) {
+        app.engine.stop(name)
+        try? FileManager.default.trashItem(at: url(name), resultingItemURL: nil)
+        refresh()
+        if current == name {
+            current = ""; text = ""; savedText = ""
+            if let first = files.first { open(first) }
+        }
     }
 
     /// Puts the built-in version of a bundled script back.
@@ -72,26 +128,67 @@ final class ScriptFiles {
 
     var hasDefault: Bool { DefaultScripts.all.contains { $0.name == current } }
 
-    /// Saves and runs what is in the editor. If this file is already running, the new
-    /// version takes over on the next bar line instead of restarting.
+    /// Saves and runs what is in the editor as a layer.
     func run() {
+        guard !current.isEmpty else { return }
         save()
-        let engine = ScriptEngine.shared
-        engine.run(text, name: current, onTheBar: engine.running && engine.name == current && current != DefaultScripts.showName)
-        app.showButton.isOn = engine.running && engine.name == DefaultScripts.showName
+        app.engine.run(text, name: current, onTheBar: current != DefaultScripts.showName)
     }
 
-    /// Picks up a change made in another editor: reloads the text and, if the file is the
-    /// one running, swaps the new version in on the next bar.
+    /// Runs a file from the list without opening it.
+    func toggle(_ name: String) {
+        if app.engine.isRunning(name) || app.engine.isQueued(name) { app.engine.stop(name); return }
+        guard let source = source(of: name) else { return }
+        app.engine.run(source, name: name, onTheBar: name != DefaultScripts.showName)
+    }
+
+    /// Picks up a change made in another editor: reloads the text and, if the file is
+    /// running, swaps the new version in on the next bar.
     func watch() {
         guard !current.isEmpty, let now = stamp(current), let before = modified, now > before else { return }
         guard !dirty, let source = try? String(contentsOf: url(current), encoding: .utf8) else { modified = now; return }
         text = source
         savedText = source
         modified = now
-        let engine = ScriptEngine.shared
-        if engine.running, engine.name == current { engine.run(source, name: current, onTheBar: true) }
+        if app.engine.isRunning(current) { app.engine.run(source, name: current) }
     }
 
     func reveal() { NSWorkspace.shared.open(folder) }
+
+    // MARK: Import and export
+
+    /// Brings in performance files (.js) and snapshots (.json) chosen in a file dialog.
+    func importFiles() {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        panel.allowedContentTypes = [UTType(filenameExtension: "js") ?? .plainText, .json]
+        panel.prompt = "İçe aktar"
+        panel.message = "Performans dosyalarını (.js) ya da ayar anlarını (.json) seç"
+        guard panel.runModal() == .OK else { return }
+        var last: String?
+        for file in panel.urls {
+            if file.pathExtension.lowercased() == "json" {
+                let target = app.snapshots.folder.appendingPathComponent(file.lastPathComponent)
+                try? FileManager.default.removeItem(at: target)
+                try? FileManager.default.copyItem(at: file, to: target)
+            } else if let source = try? String(contentsOf: file, encoding: .utf8) {
+                last = write(source, as: file.deletingPathExtension().lastPathComponent)
+            }
+        }
+        app.snapshots.refresh()
+        refresh()
+        if let last { open(last) }
+    }
+
+    /// Saves a copy of the open file wherever the user chooses.
+    func exportCurrent() {
+        guard !current.isEmpty else { return }
+        save()
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = (current as NSString).lastPathComponent + ".js"
+        panel.prompt = "Dışa aktar"
+        guard panel.runModal() == .OK, let target = panel.url else { return }
+        try? text.write(to: target, atomically: true, encoding: .utf8)
+    }
 }

@@ -1,6 +1,7 @@
 import Foundation
 import AVFoundation
 import Accelerate
+import os
 
 /// One mixer channel: trim, three-band EQ, filter, fader and crossfader side.
 final class ChannelStrip {
@@ -190,6 +191,11 @@ final class Mixer {
     private let sumL = allocFloats(Mixer.maxFrames), sumR = allocFloats(Mixer.maxFrames)
     private let cueSumL = allocFloats(Mixer.maxFrames), cueSumR = allocFloats(Mixer.maxFrames)
     private var freeBeat: Double = 0
+    private var previewLock = os_unfair_lock_s()
+    private var previewTrack: TrackBuffer?
+    private var previewPos = 0
+    /// True while a pre-listen is playing.
+    private(set) var previewPlaying = false
     private var lastMaster: Float = 0
     private var limEnv: Float = 0
 
@@ -217,6 +223,15 @@ final class Mixer {
         synth.setSampleRate(Float(v))
         input.setSampleRate(Float(v))
         drums.setSampleRate(v)
+    }
+
+    /// Plays a rendered pre-listen once, to the headphones when the device has them; nil stops it.
+    func playPreview(_ track: TrackBuffer?) {
+        os_unfair_lock_lock(&previewLock)
+        previewTrack = track
+        previewPos = 0
+        previewPlaying = track != nil
+        os_unfair_lock_unlock(&previewLock)
     }
 
     private func updateSync() {
@@ -359,6 +374,25 @@ final class Mixer {
                 cueL[i] = clampf((cueSumL[i] * (1 - mixv) + outL[i] * mixv) * vol, -1, 1)
                 cueR[i] = clampf((cueSumR[i] * (1 - mixv) + outR[i] * mixv) * vol, -1, 1)
             }
+        }
+
+        if previewPlaying, os_unfair_lock_trylock(&previewLock) {
+            if let t = previewTrack {
+                let count = min(n, t.frames - previewPos)
+                if count > 0 {
+                    var g: Float = 0.8
+                    // With spare outputs the pre-listen goes to the headphones only; without, it has to share the speakers.
+                    let dl = cueL ?? outL, dr = cueR ?? outR
+                    vDSP_vsma(t.l + previewPos, 1, &g, dl, 1, dl, 1, vDSP_Length(count))
+                    vDSP_vsma(t.r + previewPos, 1, &g, dr, 1, dr, 1, vDSP_Length(count))
+                    var lo: Float = -1, hi: Float = 1
+                    vDSP_vclip(dl, 1, &lo, &hi, dl, 1, vDSP_Length(count))
+                    vDSP_vclip(dr, 1, &lo, &hi, dr, 1, vDSP_Length(count))
+                    previewPos += count
+                }
+                if previewPos >= t.frames { previewPlaying = false; previewTrack = nil }
+            }
+            os_unfair_lock_unlock(&previewLock)
         }
 
         var tb = mach_timebase_info_data_t()

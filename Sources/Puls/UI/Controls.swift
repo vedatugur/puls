@@ -1,6 +1,12 @@
 import SwiftUI
 import AppKit
 
+/// Set PULS_CHANGES=1 to print every view that re-evaluates and why. Used to find what keeps the window busy.
+enum Debug {
+    static let changes = ProcessInfo.processInfo.environment["PULS_CHANGES"] != nil
+    static let noStage = ProcessInfo.processInfo.environment["PULS_NOSTAGE"] != nil
+}
+
 /// The one place colours, type and radii for the control surface come from.
 enum Theme {
     static let panel = Color(red: 0.03, green: 0.035, blue: 0.055).opacity(0.72)
@@ -14,6 +20,85 @@ enum Theme {
 
     static func label(_ size: CGFloat = 9) -> Font { .system(size: size, weight: .semibold, design: .rounded) }
     static func mono(_ size: CGFloat, _ weight: Font.Weight = .medium) -> Font { .system(size: size, weight: weight, design: .monospaced) }
+}
+
+/// A layout that takes exactly the space it is offered and never measures what is inside it.
+///
+/// SwiftUI's stacks and frames ask their children how big they want to be and where their
+/// alignment guides are, and each nested level asks again for every question it is asked.
+/// Twenty levels deep, one layout pass became millions of calls and the whole window
+/// stuttered. A box answers for itself, so the questions stop there.
+struct Box: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for v in subviews { v.place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(bounds.size)) }
+    }
+}
+
+extension View {
+    /// Puts the view in a `Box`: it fills the space it is given and stops layout questions from going deeper.
+    func boxed() -> some View { Box { self } }
+}
+
+/// A hosting view that lets every click through to whatever is behind it, and keeps its
+/// own redraws to itself: it never reports a new size or asks the views above it to lay out.
+final class DisplayHost<Content: View>: NSHostingView<Content> {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: NSView.noIntrinsicMetric) }
+    override func invalidateIntrinsicContentSize() {}
+    override var needsUpdateConstraints: Bool { get { false } set {} }
+}
+
+/// The plain view an island sits in. It has no size of its own and never tells the window
+/// above it that anything changed, whatever the SwiftUI world inside it does.
+final class IslandView<Content: View>: NSView {
+    let host: DisplayHost<Content>
+
+    init(_ content: Content) {
+        host = DisplayHost(rootView: content)
+        super.init(frame: .zero)
+        host.sizingOptions = []
+        host.autoresizingMask = [.width, .height]
+        addSubview(host)
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: NSView.noIntrinsicMetric) }
+    override func invalidateIntrinsicContentSize() {}
+    override var needsUpdateConstraints: Bool { get { false } set {} }
+    // The host inside follows this view's size through its resizing mask, so no layout pass is ever needed here.
+    override var needsLayout: Bool { get { false } set {} }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        host.frame = bounds
+    }
+}
+
+/// Something that redraws many times a second, kept in a small SwiftUI world of its own.
+///
+/// A meter or a waveform that redraws inside the main window makes every container above
+/// it check its layout again, sixty times a second, all the way to the window. Inside an
+/// island the redraw stays inside; the main window sees a still rectangle. An island only
+/// shows things: presses pass through it to the gestures attached around it.
+struct Island<Content: View>: NSViewRepresentable {
+    let content: Content
+
+    init(@ViewBuilder _ content: () -> Content) { self.content = content() }
+
+    func makeNSView(context: Context) -> IslandView<Content> { IslandView(content) }
+
+    func updateNSView(_ nsView: IslandView<Content>, context: Context) { nsView.host.rootView = content }
+
+    /// The island takes the space it is offered; SwiftUI never has to ask the view inside.
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: IslandView<Content>, context: Context) -> CGSize? {
+        proposal.replacingUnspecifiedDimensions()
+    }
 }
 
 /// A translucent panel: the stage shows through it, dimmed enough to keep the controls readable.
@@ -31,6 +116,7 @@ struct Panel<Content: View>: View {
     }
 
     var body: some View {
+        let _ = Debug.changes ? Self._printChanges() : ()
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Circle().fill(zone.color).frame(width: 6, height: 6).shadow(color: zone.color, radius: 3)
@@ -38,10 +124,10 @@ struct Panel<Content: View>: View {
                 Spacer(minLength: 4)
                 if let trailing { trailing }
             }
-            content
+            .frame(height: 18)
+            content.boxed()
         }
         .padding(10)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).fill(Theme.panel))
         .overlay(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(Theme.stroke, lineWidth: 1))
     }
@@ -68,12 +154,13 @@ struct Learnable: ViewModifier {
     }
 }
 
-struct Knob: View {
+/// What a knob looks like. It lives in an island and watches the value itself, so a knob
+/// turned by a script, by sync or by MIDI redraws alone, without the window around it.
+struct KnobFace: View {
     let param: Param
-    var size: CGFloat = 42
-    var label: String?
-    @State private var start: Float?
-    @State private var hover = false
+    let size: CGFloat
+    let label: String?
+    let showValue: Bool
 
     var body: some View {
         let v = CGFloat(param.value)
@@ -96,47 +183,61 @@ struct Knob: View {
                     .rotationEffect(.degrees(-135 + 270 * v))
             }
             .frame(width: size, height: size)
-            Text(start != nil || hover ? param.display : (label ?? param.name))
+            Text(showValue ? param.display : (label ?? param.name))
                 .font(Theme.label(8.5))
-                .foregroundStyle(start != nil ? color : Theme.dim)
+                .foregroundStyle(showValue ? color : Theme.dim)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
-                .frame(width: size + 6)
+                .frame(width: size + 6, height: 11)
         }
-        .contentShape(Rectangle())
-        .gesture(
-            DragGesture(minimumDistance: 1)
-                .onChanged { g in
-                    if start == nil { start = param.value }
-                    let fine = NSEvent.modifierFlags.contains(.shift)
-                    let d = Float(-g.translation.height + g.translation.width * 0.4) / (fine ? 900 : 170)
-                    param.set((start ?? 0) + d)
-                }
-                .onEnded { _ in
-                    start = nil
-                    AppModel.shared.saveSoon()
-                }
-        )
-        .simultaneousGesture(TapGesture(count: 2).onEnded { param.reset() })
-        .onHover { hover = $0 }
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { param.frame = $0 }
-        .modifier(Learnable(id: param.id))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityElement()
         .accessibilityLabel("\(Registry.zoneName(param.zone)) \(param.name)")
         .accessibilityValue(param.display)
         .accessibilityAdjustableAction { direction in
             param.set(param.value + (direction == .increment ? 0.05 : -0.05))
         }
-        .help("\(param.name): sürükle. Shift ince ayar, çift tık varsayılan.")
     }
 }
 
-struct VFader: View {
+struct Knob: View {
     let param: Param
-    var cap: CGFloat = 20
-    /// A DJ tempo fader runs the other way: pull it toward you to speed up.
-    var inverted = false
+    var size: CGFloat = 42
+    var label: String?
     @State private var start: Float?
+    @State private var hover = false
+
+    var body: some View {
+        let _ = Debug.changes ? Self._printChanges() : ()
+        // This shell never reads the value: it only takes the hand. The face redraws on its own.
+        Island { KnobFace(param: param, size: size, label: label, showValue: start != nil || hover) }
+            .frame(width: size + 6, height: size + 12)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 1)
+                    .onChanged { g in
+                        if start == nil { start = param.value }
+                        let fine = NSEvent.modifierFlags.contains(.shift)
+                        let d = Float(-g.translation.height + g.translation.width * 0.4) / (fine ? 900 : 170)
+                        param.set((start ?? 0) + d)
+                    }
+                    .onEnded { _ in
+                        start = nil
+                        AppModel.shared.saveSoon()
+                    }
+            )
+            .simultaneousGesture(TapGesture(count: 2).onEnded { param.reset() })
+            .onHover { hover = $0 }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { param.frame = $0 }
+            .modifier(Learnable(id: param.id))
+            .help("\(param.name): sürükle. Shift ince ayar, çift tık varsayılan.")
+    }
+}
+
+struct VFaderFace: View {
+    let param: Param
+    let cap: CGFloat
+    let inverted: Bool
 
     var body: some View {
         GeometryReader { geo in
@@ -166,27 +267,42 @@ struct VFader: View {
                     .frame(width: w, height: cap)
                     .offset(y: y)
             }
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { g in
-                        if start == nil { start = param.value }
-                        let fine = NSEvent.modifierFlags.contains(.shift) ? 0.2 : 1.0
-                        param.set((start ?? 0) + (inverted ? 1 : -1) * Float(g.translation.height / travel * fine))
-                    }
-                    .onEnded { _ in start = nil; AppModel.shared.saveSoon() }
-            )
-            .simultaneousGesture(TapGesture(count: 2).onEnded { param.reset() })
+        }
+    }
+}
+
+struct VFader: View {
+    let param: Param
+    var cap: CGFloat = 20
+    /// A DJ tempo fader runs the other way: pull it toward you to speed up.
+    var inverted = false
+    @State private var start: Float?
+
+    var body: some View {
+        let _ = Debug.changes ? Self._printChanges() : ()
+        GeometryReader { geo in
+            let travel = max(1, geo.size.height - cap)
+            Island { VFaderFace(param: param, cap: cap, inverted: inverted) }
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { g in
+                            if start == nil { start = param.value }
+                            let fine = NSEvent.modifierFlags.contains(.shift) ? 0.2 : 1.0
+                            param.set((start ?? 0) + (inverted ? 1 : -1) * Float(g.translation.height / travel * fine))
+                        }
+                        .onEnded { _ in start = nil; AppModel.shared.saveSoon() }
+                )
+                .simultaneousGesture(TapGesture(count: 2).onEnded { param.reset() })
         }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { param.frame = $0 }
         .modifier(Learnable(id: param.id))
     }
 }
 
-struct HFader: View {
+struct HFaderFace: View {
     let param: Param
-    var cap: CGFloat = 34
-    @State private var start: Float?
+    let cap: CGFloat
 
     var body: some View {
         GeometryReader { geo in
@@ -204,16 +320,30 @@ struct HFader: View {
                     .frame(width: cap, height: h)
                     .offset(x: x)
             }
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { g in
-                        if start == nil { start = param.value }
-                        param.set((start ?? 0) + Float(g.translation.width / travel))
-                    }
-                    .onEnded { _ in start = nil }
-            )
-            .simultaneousGesture(TapGesture(count: 2).onEnded { param.reset() })
+        }
+    }
+}
+
+struct HFader: View {
+    let param: Param
+    var cap: CGFloat = 34
+    @State private var start: Float?
+
+    var body: some View {
+        let _ = Debug.changes ? Self._printChanges() : ()
+        GeometryReader { geo in
+            let travel = max(1, geo.size.width - cap)
+            Island { HFaderFace(param: param, cap: cap) }
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { g in
+                            if start == nil { start = param.value }
+                            param.set((start ?? 0) + Float(g.translation.width / travel))
+                        }
+                        .onEnded { _ in start = nil }
+                )
+                .simultaneousGesture(TapGesture(count: 2).onEnded { param.reset() })
         }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { param.frame = $0 }
         .modifier(Learnable(id: param.id))
@@ -229,6 +359,7 @@ struct Pad: View {
     @State private var pointerDown = false
 
     var body: some View {
+        let _ = Debug.changes ? Self._printChanges() : ()
         Button {
             // A pointer press was already handled on the way down; anything else (VoiceOver,
             // a keyboard activation) arrives here as a whole click.
@@ -284,6 +415,7 @@ struct Chip: View {
     let action: () -> Void
 
     var body: some View {
+        let _ = Debug.changes ? Self._printChanges() : ()
         Button(action: action) {
             Text(text).font(Theme.label(9.5)).lineLimit(1).minimumScaleFactor(0.6)
                 .foregroundStyle(on ? Color.black : Theme.text)
@@ -304,6 +436,11 @@ struct Meter: View {
     var color: Color = .green
 
     var body: some View {
+        let _ = Debug.changes ? Self._printChanges() : ()
+        Island { drawing }
+    }
+
+    private var drawing: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30)) { _ in
             Canvas { ctx, size in
                 let db = linToDb(level())
@@ -330,6 +467,7 @@ struct Segments: View {
     let pick: (Int) -> Void
 
     var body: some View {
+        let _ = Debug.changes ? Self._printChanges() : ()
         HStack(spacing: 2) {
             ForEach(options.indices, id: \.self) { i in
                 Chip(text: options[i], on: i == selected, tint: tint) { pick(i) }

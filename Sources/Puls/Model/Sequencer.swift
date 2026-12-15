@@ -1,0 +1,344 @@
+import Foundation
+import Observation
+import QuartzCore
+
+/// One note of the synth lane.
+struct SeqNote: Codable, Equatable {
+    /// Where it starts in the pattern, in sixteenths.
+    var step: Int
+    /// How long it sounds, in sixteenths.
+    var length: Int
+    /// MIDI note number.
+    var note: Int
+    var vel: Float = 0.85
+    /// One step of the transport to stay silent on: the performer just played this note by hand.
+    var skip = Int.min
+
+    enum CodingKeys: String, CodingKey { case step, length, note, vel }
+}
+
+/// What a session keeps of the patterns.
+struct SeqState: Codable {
+    var bars = [1, 1, 1, 1]
+    /// Per pattern: the drum hits as pad, step, velocity, one after another.
+    var drums: [[Int]] = [[], [], [], []]
+    var notes: [[SeqNote]] = [[], [], [], []]
+    var edit = 0
+    var base = 33
+    var noteLength = 2
+}
+
+/// The pattern sequencer: four patterns (A to D) of one, two or four bars, each with the
+/// drum lanes and a lane of synth notes on the same grid.
+///
+/// The drum steps live in the drum machine's own memory and are played inside the audio
+/// thread. The synth notes are kept here and handed to the synth a third of a beat ahead
+/// of time, with their exact beat, so they land on the sample too.
+@Observable
+final class Sequencer {
+    static let patternNames = ["A", "B", "C", "D"]
+
+    /// The big screen is open in place of the lower panels.
+    var open = false
+    /// Show all sixteen drum lanes instead of the ones in use.
+    var allPads = false
+    /// While on, what is played on the pads and the keyboard is written into the playing pattern.
+    var recording = false
+    /// The pattern on screen and under the pads.
+    private(set) var edit = 0
+    /// The pattern that is sounding, and the one waiting for the end of it.
+    private(set) var playing = 0
+    private(set) var queued: Int?
+    private(set) var bars = [1, 1, 1, 1]
+    /// The lowest note of the piano roll.
+    var base = 33
+    /// The length a new note gets, in sixteenths.
+    var noteLength = 2
+    private(set) var canUndo = false
+
+    @ObservationIgnored private(set) var notes: [[SeqNote]] = [[], [], [], []]
+    /// Where the grid is in the window, top-left origin, so a press can be turned into a cell.
+    @ObservationIgnored var canvasFrame: CGRect = .zero
+
+    @ObservationIgnored private var app: AppModel { AppModel.shared }
+    @ObservationIgnored private var drums: DrumMachine { app.mixer.drums }
+    @ObservationIgnored private var lastStep = Int.min
+    @ObservationIgnored private var predicted = 0
+    @ObservationIgnored private var pending: (step: Int, to: Int)?
+    @ObservationIgnored private var sounding: [Int: (at: Double, vel: Float)] = [:]
+    @ObservationIgnored private var undoStack: [(pattern: Int, bars: Int, cells: [UInt8], notes: [SeqNote])] = []
+    @ObservationIgnored private var undoPass = Int.min
+
+    var running: Bool { app.pads.running }
+    func steps(_ pattern: Int) -> Int { bars[pattern] * DrumMachine.stepCount }
+
+    // MARK: Patterns
+
+    /// Shows a pattern and makes it the one that plays: at once when stopped, at the end of
+    /// the current pattern when running.
+    func select(_ p: Int) {
+        guard p >= 0, p < DrumMachine.patternCount else { return }
+        edit = p
+        drums.editPattern = p
+        app.pads.gridVersion += 1
+        if p == drums.pattern {
+            // Back to the one that is playing: a change that was waiting is called off.
+            if pending != nil { pending = nil; drums.select(p, atStep: nil) }
+            queued = nil
+            return
+        }
+        if running {
+            // The end of the pattern that is playing, at least two steps away so both the audio
+            // thread and the notes already handed to the synth agree on the moment.
+            let length = steps(predicted)
+            let now = Int((app.mixer.transport * 4).rounded(.up))
+            var at = (now / length + 1) * length
+            if at - now < 2 { at += length }
+            pending = (at, p)
+            queued = p
+            drums.select(p, atStep: at)
+        } else {
+            pending = nil
+            queued = nil
+            predicted = p
+            playing = p
+            drums.select(p, atStep: nil)
+        }
+        app.saveSoon()
+    }
+
+    /// Sets how many bars the pattern on screen has. Going longer repeats what is there into the
+    /// new bars, so it sounds the same until those bars are changed.
+    func setBars(_ n: Int) {
+        let n = [1, 2, 4].contains(n) ? n : 1
+        let old = bars[edit]
+        guard n != old else { return }
+        pushUndo()
+        if n > old {
+            let from = old * DrumMachine.stepCount
+            for pad in 0..<DrumMachine.padCount {
+                for s in from..<(n * DrumMachine.stepCount) { drums.setStep(edit, pad, s, drums.step(edit, pad, s % from)) }
+            }
+            var extra: [SeqNote] = []
+            for copy in 1..<(n / old) { for note in notes[edit] where note.step < from { var c = note; c.step += copy * from; extra.append(c) } }
+            notes[edit].removeAll { $0.step >= from }
+            notes[edit] += extra
+        }
+        bars[edit] = n
+        drums.lengths[edit] = Int32(n * DrumMachine.stepCount)
+        app.saveSoon()
+    }
+
+    /// Empties the pattern on screen.
+    func clear() {
+        pushUndo()
+        for pad in 0..<DrumMachine.padCount { for s in 0..<DrumMachine.maxSteps { drums.setStep(edit, pad, s, 0) } }
+        notes[edit] = []
+        app.pads.gridVersion += 1
+        app.saveSoon()
+    }
+
+    /// Copies the pattern on screen into another one.
+    func copy(to target: Int) {
+        guard target != edit, target >= 0, target < DrumMachine.patternCount else { return }
+        for pad in 0..<DrumMachine.padCount { for s in 0..<DrumMachine.maxSteps { drums.setStep(target, pad, s, drums.step(edit, pad, s)) } }
+        notes[target] = notes[edit]
+        bars[target] = bars[edit]
+        drums.lengths[target] = drums.lengths[edit]
+        app.saveSoon()
+    }
+
+    // MARK: Editing
+
+    func drum(_ pad: Int, _ step: Int) -> UInt8 { drums.step(edit, pad, step) }
+
+    func setDrum(_ pad: Int, _ step: Int, _ velocity: UInt8) {
+        guard pad >= 0, pad < DrumMachine.padCount, step >= 0, step < steps(edit) else { return }
+        drums.setStep(edit, pad, step, velocity)
+        app.pads.gridVersion += 1
+        app.saveSoon()
+    }
+
+    /// The note covering a cell of the piano roll, if any.
+    func noteIndex(note: Int, step: Int) -> Int? {
+        notes[edit].firstIndex { $0.note == note && step >= $0.step && step < $0.step + $0.length }
+    }
+
+    @discardableResult
+    func addNote(note: Int, step: Int, length: Int, velocity: Float = 0.85, to pattern: Int? = nil) -> Int {
+        let p = pattern ?? edit
+        notes[p].removeAll { $0.note == note && $0.step == step }
+        notes[p].append(SeqNote(step: step, length: max(1, min(length, steps(p))), note: note, vel: velocity))
+        app.saveSoon()
+        return notes[p].count - 1
+    }
+
+    func setLength(_ index: Int, _ length: Int) {
+        guard index < notes[edit].count else { return }
+        notes[edit][index].length = max(1, min(length, steps(edit) - notes[edit][index].step))
+        app.saveSoon()
+    }
+
+    func removeNote(_ index: Int) {
+        guard index < notes[edit].count else { return }
+        notes[edit].remove(at: index)
+        app.saveSoon()
+    }
+
+    func clearNotes(_ pattern: Int? = nil) {
+        notes[pattern ?? edit] = []
+        app.saveSoon()
+    }
+
+    /// Plays a note once, to hear what a row of the roll is.
+    func audition(note: Int) {
+        app.mixer.synth.schedule(note: note, velocity: 0.8, at: app.mixer.transport, length: 0.4)
+    }
+
+    // MARK: Undo
+
+    /// Remembers the pattern as it is, before a change.
+    func pushUndo(_ pattern: Int? = nil) {
+        let p = pattern ?? edit
+        let cells = (0..<(DrumMachine.padCount * DrumMachine.maxSteps)).map { drums.step(p, $0 / DrumMachine.maxSteps, $0 % DrumMachine.maxSteps) }
+        undoStack.append((p, bars[p], cells, notes[p]))
+        if undoStack.count > 40 { undoStack.removeFirst() }
+        canUndo = true
+    }
+
+    func undo() {
+        guard let last = undoStack.popLast() else { return }
+        for (i, v) in last.cells.enumerated() { drums.setStep(last.pattern, i / DrumMachine.maxSteps, i % DrumMachine.maxSteps, v) }
+        notes[last.pattern] = last.notes
+        bars[last.pattern] = last.bars
+        drums.lengths[last.pattern] = Int32(last.bars * DrumMachine.stepCount)
+        canUndo = !undoStack.isEmpty
+        app.pads.gridVersion += 1
+        app.saveSoon()
+    }
+
+    // MARK: Recording what is played
+
+    /// One undo step per turn of the loop, so GERİ AL takes back the last pass.
+    private func undoForRecording(_ absolute: Int, _ pattern: Int) {
+        let pass = absolute / max(1, steps(pattern))
+        if pass != undoPass { undoPass = pass; pushUndo(pattern) }
+    }
+
+    /// A pad was struck by hand. With KAYIT on and the sequencer running it is written to the nearest step.
+    func padPlayed(_ pad: Int, velocity: Float, at transport: Double? = nil) {
+        guard recording, running else { return }
+        let t = transport ?? app.mixer.transport
+        let absolute = Int((t * 4).rounded())
+        let p = drums.pattern, length = steps(p)
+        undoForRecording(absolute, p)
+        drums.setStep(p, pad, ((absolute % length) + length) % length, UInt8(max(40, min(127, velocity * 127))))
+        // Struck a little early: the step is still to come, and the hand already played it.
+        if Double(absolute) * 0.25 > t { drums.skip[pad] = absolute }
+        app.pads.gridVersion += 1
+        app.saveSoon()
+    }
+
+    func noteDown(_ note: Int, velocity: Float, at transport: Double? = nil) {
+        guard recording, running else { return }
+        sounding[note] = (transport ?? app.mixer.transport, velocity)
+    }
+
+    func noteUp(_ note: Int, at transport: Double? = nil) {
+        guard let began = sounding.removeValue(forKey: note), recording, running else { return }
+        let t = transport ?? app.mixer.transport
+        let absolute = Int((began.at * 4).rounded())
+        let p = predicted, length = steps(p)
+        undoForRecording(absolute, p)
+        let index = addNote(note: note, step: ((absolute % length) + length) % length,
+                            length: max(1, Int(((t - began.at) * 4).rounded())), velocity: began.vel, to: p)
+        // Still to come within what has not been handed to the synth yet: the hand already played it.
+        if absolute > lastStep { notes[p][index].skip = absolute }
+    }
+
+    // MARK: Playing
+
+    /// Called every frame: follows the audio thread and hands the coming notes to the synth.
+    func tick() {
+        if playing != drums.pattern { playing = drums.pattern }
+        if let q = queued, pending == nil, q == drums.pattern { queued = nil }
+        guard running else {
+            lastStep = Int.min
+            predicted = drums.pattern
+            if pending != nil { pending = nil; queued = nil }
+            return
+        }
+        let t = app.mixer.transport
+        let first = Int((t * 4).rounded(.up))
+        if lastStep == Int.min || lastStep < first - 8 || lastStep > first + 4 { lastStep = first - 1 }
+        let horizon = t + 0.35
+        let swing = Double(drums.swing)
+        while true {
+            let s = lastStep + 1
+            let beat = Double(s) * 0.25 + (s & 1 == 1 ? swing * 0.25 : 0)
+            if beat >= horizon { break }
+            lastStep = s
+            if let sw = pending, s >= sw.step { predicted = sw.to; pending = nil }
+            let length = steps(predicted)
+            let index = ((s % length) + length) % length
+            for n in notes[predicted] where n.step == index && n.skip != s {
+                app.mixer.synth.schedule(note: n.note, velocity: n.vel, at: beat, length: Double(n.length) * 0.25 * 0.92)
+            }
+        }
+    }
+
+    /// Where the playhead is in the pattern on screen, in steps, or nil when that pattern is not sounding.
+    func playhead() -> Double? {
+        guard running, drums.pattern == edit else { return nil }
+        let length = Double(steps(edit))
+        let p = (app.mixer.transport * 4).truncatingRemainder(dividingBy: length)
+        return p < 0 ? p + length : p
+    }
+
+    // MARK: Saving
+
+    var state: SeqState {
+        get {
+            var s = SeqState()
+            s.bars = bars
+            s.notes = notes
+            s.edit = edit
+            s.base = base
+            s.noteLength = noteLength
+            s.drums = (0..<DrumMachine.patternCount).map { p in
+                var hits: [Int] = []
+                for pad in 0..<DrumMachine.padCount {
+                    for step in 0..<DrumMachine.maxSteps where drums.step(p, pad, step) > 0 { hits += [pad, step, Int(drums.step(p, pad, step))] }
+                }
+                return hits
+            }
+            return s
+        }
+        set {
+            for p in 0..<DrumMachine.patternCount {
+                bars[p] = p < newValue.bars.count && [1, 2, 4].contains(newValue.bars[p]) ? newValue.bars[p] : 1
+                drums.lengths[p] = Int32(bars[p] * DrumMachine.stepCount)
+                for pad in 0..<DrumMachine.padCount { for s in 0..<DrumMachine.maxSteps { drums.setStep(p, pad, s, 0) } }
+                if p < newValue.drums.count {
+                    let hits = newValue.drums[p]
+                    var i = 0
+                    while i + 2 < hits.count {
+                        if hits[i] >= 0, hits[i] < DrumMachine.padCount, hits[i + 1] >= 0, hits[i + 1] < DrumMachine.maxSteps {
+                            drums.setStep(p, hits[i], hits[i + 1], UInt8(max(0, min(127, hits[i + 2]))))
+                        }
+                        i += 3
+                    }
+                }
+                notes[p] = p < newValue.notes.count ? newValue.notes[p].filter { $0.step >= 0 && $0.step < DrumMachine.maxSteps && $0.note >= 0 && $0.note <= 127 } : []
+            }
+            edit = min(DrumMachine.patternCount - 1, max(0, newValue.edit))
+            drums.editPattern = edit
+            if !running { drums.select(edit, atStep: nil); playing = edit; predicted = edit }
+            base = min(96, max(12, newValue.base))
+            noteLength = max(1, min(16, newValue.noteLength))
+            undoStack = []
+            canUndo = false
+            app.pads.gridVersion += 1
+        }
+    }
+}

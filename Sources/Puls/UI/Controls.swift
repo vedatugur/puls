@@ -74,21 +74,31 @@ final class IslandView<Content: View>: NSView {
     override var needsLayout: Bool { get { false } set {} }
     /// Set for a control that is moved by hand; display-only islands leave it empty and let clicks through.
     var hand: Hand?
+    /// Set for a surface that wants to know where it is pressed (the sequencer's grid).
+    var touch: Touch?
+
+    /// Where an event is in the window, in points from the top-left: the same space SwiftUI's global frames use.
+    private func place(_ event: NSEvent) -> CGPoint {
+        let height = window?.contentView?.bounds.height ?? 0
+        return CGPoint(x: event.locationInWindow.x, y: height - event.locationInWindow.y)
+    }
     private var origin: NSPoint = .zero
     /// The value the control had when the press began; kept here because the hand is replaced on every redraw.
     private var from: Float?
 
-    override func hitTest(_ point: NSPoint) -> NSView? { hand != nil && frame.contains(point) ? self : nil }
+    override func hitTest(_ point: NSPoint) -> NSView? { (hand != nil || touch != nil) && frame.contains(point) ? self : nil }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
 
     override func mouseDown(with event: NSEvent) {
+        if let touch { touch.down(place(event), event.clickCount, event.modifierFlags.contains(.shift)); return }
         guard let hand else { return }
         origin = event.locationInWindow
         from = hand.press(event.clickCount)
     }
 
     override func mouseDragged(with event: NSEvent) {
+        if let touch { touch.move(place(event)); return }
         guard let from, let hand else { return }
         // The surface may be drawn scaled to fit the window: hand over the move in the control's own points.
         let shown = convert(bounds, to: nil)
@@ -97,6 +107,7 @@ final class IslandView<Content: View>: NSView {
     }
 
     override func mouseUp(with event: NSEvent) {
+        if let touch { touch.up(place(event)); return }
         guard from != nil else { return }
         from = nil
         hand?.release()
@@ -106,6 +117,13 @@ final class IslandView<Content: View>: NSView {
         super.setFrameSize(newSize)
         host.frame = bounds
     }
+}
+
+/// A press on a surface, with where it is: window points from the top-left, the click count and whether Shift is held.
+struct Touch {
+    let down: (CGPoint, Int, Bool) -> Void
+    let move: (CGPoint) -> Void
+    let up: (CGPoint) -> Void
 }
 
 /// How a knob or fader takes the mouse. The island hands these over straight from the window,
@@ -144,22 +162,26 @@ struct Hand {
 /// shows things: presses pass through it to the gestures attached around it.
 struct Island<Content: View>: NSViewRepresentable {
     let hand: Hand?
+    let touch: Touch?
     let content: Content
 
-    init(hand: Hand? = nil, @ViewBuilder _ content: () -> Content) {
+    init(hand: Hand? = nil, touch: Touch? = nil, @ViewBuilder _ content: () -> Content) {
         self.hand = hand
+        self.touch = touch
         self.content = content()
     }
 
     func makeNSView(context: Context) -> IslandView<Content> {
         let v = IslandView(content)
         v.hand = hand
+        v.touch = touch
         return v
     }
 
     func updateNSView(_ nsView: IslandView<Content>, context: Context) {
         nsView.host.rootView = content
         nsView.hand = hand
+        nsView.touch = touch
     }
 
     /// The island takes the space it is offered; SwiftUI never has to ask the view inside.

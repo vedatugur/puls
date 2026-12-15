@@ -98,7 +98,12 @@ enum DrumKit {
 /// mixer's transport inside the audio thread, so it lands on the sample.
 final class DrumMachine {
     static let padCount = 16
+    /// Steps to the bar.
     static let stepCount = 16
+    /// A pattern is one, two or four bars.
+    static let maxSteps = 64
+    /// Patterns A to D.
+    static let patternCount = 4
     private static let voiceCount = 32
 
     private struct Voice {
@@ -116,8 +121,21 @@ final class DrumMachine {
         var vel: Float
     }
 
-    /// Step velocities, pad * 16 + step, 0 = off. Written on the main thread.
+    /// Step velocities of every pattern, 0 = off; see `cell`. Written on the main thread.
     let grid: UnsafeMutablePointer<UInt8>
+    /// How many steps each pattern has: 16, 32 or 64.
+    let lengths: UnsafeMutablePointer<Int32>
+    /// The pattern that is playing.
+    private(set) var pattern = 0
+    /// The pattern the screen and the pads are editing.
+    var editPattern = 0
+    /// At this step of the transport the playing pattern becomes `switchTo`. Set from the main thread.
+    private var switchStep = Int.max
+    private var switchTo = 0
+    /// Per pad: one step of the transport to stay silent on, because the performer just played it by hand.
+    let skip: UnsafeMutablePointer<Int>
+    /// The step of the transport the sequencer last played.
+    private(set) var absoluteStep = 0
     /// Velocity of each pad currently held down, for note repeat.
     let held: UnsafeMutablePointer<UInt8>
     var running = false
@@ -152,8 +170,13 @@ final class DrumMachine {
 
     init(sr: Double) {
         self.sr = sr
-        grid = .allocate(capacity: DrumMachine.padCount * DrumMachine.stepCount)
-        grid.initialize(repeating: 0, count: DrumMachine.padCount * DrumMachine.stepCount)
+        let cells = DrumMachine.patternCount * DrumMachine.padCount * DrumMachine.maxSteps
+        grid = .allocate(capacity: cells)
+        grid.initialize(repeating: 0, count: cells)
+        lengths = .allocate(capacity: DrumMachine.patternCount)
+        lengths.initialize(repeating: Int32(DrumMachine.stepCount), count: DrumMachine.patternCount)
+        skip = .allocate(capacity: DrumMachine.padCount)
+        skip.initialize(repeating: Int.min, count: DrumMachine.padCount)
         held = .allocate(capacity: DrumMachine.padCount)
         held.initialize(repeating: 0, count: DrumMachine.padCount)
         hits = .allocate(capacity: DrumMachine.padCount)
@@ -206,8 +229,21 @@ final class DrumMachine {
         os_unfair_lock_unlock(&lock)
     }
 
-    func step(_ pad: Int, _ step: Int) -> UInt8 { grid[pad * DrumMachine.stepCount + step] }
-    func setStep(_ pad: Int, _ step: Int, _ velocity: UInt8) { grid[pad * DrumMachine.stepCount + step] = velocity }
+    static func cell(_ pattern: Int, _ pad: Int, _ step: Int) -> Int { (pattern * padCount + pad) * maxSteps + step }
+
+    /// A step of the pattern being edited.
+    func step(_ pad: Int, _ step: Int) -> UInt8 { grid[DrumMachine.cell(editPattern, pad, step)] }
+    func setStep(_ pad: Int, _ step: Int, _ velocity: UInt8) { grid[DrumMachine.cell(editPattern, pad, step)] = velocity }
+    func step(_ pattern: Int, _ pad: Int, _ step: Int) -> UInt8 { grid[DrumMachine.cell(pattern, pad, step)] }
+    func setStep(_ pattern: Int, _ pad: Int, _ step: Int, _ velocity: UInt8) { grid[DrumMachine.cell(pattern, pad, step)] = velocity }
+    func length(_ pattern: Int) -> Int { Int(lengths[pattern]) }
+
+    /// Changes the playing pattern: at once, or at a step of the transport when one is given.
+    func select(_ p: Int, atStep step: Int?) {
+        os_unfair_lock_lock(&lock)
+        if let step { switchTo = p; switchStep = step } else { pattern = p; switchStep = Int.max }
+        os_unfair_lock_unlock(&lock)
+    }
 
     // MARK: Audio thread
 
@@ -264,17 +300,25 @@ final class DrumMachine {
                 let beat = Double(s) * 0.25 + (s & 1 == 1 ? Double(swing) * 0.25 : 0)
                 if beat >= t1 { break }
                 lastStep = s
-                let index = ((s % DrumMachine.stepCount) + DrumMachine.stepCount) % DrumMachine.stepCount
+                if s >= switchStep { pattern = switchTo; switchStep = Int.max }
+                // Every pattern counts from the same zero of the transport, so one that is longer
+                // than a bar stays lined up with the four-bar phrase whenever it comes in.
+                let length = max(1, Int(lengths[pattern]))
+                let index = ((s % length) + length) % length
                 currentStep = index
+                absoluteStep = s
                 let at = offset(beat)
                 for pad in 0..<DrumMachine.padCount {
-                    let v = grid[pad * DrumMachine.stepCount + index]
-                    if v > 0 { start(pad, Float(v) / 127, delay: at) }
+                    let v = grid[DrumMachine.cell(pattern, pad, index)]
+                    if v > 0 && skip[pad] != s { start(pad, Float(v) / 127, delay: at) }
                 }
             }
         } else {
             lastStep = Int.min
-            currentStep = ((present % DrumMachine.stepCount) + DrumMachine.stepCount) % DrumMachine.stepCount
+            if switchStep != Int.max { pattern = switchTo; switchStep = Int.max }
+            let length = max(1, Int(lengths[pattern]))
+            currentStep = ((present % length) + length) % length
+            absoluteStep = present
         }
 
         // Note repeat: a held pad plays again on every repeat interval.

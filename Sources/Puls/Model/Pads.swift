@@ -123,6 +123,7 @@ final class PadsModel {
         switch mode {
         case .drum:
             drums.hit(pad, velocity: velocity)
+            app.seq.padPlayed(pad, velocity: velocity)
             drums.held[pad] = UInt8(max(1, min(127, velocity * 127)))
             selected = pad
         case .cue:
@@ -182,16 +183,19 @@ final class PadsModel {
     /// Clears one sound's steps, or with nil the whole pattern.
     func clear(_ pad: Int?) {
         for p in 0..<DrumMachine.padCount where pad == nil || pad == p {
-            for s in 0..<DrumMachine.stepCount { drums.setStep(p, s, 0) }
+            for s in 0..<DrumMachine.maxSteps { drums.setStep(p, s, 0) }
         }
         gridVersion += 1
         app.saveSoon()
     }
 
+    /// The first bar of pattern A, as sessions saved before there were patterns kept it (pad * 16 + step).
     var grid: [Int] {
-        get { (0..<(DrumMachine.padCount * DrumMachine.stepCount)).map { Int(drums.grid[$0]) } }
+        get { (0..<(DrumMachine.padCount * DrumMachine.stepCount)).map { Int(drums.step(0, $0 / DrumMachine.stepCount, $0 % DrumMachine.stepCount)) } }
         set {
-            for (i, v) in newValue.enumerated() where i < DrumMachine.padCount * DrumMachine.stepCount { drums.grid[i] = UInt8(max(0, min(127, v))) }
+            for (i, v) in newValue.enumerated() where i < DrumMachine.padCount * DrumMachine.stepCount {
+                drums.setStep(0, i / DrumMachine.stepCount, i % DrumMachine.stepCount, UInt8(max(0, min(127, v))))
+            }
             gridVersion += 1
         }
     }

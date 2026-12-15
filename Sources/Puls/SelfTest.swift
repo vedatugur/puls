@@ -62,6 +62,7 @@ enum SelfTest {
             let blocks = Int(beats * 60 / mixer.manualBPM * mixer.sr) / block
             for _ in 0..<blocks {
                 engine.tick()
+                app.seq.tick()
                 app.snapshots.tick(transport: mixer.transport)
                 mixer.render(block, l, r, cueL: nil, cueR: nil)
             }
@@ -117,6 +118,65 @@ enum SelfTest {
         engine.run("bpm(120);\nset('mixer.a.filter', 0.5);\nthis is not javascript", name: "bozuk")
         check("script error", !engine.isRunning("bozuk") && (engine.console.last ?? "").contains("satır 3"), engine.console.last ?? "")
         engine.stopAll()
+
+        // The pattern sequencer: a two-bar pattern plays its drums and its synth notes on the grid,
+        // B takes over exactly at the end of A, and what is played by hand is written to the nearest step.
+        do {
+            let seq = app.seq
+            engine.stopAll()
+            app.pads.setRunning(false)
+            seq.state = SeqState()
+            mixer.transportReset = true
+            advance(beats: 0.5)
+            seq.select(0)
+            seq.setBars(2)
+            for step in [0, 8, 16, 24, 28] { seq.setDrum(0, step, 100) }                 // kick: five in two bars
+            seq.addNote(note: 45, step: 0, length: 4)
+            seq.addNote(note: 48, step: 20, length: 2)
+            seq.select(1)
+            for step in [0, 4, 8, 12] { seq.setDrum(4, step, 100) }                       // B: four snares to the bar
+            seq.addNote(note: 52, step: 2, length: 1)
+            seq.select(0)
+            let kick0 = drums.hits[0], snare0 = drums.hits[4], notes0 = mixer.synth.flashCount
+            // Start on a bar line so the count is exact.
+            let toBar = 8 - mixer.transport.truncatingRemainder(dividingBy: 8)
+            advance(beats: toBar - 0.02)
+            app.pads.setRunning(true)
+            advance(beats: 8.0)
+            let kicksA = drums.hits[0] - kick0, notesA = mixer.synth.flashCount - notes0
+            seq.select(1)
+            let queued = seq.queued == 1 && seq.playing == 0
+            advance(beats: 8.0)
+            let kicksDuringWait = drums.hits[0] - kick0 - kicksA, snaresEarly = drums.hits[4] - snare0
+            advance(beats: 4.0)
+            let snaresB = drums.hits[4] - snare0, kicksAfter = drums.hits[0] - kick0 - kicksA - kicksDuringWait
+            check("sequencer pattern", kicksA == 5 && notesA == 2, "A: \(kicksA) kick (beklenen 5), \(notesA) nota (beklenen 2)")
+            check("sequencer switch at the end", queued && kicksDuringWait == 5 && snaresEarly == 0 && snaresB == 4 && kicksAfter == 0 && seq.playing == 1,
+                  "sırada: \(queued), beklerken \(kicksDuringWait) kick, erken snare \(snaresEarly), B'de \(snaresB) snare, A'dan artan \(kicksAfter)")
+            // Played by hand a little after step 5 of B: it is written on step 5.
+            seq.recording = true
+            let bar = mixer.transport - mixer.transport.truncatingRemainder(dividingBy: 4)
+            advance(beats: (bar + 4 + 1.25 + 0.04) - mixer.transport)
+            seq.padPlayed(10, velocity: 0.8)
+            seq.noteDown(57, velocity: 0.8)
+            advance(beats: 0.5)
+            seq.noteUp(57)
+            seq.recording = false
+            let written = seq.notes[1].first { $0.note == 57 }
+            check("sequencer records the hand", drums.step(1, 10, 5) > 0 && written?.step == 5 && written?.length == 2 && seq.canUndo,
+                  "rim adım 5: \(drums.step(1, 10, 5) > 0), nota adım \(written?.step ?? -1) uzunluk \(written?.length ?? -1)")
+            seq.undo()
+            check("sequencer undo", drums.step(1, 10, 5) == 0 && !seq.notes[1].contains { $0.note == 57 }, "geri alındı")
+            // Saved and read back, nothing is lost.
+            let saved = try? JSONEncoder().encode(seq.state)
+            seq.state = SeqState()
+            if let saved, let back = try? JSONDecoder().decode(SeqState.self, from: saved) { seq.state = back }
+            check("sequencer saves", seq.steps(0) == 32 && drums.step(0, 0, 28) == 100 && seq.notes[0].count == 2 && drums.step(1, 4, 12) == 100,
+                  "A \(seq.steps(0)) adım, \(seq.notes[0].count) nota")
+            app.pads.setRunning(false)
+            seq.state = SeqState()
+            advance(beats: 1)
+        }
 
         // The hand wins: a ramp lets go of a knob the performer is holding, and stays off it afterwards.
         do {
@@ -206,6 +266,7 @@ enum SelfTest {
         while tail < Int(1.5 * sr) / block {
             app.decks[0].tick(); app.decks[1].tick()
             engine.tick()
+            app.seq.tick()
             app.snapshots.tick(transport: mixer.transport)
             mixer.render(block, l, r, cueL: nil, cueR: nil)
             for i in 0..<block {

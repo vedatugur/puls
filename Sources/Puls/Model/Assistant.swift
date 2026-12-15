@@ -285,6 +285,10 @@ final class Assistant {
             if row.contains("x") { steps[DrumKit.names[pad].lowercased().replacingOccurrences(of: " ", with: "")] = row }
         }
         s["pads"] = ["sequencerRunning": app.pads.running, "steps": steps]
+        let names = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+        s["sequencer"] = ["pattern": Sequencer.patternNames[app.seq.edit], "bars": app.seq.steps(app.seq.edit) / 16,
+                          "synthNotes": app.seq.notes[app.seq.edit].sorted { $0.step < $1.step }.prefix(48).map {
+                              "\(names[$0.note % 12].lowercased())\($0.note / 12 - 1)@\($0.step)+\($0.length)" }]
         guard let data = try? JSONSerialization.data(withJSONObject: s, options: [.sortedKeys]) else { return "{}" }
         return String(data: data, encoding: .utf8) ?? "{}"
     }

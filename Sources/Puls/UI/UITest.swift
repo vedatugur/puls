@@ -115,6 +115,48 @@ enum UITest {
                   "çalıyor: \(deck.playing), iğne \(Int(deck.deck.position)) / \(deck.deck.frames)")
         }
 
+        // The sequencer: a click puts a hit, a click on the roll puts a note, a drag makes it longer, a click takes it away.
+        let seq = app.seq
+        steps.append { seq.state = SeqState(); seq.open = true }
+        for _ in 0..<12 { steps.append {} }
+        var grid = SeqLayout(size: .zero, pads: [], rollRows: 13, base: 33, steps: 16)
+        func at(_ r: CGRect) -> CGPoint {
+            // From the grid's own points to the window's.
+            CGPoint(x: seq.canvasFrame.minX + r.midX * scale, y: seq.canvasFrame.minY + r.midY * scale)
+        }
+        steps.append {
+            grid = SequencerView.layout(seq, size: CGSize(width: seq.canvasFrame.width / scale, height: seq.canvasFrame.height / scale))
+            check("dizi ekranda", seq.canvasFrame.width > 400 && grid.pads.count == 8, "\(Int(seq.canvasFrame.width))×\(Int(seq.canvasFrame.height)), \(grid.pads.count) davul satırı")
+        }
+        steps.append {
+            let row = grid.pads.firstIndex(of: 0) ?? 0
+            let p = at(grid.drumRect(row: row, step: 4))
+            send(.leftMouseDown, p); send(.leftMouseUp, p)
+        }
+        steps.append { check("dizi: tıkla, vuruş koy", seq.drum(0, 4) == 100, "kick adım 5: \(seq.drum(0, 4))") }
+        steps.append {
+            let row = grid.pads.firstIndex(of: 0) ?? 0
+            let p = at(grid.drumRect(row: row, step: 4))
+            send(.leftMouseDown, p); send(.leftMouseUp, p)
+        }
+        steps.append { check("dizi: yine tıkla, vuruş kalkar", seq.drum(0, 4) == 0, "kick adım 5: \(seq.drum(0, 4))") }
+        steps.append {
+            // A note on A2 at step 2, dragged out to four steps.
+            guard let from = grid.noteRect(SeqNote(step: 2, length: 1, note: 45)), let to = grid.noteRect(SeqNote(step: 5, length: 1, note: 45)) else { return }
+            send(.leftMouseDown, at(from)); send(.leftMouseDragged, at(to)); send(.leftMouseUp, at(to))
+        }
+        steps.append {
+            let n = seq.notes[0].first
+            check("dizi: nota koy ve uzat", seq.notes[0].count == 1 && n?.note == 45 && n?.step == 2 && n?.length == 4, "nota \(n?.note ?? -1) adım \(n?.step ?? -1) uzunluk \(n?.length ?? -1)")
+        }
+        steps.append {
+            guard let r = grid.noteRect(SeqNote(step: 3, length: 1, note: 45)) else { return }
+            send(.leftMouseDown, at(r)); send(.leftMouseUp, at(r))
+        }
+        steps.append { check("dizi: notaya tıkla, kalkar", seq.notes[0].isEmpty, "\(seq.notes[0].count) nota") }
+        steps.append { seq.undo(); check("dizi: geri al", seq.notes[0].count == 1, "\(seq.notes[0].count) nota") }
+        steps.append { seq.state = SeqState(); seq.open = false }
+
         steps.append {
             print(failed == 0 ? "ALL PASS" : "FAILED: \(failed)")
             exit(failed == 0 ? 0 : 1)

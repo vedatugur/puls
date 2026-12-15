@@ -84,6 +84,11 @@ struct CodePanel: View {
       drums.steps('kick', 'x...x...x...x...')   drums.run(true)   drums.clear()
       drums.mode('steps')     pad'lerin ekrandaki modu: drum, cue, fx, stage, steps
 
+    DİZİ (A B C D desenleri; her birinde davul satırları ve synth notaları; 1, 2 ya da 4 ölçü)
+      seq.pattern('B')   seq.bars(2)   seq.run(true)   seq.show(true)
+      seq.line('a2 _ ~ a2 ~ g2 _ _  e2 ~ ~ e2 ~ g2 ~ ~')    her hücre 1/16; _ uzatır, ~ susar, a2,e3 akor
+      seq.note('a2', 0, 2)   seq.clearNotes()        drums.steps satırları ekrandaki desene yazar
+
     DESEN YAZIMI
       boşluk: adımlar   ~ sus   a3*2 tekrar   [a b] sıkıştır   <a b> sırayla   , katman
 

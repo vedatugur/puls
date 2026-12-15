@@ -221,11 +221,13 @@ final class SynthModel {
         guard held[key] == nil, note >= 0, note <= 127 else { return }
         held[key] = note
         engine.noteOn(note, velocity: velocity)
+        AppModel.shared.seq.noteDown(note, velocity: velocity)
     }
 
     func noteUp(key: Int) {
         guard let note = held.removeValue(forKey: key) else { return }
         engine.noteOff(note)
+        AppModel.shared.seq.noteUp(note)
     }
 
     /// The key id used for the mouse or a finger on the screen keyboard.
@@ -327,6 +329,7 @@ final class AppModel {
     let tutor = Tutor()
     let assistant = Assistant()
     let preview = Preview()
+    let seq = Sequencer()
     /// The code panel can open large, over the decks, for writing.
     var codeExpanded = false
     /// The computer keyboard is writing into a text field instead of playing the synth.
@@ -418,6 +421,7 @@ final class AppModel {
         engine.tick()
         tutor.tick()
         preview.tick()
+        seq.tick()
         snapshots.tick(transport: mixer.transport)
         frames += 1
         if frames % 45 == 0 { scripts.watch() }
@@ -550,6 +554,7 @@ final class AppModel {
         s.xfSides = strips.map(\.xfSide)
         s.padSamples = pads.samplePaths
         s.padGrid = pads.grid
+        s.seq = seq.state
         s.padMode = pads.mode.rawValue
         s.padRepeat = pads.repeatRate
         store.save(s)
@@ -586,7 +591,9 @@ final class AppModel {
             if i < s.keylock.count { d.keylock = s.keylock[i]; d.deck.keylock = d.keylock }
             if i < s.quantize.count { d.quantize = s.quantize[i] }
         }
-        if s.padGrid.count == DrumMachine.padCount * DrumMachine.stepCount { pads.grid = s.padGrid }
+        // A session from before there were patterns kept one bar of steps: it becomes pattern A.
+        if let saved = s.seq { seq.state = saved }
+        else if s.padGrid.count == DrumMachine.padCount * DrumMachine.stepCount { pads.grid = s.padGrid }
         pads.mode = PadsModel.Mode(rawValue: s.padMode) ?? .drum
         pads.setRepeat(rate: min(3, max(0, s.padRepeat)))
         for (i, path) in s.padSamples.enumerated() where i < DrumMachine.padCount && !path.isEmpty && FileManager.default.fileExists(atPath: path) {

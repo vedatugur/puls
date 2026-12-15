@@ -131,6 +131,7 @@ final class Keys {
     }
 
     private var scrollMonitor: Any?
+    private var scrolled: CGFloat = 0
     private var clickMonitor: Any?
 
     private func noteTyping() {
@@ -145,6 +146,17 @@ final class Keys {
         guard let window = e.window, let content = window.contentView, AppModel.shared.stage.uiVisible,
               !(content.hitTest(e.locationInWindow) is NSTextView) else { return false }
         let point = CGPoint(x: e.locationInWindow.x, y: content.bounds.height - e.locationInWindow.y)
+        // Over the sequencer's notes, scrolling moves the roll up and down the keyboard.
+        let seq = AppModel.shared.seq
+        if seq.open, seq.canvasFrame.contains(point) {
+            scrolled += e.hasPreciseScrollingDeltas ? e.scrollingDeltaY / 14 : e.scrollingDeltaY
+            let rows = Int(scrolled)
+            if rows != 0 {
+                scrolled -= CGFloat(rows)
+                seq.base = min(96, max(12, seq.base + (e.isDirectionInvertedFromDevice ? -rows : rows)))
+            }
+            return true
+        }
         let fine = e.modifierFlags.contains(.shift)
         guard Keys.turn(at: point, dx: e.scrollingDeltaX, dy: e.scrollingDeltaY, precise: e.hasPreciseScrollingDeltas,
                         natural: e.isDirectionInvertedFromDevice, fine: fine) != nil else { return false }
@@ -212,6 +224,9 @@ struct TopBar: View {
             .frame(height: 24)
             Pad(trigger: app.showButton, label: app.showButton.isOn ? "■ GÖSTERİ" : "▶ GÖSTERİ", tint: .white).frame(width: 82, height: 24)
                 .help("Uygulama iki dakikalık bir parçayı kendi kendine çalar")
+            Chip(text: "DİZİ", on: app.seq.open, tint: Zone.pads.color) { app.seq.open.toggle() }
+                .frame(width: 46, height: 24)
+                .help("Sequencer: davul satırları ve synth notaları aynı ölçü cetvelinde. Synth, pad ve sekmelerin yerine açılır; yine basınca kapanır.")
             Pad(trigger: app.hideUI, label: "GİZLE").frame(width: 54, height: 24).help("Arayüzü gizle, sahne tam ekran kalsın (Tab)")
             Chip(text: app.stage.stageWindowOpen ? "2. EKRAN AÇIK" : "2. EKRAN", on: app.stage.stageWindowOpen, tint: Zone.stage.color) {
                 StageWindow.shared.toggle()
@@ -342,9 +357,14 @@ struct RootView: View {
             }
             .frame(width: w, height: upperH)
             HStack(spacing: gap) {
-                SynthView(synth: app.synth).boxed().frame(width: synthW, height: lowerH)
-                InputView().boxed().frame(width: inputW, height: lowerH)
-                TabsView().boxed().frame(width: tabsW, height: lowerH)
+                if app.seq.open {
+                    // The sequencer takes the whole lower row: the grid needs the width to be read.
+                    SequencerView().boxed().frame(width: w, height: lowerH)
+                } else {
+                    SynthView(synth: app.synth).boxed().frame(width: synthW, height: lowerH)
+                    InputView().boxed().frame(width: inputW, height: lowerH)
+                    TabsView().boxed().frame(width: tabsW, height: lowerH)
+                }
             }
             .frame(width: w, height: lowerH)
         }

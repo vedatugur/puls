@@ -23,6 +23,7 @@ struct PreviewState: Codable {
     var bpm = 120.0
     var decks: [DeckState] = []
     var padGrid: [Int] = []
+    var seq: SeqState?
     var padRunning = false
     var padSamples: [String] = []
     var layers: [[String]] = []
@@ -102,6 +103,7 @@ final class Preview {
             return d
         }
         s.padGrid = app.pads.grid
+        s.seq = app.seq.state
         s.padRunning = app.pads.running
         s.padSamples = app.pads.samplePaths
         let name = other?.name ?? app.scripts.current
@@ -178,7 +180,8 @@ final class Preview {
             if d.sync != m.sync { m.syncButton.press(); m.syncButton.release() }
             m.deck.playing = d.playing
         }
-        if state.padGrid.count == DrumMachine.padCount * DrumMachine.stepCount { app.pads.grid = state.padGrid }
+        if let saved = state.seq { app.seq.state = saved }
+        else if state.padGrid.count == DrumMachine.padCount * DrumMachine.stepCount { app.pads.grid = state.padGrid }
         for (i, path) in state.padSamples.enumerated() where i < DrumMachine.padCount && !path.isEmpty {
             if let t = try? TrackLoader.load(url: URL(fileURLWithPath: path), sampleRate: sr) { mixer.drums.setSound(i, t) }
         }
@@ -198,6 +201,7 @@ final class Preview {
         for _ in 0..<total {
             app.decks.forEach { $0.tick() }
             app.engine.tick()
+            app.seq.tick()
             app.snapshots.tick(transport: mixer.transport)
             mixer.render(block, l, r, cueL: nil, cueR: nil)
             memcpy(ch[0], l, block * 4); memcpy(ch[1], r, block * 4)

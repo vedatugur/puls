@@ -256,11 +256,28 @@ final class ScriptEngine {
             guard let self, let run else { return }
             self.app.mixer.drums.schedule(Int(pad), velocity: Float(vel), at: run.origin + beat)
         } as @convention(block) (Double, Double, Double) -> Void)
-        put("_drumStep", { [weak self] (pad: Double, step: Double, vel: Double) in
-            guard let self, pad >= 0, pad < 16, step >= 0, step < 16 else { return }
-            self.app.mixer.drums.setStep(Int(pad), Int(step), UInt8(max(0, min(127, vel))))
+        // A row written as one bar repeats into every bar of the pattern; `period` is how many steps the row had.
+        put("_drumStep", { [weak self] (pad: Double, step: Double, vel: Double, period: Double) in
+            let every = max(16, Int(period))
+            guard let self, pad >= 0, pad < 16, step >= 0, Int(step) < every else { return }
+            var s = Int(step)
+            while s < DrumMachine.maxSteps {
+                self.app.mixer.drums.setStep(Int(pad), s, UInt8(max(0, min(127, vel))))
+                s += every
+            }
             self.app.pads.gridVersion += 1
-        } as @convention(block) (Double, Double, Double) -> Void)
+        } as @convention(block) (Double, Double, Double, Double) -> Void)
+        put("_seqSelect", { [weak self] (p: Double) in self?.app.seq.select(Int(p)) } as @convention(block) (Double) -> Void)
+        put("_seqBars", { [weak self] (n: Double) in self?.app.seq.setBars(Int(n)) } as @convention(block) (Double) -> Void)
+        put("_seqNote", { [weak self] (note: Double, step: Double, length: Double, vel: Double) in
+            guard let self, step >= 0, Int(step) < self.app.seq.steps(self.app.seq.edit) else { return }
+            self.app.seq.addNote(note: min(127, max(0, Int(note.rounded()))), step: Int(step), length: max(1, Int(length)), velocity: Float(vel))
+        } as @convention(block) (Double, Double, Double, Double) -> Void)
+        put("_seqClearNotes", { [weak self] in self?.app.seq.clearNotes() } as @convention(block) () -> Void)
+        put("_seqOpen", { [weak self] (on: Bool) in
+            guard let self, self.app.tutor.guiding else { return }
+            self.app.seq.open = on
+        } as @convention(block) (Bool) -> Void)
         put("_drumRun", { [weak self] (on: Bool) in self?.app.pads.setRunning(on) } as @convention(block) (Bool) -> Void)
         put("_drumClear", { [weak self] (pad: Double) in self?.app.pads.clear(pad < 0 ? nil : Int(pad)) } as @convention(block) (Double) -> Void)
         put("_drumNames", { () -> [String: Int] in DrumKit.aliases } as @convention(block) () -> [String: Int])
@@ -545,7 +562,8 @@ enum ScriptPrelude {
       /// Writes one row of the step sequencer: drums.steps('kick', 'x...x...x...x...'); X is an accent.
       steps: (name, row) => {
         const p = __pad(name), s = String(row).replace(/\s/g, '');
-        for (let i = 0; i < 16; i++) _drumStep(p, i, i < s.length && s[i] !== '.' && s[i] !== '-' ? (s[i] === 'X' ? 127 : 100) : 0);
+        const n = s.length > 32 ? 64 : (s.length > 16 ? 32 : 16);
+        for (let i = 0; i < n; i++) _drumStep(p, i, i < s.length && s[i] !== '.' && s[i] !== '-' ? (s[i] === 'X' ? 127 : 100) : 0, n);
       },
       run: on => _drumRun(on !== false),
       clear: name => _drumClear(name === undefined ? -1 : __pad(name)),
@@ -579,6 +597,28 @@ enum ScriptPrelude {
       };
     }
     const mixer = { side: (channel, side) => _side(channel, side === 'A' ? -1 : side === 'B' ? 1 : 0) };
+    /// The pattern sequencer: patterns A to D, each with the drum rows and a row of synth notes.
+    const seq = {
+      /// Shows a pattern and plays it from the end of the current one: seq.pattern('B').
+      pattern: name => _seqSelect(Math.max(0, 'ABCD'.indexOf(String(name).toUpperCase()))),
+      bars: n => _seqBars(n),
+      /// A synth note in the pattern on screen: seq.note('a2', 0, 2) starts on step 0 and lasts 2 sixteenths.
+      note: (n, step, length = 2, o = {}) => _seqNote(midi(n), step, length, o.velocity ?? 0.85),
+      /// A whole line at once, one entry per sixteenth: seq.line('a2 ~ ~ a2 ~ g2 ~ ~'); '_' holds the note before it.
+      line: src => {
+        _seqClearNotes();
+        const cells = String(src).trim().split(/\s+/);
+        for (let i = 0; i < cells.length; i++) {
+          if (cells[i] === '~' || cells[i] === '_' || cells[i] === '.') continue;
+          let length = 1;
+          while (i + length < cells.length && cells[i + length] === '_') length++;
+          for (const n of cells[i].split(',')) _seqNote(midi(n), i, length, 0.85);
+        }
+      },
+      clearNotes: () => _seqClearNotes(),
+      run: on => _drumRun(on !== false),
+      show: on => _seqOpen(on !== false),
+    };
 
     function __tick(t, limit) {
       __now = t;

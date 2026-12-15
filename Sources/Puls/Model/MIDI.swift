@@ -134,9 +134,13 @@ final class MIDIManager {
         guard let synth else { return }
         switch type {
         case 0x90 where d2 > 0:
-            synth.noteOn(min(127, max(0, d1 + octaveShift() * 12)), velocity: Float(d2) / 127)
+            let note = min(127, max(0, d1 + octaveShift() * 12)), at = AppModel.shared.mixer.transport
+            synth.noteOn(note, velocity: Float(d2) / 127)
+            DispatchQueue.main.async { AppModel.shared.seq.noteDown(note, velocity: Float(d2) / 127, at: at) }
         case 0x80, 0x90:
-            synth.noteOff(min(127, max(0, d1 + octaveShift() * 12)))
+            let note = min(127, max(0, d1 + octaveShift() * 12)), at = AppModel.shared.mixer.transport
+            synth.noteOff(note)
+            DispatchQueue.main.async { AppModel.shared.seq.noteUp(note, at: at) }
         case 0xB0 where d1 == 1:
             synth.params.mod = Float(d2) / 127
         case 0xB0 where d1 == 123:

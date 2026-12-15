@@ -93,6 +93,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 AppModel.shared.tab = .code
             }
         }
+        if args.contains("--seq") {
+            // Opens the sequencer with something in it, to look at the screen.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                let app = AppModel.shared, seq = app.seq
+                seq.state = SeqState()
+                seq.setBars(2)
+                for s in stride(from: 0, to: 32, by: 4) { seq.setDrum(0, s, 100) }
+                for s in [4, 12, 20, 28] { seq.setDrum(5, s, 110) }
+                for s in stride(from: 2, to: 32, by: 4) { seq.setDrum(15, s, 90) }
+                seq.setDrum(14, 30, 100); seq.setDrum(10, 7, 90); seq.setDrum(10, 23, 90)
+                for (step, note, length) in [(0, 45, 3), (3, 45, 1), (6, 43, 2), (8, 45, 3), (12, 40, 2), (14, 43, 2), (16, 45, 3), (19, 45, 1), (22, 48, 2), (24, 45, 4), (28, 40, 4)] {
+                    seq.addNote(note: note, step: step, length: length)
+                }
+                seq.open = true
+                if args.contains("--play") { app.pads.setRunning(true) }
+            }
+        }
         if args.contains("--show") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { AppModel.shared.toggleShow() }
         }

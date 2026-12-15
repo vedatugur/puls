@@ -199,8 +199,10 @@ enum Shaders {
         float ribbon = exp(-pow((p.y - y0) / (0.012 + sp * 0.07), 2.0));
         dye += hsv(hue + 0.55 + uv.x * 0.35 + t * 0.03, 0.75, 1.0) * ribbon * (0.008 + sp * 0.045 + mid * 0.015);
         dye += hsv(hue + 0.02, 0.8, 1.0) * exp(-dot(p, p) * 5.0) * bass * kick * 0.07;
-        float sparkle = step(0.9985 - high * 0.004, hash21(floor(uv * u.rt.xy / 3.0) + floor(u.rt.z * 20.0)));
-        dye += hsv(hue + 0.15, 0.3, 1.0) * sparkle * high * 0.6;
+        float tick = floor(u.rt.z * 24.0);
+        float2 cell = floor(uv * u.rt.xy / 3.0) + float2(hash21(float2(tick, 1.7)), hash21(float2(3.1, tick))) * 977.0;
+        float sparkle = step(0.9992 - high * 0.002, hash21(cell));
+        dye += hsv(hue + 0.15 + hash21(cell + 5.0) * 0.5, 0.45, 1.0) * sparkle * high * 0.7;
 
         for (int i = 0; i < 12; i++) {
             float4 s = u.spots[i];

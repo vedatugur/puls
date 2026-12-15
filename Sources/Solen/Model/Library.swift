@@ -184,6 +184,31 @@ struct Session: Codable {
     var keylock: [Bool] = [true, true]
     var quantize: [Bool] = [true, true]
     var xfSides: [Int] = [-1, 1, 0, 0]
+
+    init() {}
+
+    /// Reads whatever an older or newer version saved; anything missing keeps its default.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        func get<T: Decodable>(_ key: CodingKeys, _ fallback: T) -> T { (try? c.decodeIfPresent(T.self, forKey: key)) ?? fallback }
+        params = get(.params, params)
+        midi = get(.midi, midi)
+        folders = get(.folders, folders)
+        buffer = get(.buffer, buffer)
+        outputUID = try? c.decodeIfPresent(String.self, forKey: .outputUID)
+        inputUID = try? c.decodeIfPresent(String.self, forKey: .inputUID)
+        fxTypes = get(.fxTypes, fxTypes)
+        fxAssign = get(.fxAssign, fxAssign)
+        inputKind = get(.inputKind, inputKind)
+        inputSource = get(.inputSource, inputSource)
+        scene = get(.scene, scene)
+        mods = get(.mods, mods)
+        waves = get(.waves, waves)
+        preset = get(.preset, preset)
+        keylock = get(.keylock, keylock)
+        quantize = get(.quantize, quantize)
+        xfSides = get(.xfSides, xfSides)
+    }
 }
 
 final class Store {

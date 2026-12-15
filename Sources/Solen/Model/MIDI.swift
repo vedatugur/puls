@@ -116,7 +116,8 @@ final class MIDIManager {
         if isCC || isNoteOn || isNoteOff {
             let kind: MIDIBinding.Kind = isCC ? .cc : .note
             let key = "\(kind.rawValue)-\(channel)-\(d1)"
-            if learning, isCC || isNoteOn {
+            // While a control is waiting to be taught, the next movement belongs to it.
+            if learning, learnTarget != nil, isCC || isNoteOn {
                 DispatchQueue.main.async { self.learn(kind, channel, d1, d2) }
                 return
             }

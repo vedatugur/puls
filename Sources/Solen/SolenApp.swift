@@ -8,6 +8,12 @@ struct SolenApp: App {
     init() {
         let args = CommandLine.arguments
         if args.contains("--selftest") { exit(SelfTest.run()) }
+        if let i = args.firstIndex(of: "--write-demo"), i + 1 < args.count {
+            exit(SelfTest.writeDemo(to: URL(fileURLWithPath: args[i + 1])))
+        }
+        if let i = args.firstIndex(of: "--analyze"), i + 1 < args.count {
+            exit(SelfTest.analyze(Array(args[(i + 1)...])))
+        }
         if let i = args.firstIndex(of: "--shots"), i + 1 < args.count {
             let dir = URL(fileURLWithPath: args[i + 1])
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

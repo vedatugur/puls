@@ -1,5 +1,6 @@
 import Foundation
 import AVFoundation
+import AppKit
 import Observation
 
 /// The performer's side of a deck: transport, cue points, loops, sync and the beat grid.
@@ -353,6 +354,15 @@ final class DeckModel {
         deck.gridOffset += ms / 1000 * sr
         analysis?.gridOffset = deck.gridOffset
         save(edited: true)
+    }
+
+    /// The grid buttons: a small shift to line the beats up, or (with Option) a whole beat to move the bar line.
+    func nudgeGrid(_ direction: Double) {
+        if NSEvent.modifierFlags.contains(.option), deck.beatLength > 0 {
+            shiftGrid(ms: direction * deck.beatLength / sr * 1000)
+        } else {
+            shiftGrid(ms: direction * 5)
+        }
     }
 
     func scaleBPM(_ factor: Double) {

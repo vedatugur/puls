@@ -321,7 +321,11 @@ final class StageRenderer: NSObject, MTKViewDelegate {
             shown = want
             transition = 0
         }
-        if transition < 1 { transition = min(1, transition + dt / 0.9) }
+        if transition < 1 {
+            transition = min(1, transition + dt / 0.9)
+            // Once a scene has fully taken over, let go of the other scenes' frames.
+            if transition >= 1 { for key in targets.keys where key != shown { targets[key] = nil } }
+        }
         writeUniforms(dt: dt)
         flip = 1 - flip
         renderScene(shown, cmd)
@@ -363,7 +367,10 @@ final class StageRenderer: NSObject, MTKViewDelegate {
             let now = CACurrentMediaTime()
             let dt = Float(min(0.05, max(0.001, now - lastTime)))
             lastTime = now
-            let scale = renderScale * (view.window?.backingScaleFactor == 1 ? 1.4 : 1)
+            // Behind the controls a softer picture is enough; on its own the stage gets full detail,
+            // capped so a 5K display does not cost more than it shows.
+            let alone = view !== controlView || !AppModel.shared.stage.uiVisible
+            let scale = alone ? min(1, 2560 / size.width) : renderScale * (view.window?.backingScaleFactor == 1 ? 1.4 : 1)
             let w = max(64, Int(size.width * min(1, scale))), h = max(64, Int(size.height * min(1, scale)))
             step(dt: dt, width: w, height: h, live: true, cmd)
             // The controls fade the stage behind them; with the controls hidden it runs at full strength.

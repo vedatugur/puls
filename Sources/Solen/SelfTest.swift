@@ -1,4 +1,5 @@
 import Foundation
+import AVFoundation
 
 /// Renders the audio core offline and checks the numbers, so the engine can be verified
 /// without speakers. Run with `Solen --selftest`.
@@ -29,6 +30,45 @@ enum SelfTest {
             last = pos
         }
         return count > 0 ? Double(count) * sr / (last - first) : 0
+    }
+
+    /// Writes the built-in loop as a 44.1 kHz WAV, to try the file loading path with real files.
+    static func writeDemo(to dir: URL) -> Int32 {
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        for variant in 0..<2 {
+            let demo = DemoTrack.make(variant: variant, sampleRate: 44100)
+            let url = dir.appendingPathComponent(variant == 0 ? "Solen - Demo A.wav" : "Solen - Demo B.wav")
+            let settings: [String: Any] = [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 44100, AVNumberOfChannelsKey: 2,
+                                           AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false]
+            guard let file = try? AVAudioFile(forWriting: url, settings: settings),
+                  let buf = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(demo.track.frames)),
+                  let ch = buf.floatChannelData else { print("yazılamadı: \(url.path)"); return 1 }
+            memcpy(ch[0], demo.track.l, demo.track.frames * 4)
+            memcpy(ch[1], demo.track.r, demo.track.frames * 4)
+            buf.frameLength = AVAudioFrameCount(demo.track.frames)
+            do { try file.write(from: buf) } catch { print("yazılamadı: \(error)"); return 1 }
+            print(url.path)
+        }
+        return 0
+    }
+
+    /// Loads files the way a deck does and prints what analysis finds.
+    static func analyze(_ paths: [String]) -> Int32 {
+        var bad: Int32 = 0
+        for path in paths {
+            let started = Date()
+            do {
+                let t = try TrackLoader.load(url: URL(fileURLWithPath: path), sampleRate: 48000)
+                let an = TrackLoader.analyze(t)
+                print(String(format: "%@\n  %.1f s, %.2f BPM, ızgara %.1f ms, anahtar %@ (%@), %.2f s'de yüklendi",
+                             (path as NSString).lastPathComponent, t.duration, an.bpm, an.gridOffset / 48000 * 1000, an.key, an.keyName,
+                             Date().timeIntervalSince(started)))
+            } catch {
+                print("\((path as NSString).lastPathComponent)\n  HATA: \(error.localizedDescription)")
+                bad = 1
+            }
+        }
+        return bad
     }
 
     static func run() -> Int32 {
@@ -217,7 +257,11 @@ enum SelfTest {
         let blocks = Int(10 * sr) / block
         for _ in 0..<blocks { mixer.render(block, l, r, cueL: nil, cueR: nil) }
         let cost = Date().timeIntervalSince(clockStart) / 10
+        #if DEBUG
+        print("INFO  cpu (hata ayıklama derlemesi, ölçülmez): %\(Int(cost * 100))")
+        #else
         check("cpu", cost < 0.35, String(format: "tam yük: gerçek zamanın %%%.1f'i", cost * 100))
+        #endif
 
         print(failures == 0 ? "ALL PASS" : "\(failures) FAILED")
         return failures == 0 ? 0 : 1

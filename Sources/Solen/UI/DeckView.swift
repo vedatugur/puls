@@ -17,7 +17,7 @@ struct WaveformView: View {
 
     var body: some View {
         GeometryReader { geo in
-            TimelineView(.animation) { _ in
+            TimelineView(.animation(minimumInterval: 1.0 / 60, paused: !model.loaded)) { _ in
                 Canvas { ctx, size in draw(&ctx, size) }
             }
             .contentShape(Rectangle())
@@ -295,8 +295,8 @@ struct DeckView: View {
     private var gridRow: some View {
         HStack(spacing: 4) {
             Text("IZGARA").font(Theme.label(8.5)).foregroundStyle(Theme.faint)
-            Chip(text: "◀") { model.shiftGrid(ms: -5) }.help("Izgarayı 5 ms geri al")
-            Chip(text: "▶") { model.shiftGrid(ms: 5) }.help("Izgarayı 5 ms ileri al")
+            Chip(text: "◀") { model.nudgeGrid(-1) }.help("Izgarayı 5 ms geri al. Option ile bir vuruş geri: ölçü başını düzeltir.")
+            Chip(text: "▶") { model.nudgeGrid(1) }.help("Izgarayı 5 ms ileri al. Option ile bir vuruş ileri: ölçü başını düzeltir.")
             Chip(text: "/2") { model.scaleBPM(0.5) }
             Chip(text: "×2") { model.scaleBPM(2) }
             Chip(text: "TAP") { model.tap() }.help("Parçayla birlikte dört kez vur")

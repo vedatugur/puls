@@ -14,7 +14,9 @@
     <key>LSApplicationCategoryType</key><string>public.app-category.music</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSPrincipalClass</key><string>NSApplication</string>
-    <key>NSMicrophoneUsageDescription</key><string>Puls, enstrümanını ya da mikrofonunu efektlerden geçirip çalmak için ses girişini kullanır.</string>
+    <key>NSLocalNetworkUsageDescription</key>
+	<string>Puls, LINK açıkken aynı ağdaki Ableton Link uygulamalarıyla tempo ve ölçü paylaşır.</string>
+	<key>NSMicrophoneUsageDescription</key><string>Puls, enstrümanını ya da mikrofonunu efektlerden geçirip çalmak için ses girişini kullanır.</string>
     <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
 </dict>
 </plist>

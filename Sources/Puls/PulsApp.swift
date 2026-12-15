@@ -155,6 +155,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 seq.open = !args.contains("--closed")
                 if args.contains("--closed") { app.pads.mode = .steps; app.tab = .code }
                 if args.contains("--play") { app.pads.setRunning(true) }
+                if args.contains("--select") {
+                    seq.tool = .select
+                    seq.select(hits: [Sequencer.key(0, 0), Sequencer.key(0, 4), Sequencer.key(5, 4)], notes: Set(seq.notes[seq.edit].prefix(3).map { Sequencer.key($0.note, $0.step) }))
+                }
             }
         }
         // The very first time, with nothing asked on the command line: point at the tutorial once.

@@ -64,7 +64,13 @@ struct SequencerView: View {
     private enum Gesture: Equatable {
         case none
         case paint(pad: Int, value: UInt8)
+        /// Stretching a note by its right end.
         case note(index: Int, fresh: Bool, moved: Bool)
+        /// Carrying one note by its body: where the hand took it, and whether it has moved yet.
+        case carry(index: Int, grabStep: Int, grabNote: Int, moved: Bool)
+        /// Carrying the selection: the step and pitch the hand is over, and whether it has moved yet.
+        case move(step: Int, note: Int?, moved: Bool)
+        case band(from: CGPoint)
     }
 
     private static let noteNames = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
@@ -113,7 +119,10 @@ struct SequencerView: View {
                 .help("Deseni döndür ya da durdur")
             Chip(text: seq.recording ? "● KAYIT" : "○ KAYIT", on: seq.recording, tint: .red) { seq.recording.toggle() }
                 .fixedSize().spot("seq.rec").help("Açıkken, dizi dönerken pad'lerden ve klavyeden çaldığın her şey en yakın adıma yazılır")
-            Text("DESEN").font(Theme.label(8.5)).foregroundStyle(Theme.faint).padding(.leading, 6)
+            Segments(options: ["ÇİZ", "SEÇ"], selected: seq.tool == .draw ? 0 : 1, tint: .yellow) { seq.tool = $0 == 0 ? .draw : .select; if $0 == 0 { seq.clearSelection() } }
+                .frame(width: 78)
+                .help("ÇİZ: tıkla koy, tıkla kaldır; notayı gövdesinden taşı, sağ ucundan uzat. SEÇ: sürükleyerek çerçeve içine al ya da tek tek tıkla (Shift ekler), sonra hepsini birlikte taşı, çoğalt ya da sil.")
+            Text("DESEN").font(Theme.label(8.5)).foregroundStyle(Theme.faint).fixedSize().padding(.leading, 6)
             HStack(spacing: 5) {
             ForEach(0..<DrumMachine.patternCount, id: \.self) { p in
                 let name = Sequencer.patternNames[p]
@@ -124,31 +133,47 @@ struct SequencerView: View {
             }
             }
             .spot("seq.patterns")
-            Text("ÖLÇÜ").font(Theme.label(8.5)).foregroundStyle(Theme.faint).padding(.leading, 6)
+            Text("ÖLÇÜ").font(Theme.label(8.5)).foregroundStyle(Theme.faint).fixedSize().padding(.leading, 6)
             ForEach([1, 2, 4], id: \.self) { n in
                 Chip(text: "\(n)", on: seq.steps(seq.edit) == n * 16) { seq.setBars(n) }.frame(width: 24)
                     .help("Desen \(n) ölçü olsun; uzatınca var olan ölçü yeni ölçülere kopyalanır")
             }
-            Text("NOTA").font(Theme.label(8.5)).foregroundStyle(Theme.faint).padding(.leading, 6)
-            ForEach([(1, "1/16"), (2, "1/8"), (4, "1/4"), (8, "1/2")], id: \.0) { length, name in
-                Chip(text: name, on: seq.noteLength == length, tint: Zone.synth.color) { seq.noteLength = length }.frame(width: 32)
-                    .help("Yeni koyduğun notanın uzunluğu; bir notayı sağa sürükleyerek de uzatırsın")
+            // While things are picked the row is theirs: the length and octave buttons step aside.
+            if !seq.hasSelection {
+                Text("NOTA").font(Theme.label(8.5)).foregroundStyle(Theme.faint).fixedSize().padding(.leading, 6)
+                ForEach([(1, "1/16"), (2, "1/8"), (4, "1/4"), (8, "1/2")], id: \.0) { length, name in
+                    Chip(text: name, on: seq.noteLength == length, tint: Zone.synth.color) { seq.noteLength = length }.frame(width: 32)
+                        .help("Yeni koyduğun notanın uzunluğu; bir notayı sağa sürükleyerek de uzatırsın")
+                }
+                Text("OKTAV").font(Theme.label(8.5)).foregroundStyle(Theme.faint).fixedSize().padding(.leading, 6)
+                Chip(text: "−") { seq.base = max(12, seq.base - 12) }.frame(width: 22).help("Nota ızgarasını bir oktav aşağı kaydır")
+                Chip(text: "+") { seq.base = min(96, seq.base + 12) }.frame(width: 22).help("Nota ızgarasını bir oktav yukarı kaydır")
             }
-            Text("OKTAV").font(Theme.label(8.5)).foregroundStyle(Theme.faint).padding(.leading, 6)
-            Chip(text: "−") { seq.base = max(12, seq.base - 12) }.frame(width: 22).help("Nota ızgarasını bir oktav aşağı kaydır")
-            Chip(text: "+") { seq.base = min(96, seq.base + 12) }.frame(width: 22).help("Nota ızgarasını bir oktav yukarı kaydır")
             Spacer(minLength: 4)
+            if seq.hasSelection {
+                // What can be done with what is picked. The same from the keyboard: arrows, Delete, ⌘C ⌘V ⌘D.
+                Text("\(seq.selectionCount) seçili").font(Theme.label(9)).foregroundStyle(.yellow).fixedSize()
+                Chip(text: "◀") { seq.pushUndo(); seq.moveSelection(steps: -1) }.frame(width: 22).help("Seçileni bir adım geri taşı (← tuşu; Shift ile bir vuruş)")
+                Chip(text: "▶") { seq.pushUndo(); seq.moveSelection(steps: 1) }.frame(width: 22).help("Seçileni bir adım ileri taşı (→ tuşu)")
+                Chip(text: "▲") { seq.pushUndo(); seq.moveSelection(steps: 0, semitones: 1) }.frame(width: 22).help("Seçili notaları yarım ses incelt (↑ tuşu; Shift ile bir oktav)")
+                Chip(text: "▼") { seq.pushUndo(); seq.moveSelection(steps: 0, semitones: -1) }.frame(width: 22).help("Seçili notaları yarım ses kalınlaştır (↓ tuşu)")
+                Chip(text: "KISALT") { seq.stretchSelection(-1) }.fixedSize().help("Seçili notaları bir adım kısalt")
+                Chip(text: "UZAT") { seq.stretchSelection(1) }.fixedSize().help("Seçili notaları bir adım uzat")
+                Chip(text: "ÇOĞALT", tint: .yellow) { seq.duplicateSelection() }.fixedSize().help("Seçileni hemen ardına bir kez daha koy (⌘D). ⌘C kopyalar, ⌘V son tıkladığın adıma yapıştırır.")
+                Chip(text: "SEÇİLENİ SİL", tint: .red) { seq.deleteSelection() }.fixedSize().help("Seçili vuruş ve notaları sil (Delete tuşu)")
+                Rectangle().fill(Theme.stroke).frame(width: 1, height: 16)
+            }
             Chip(text: "TÜM PADLER", on: seq.allPads) { seq.allPads.toggle() }.fixedSize()
                 .help("Kapalı: sık kullanılan sekiz davul ve vuruşu olanlar. Açık: on altı pad'in hepsi.")
             Menu {
                 ForEach(0..<DrumMachine.patternCount, id: \.self) { p in
                     if p != seq.edit { Button("Desen \(Sequencer.patternNames[p])'ye kopyala") { seq.copy(to: p) } }
                 }
-            } label: { MenuChip(text: "KOPYALA") }
+            } label: { MenuChip(text: "DESENİ KOPYALA") }
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
                 .help("Ekrandaki deseni başka bir desene kopyala")
             Chip(text: "GERİ AL") { seq.undo() }.fixedSize().opacity(seq.canUndo ? 1 : 0.4).help("Son değişikliği ya da son kayıt turunu geri al")
-            Chip(text: "SİL") { seq.clear() }.fixedSize().help("Ekrandaki deseni boşalt (GERİ AL ile döner)")
+            Chip(text: "DESENİ SİL") { seq.clear() }.fixedSize().help("Ekrandaki deseni boşalt (GERİ AL ile döner)")
         }
     }
 
@@ -166,20 +191,33 @@ struct SequencerView: View {
     private func press(_ window: CGPoint, accent: Bool) {
         guard let (layout, p) = local(window) else { return }
         let seq = app.seq
-        switch layout.place(p) {
+        let place = layout.place(p)
+        if case .drum(_, let step) = place { seq.cursor = step }
+        if case .key(_, let step) = place { seq.cursor = step }
+        if seq.tool == .select { pressToSelect(place, p, add: accent); return }
+        switch place {
         case .drumLabel(let pad):
             app.mixer.drums.hit(pad, velocity: 0.8)
         case .keyLabel(let note):
             seq.audition(note: note)
         case .drum(let pad, let step):
             seq.pushUndo()
+            seq.clearSelection()
             let value: UInt8 = seq.drum(pad, step) > 0 ? 0 : (accent ? 127 : 100)
             seq.setDrum(pad, step, value)
             if value > 0, !seq.running { app.mixer.drums.hit(pad, velocity: Float(value) / 127) }
             gesture = .paint(pad: pad, value: value)
         case .key(let note, let step):
+            seq.clearSelection()
             if let index = seq.noteIndex(note: note, step: step) {
-                gesture = .note(index: index, fresh: false, moved: false)
+                // By its right end a note is stretched; by its body it is carried.
+                let n = seq.notes[seq.edit][index]
+                let end = SeqLayout.labelW + CGFloat(n.step + n.length) * layout.cellW
+                if p.x > end - min(8, max(4, layout.cellW * 0.45)) {
+                    gesture = .note(index: index, fresh: false, moved: false)
+                } else {
+                    gesture = .carry(index: index, grabStep: step - n.step, grabNote: note, moved: false)
+                }
             } else {
                 seq.pushUndo()
                 let index = seq.addNote(note: note, step: step, length: seq.noteLength)
@@ -188,6 +226,31 @@ struct SequencerView: View {
             }
         case .none:
             gesture = .none
+        }
+    }
+
+    /// The select tool: a press on something picks it (Shift adds to what is picked) and a drag carries
+    /// everything picked; a press on empty grid starts a rubber band.
+    private func pressToSelect(_ place: SeqLayout.Place, _ p: CGPoint, add: Bool) {
+        let seq = app.seq
+        switch place {
+        case .drumLabel(let pad): app.mixer.drums.hit(pad, velocity: 0.8)
+        case .keyLabel(let note): seq.audition(note: note)
+        case .drum(let pad, let step) where seq.drum(pad, step) > 0:
+            if !seq.isSelected(hit: pad, step) { seq.pick(hit: pad, step, only: !add) }
+            gesture = .move(step: step, note: nil, moved: false)
+        case .key(let note, let step):
+            if let index = seq.noteIndex(note: note, step: step) {
+                let n = seq.notes[seq.edit][index]
+                if !seq.isSelected(n) { seq.pick(note: n, only: !add) }
+                gesture = .move(step: step, note: note, moved: false)
+            } else {
+                if !add { seq.clearSelection() }
+                gesture = .band(from: p)
+            }
+        default:
+            if !add { seq.clearSelection() }
+            gesture = .band(from: p)
         }
     }
 
@@ -209,16 +272,64 @@ struct SequencerView: View {
                 seq.noteLength = min(16, length)
                 gesture = .note(index: index, fresh: fresh, moved: true)
             }
+        case .carry(let index, let grabStep, let grabNote, let moved):
+            guard index < seq.notes[seq.edit].count else { return }
+            let n = seq.notes[seq.edit][index]
+            let toStep = layout.step(at: p.x) - grabStep
+            var toNote = n.note
+            if case .key(let note, _) = layout.place(p) { toNote = n.note + (note - grabNote) }
+            if toStep != n.step || toNote != n.note {
+                if !moved { seq.pushUndo() }
+                let now = seq.moveNote(index, toStep: toStep, note: toNote)
+                if toNote != n.note, !seq.running { seq.audition(note: seq.notes[seq.edit][now].note) }
+                gesture = .carry(index: now, grabStep: grabStep, grabNote: grabNote + (seq.notes[seq.edit][now].note - n.note), moved: true)
+            }
+        case .move(let step, let note, let moved):
+            let toStep = layout.step(at: p.x)
+            var toNote = note
+            if note != nil, case .key(let over, _) = layout.place(p) { toNote = over }
+            let dx = toStep - step, dy = (toNote ?? 0) - (note ?? 0)
+            if dx != 0 || dy != 0 {
+                if !moved { seq.pushUndo() }
+                // Only as far as the selection could really go: the hand keeps hold of the same spot on it.
+                let before = (seq.selectedHits, seq.selectedNotes)
+                if seq.moveSelection(steps: dx, semitones: dy) {
+                    let wentX = shift(before.0, before.1, seq.selectedHits, seq.selectedNotes).steps
+                    let wentY = shift(before.0, before.1, seq.selectedHits, seq.selectedNotes).semitones
+                    gesture = .move(step: step + wentX, note: note.map { $0 + wentY }, moved: true)
+                }
+            }
+        case .band(let from):
+            let rect = CGRect(x: min(from.x, p.x), y: min(from.y, p.y), width: abs(p.x - from.x), height: abs(p.y - from.y))
+            seq.marquee = rect
+            var hits: Set<Int> = [], notes: Set<Int> = []
+            for (row, pad) in layout.pads.enumerated() {
+                for step in 0..<layout.steps where seq.drum(pad, step) > 0 && layout.drumRect(row: row, step: step).intersects(rect) {
+                    hits.insert(Sequencer.key(pad, step))
+                }
+            }
+            for n in seq.notes[seq.edit] { if let r = layout.noteRect(n), r.intersects(rect) { notes.insert(Sequencer.key(n.note, n.step)) } }
+            seq.select(hits: hits, notes: notes)
         case .none: break
         }
     }
 
+    /// How far a selection went, read from where its first item was and is.
+    private func shift(_ hitsBefore: Set<Int>, _ notesBefore: Set<Int>, _ hitsAfter: Set<Int>, _ notesAfter: Set<Int>) -> (steps: Int, semitones: Int) {
+        if let a = notesBefore.min(), let b = notesAfter.min() { return (b % 1000 - a % 1000, b / 1000 - a / 1000) }
+        if let a = hitsBefore.min(), let b = hitsAfter.min() { return (b % 1000 - a % 1000, 0) }
+        return (0, 0)
+    }
+
     private func release() {
         // A click on a note that was already there, without dragging it, takes it away.
-        if case .note(let index, false, false) = gesture {
+        switch gesture {
+        case .note(let index, false, false), .carry(let index, _, _, false):
             app.seq.pushUndo()
             app.seq.removeNote(index)
+        default: break
         }
+        app.seq.marquee = nil
         gesture = .none
     }
 }
@@ -289,6 +400,7 @@ struct SequencerCanvas: View {
                         guard v > 0 else { continue }
                         let r = l.drumRect(row: row, step: step).insetBy(dx: 1.5, dy: 1.5)
                         ctx.fill(Path(roundedRect: r, cornerRadius: 2.5), with: .color(color.opacity(v > 110 ? 1 : 0.72)))
+                        if seq.isSelected(hit: pad, step) { ctx.stroke(Path(roundedRect: r.insetBy(dx: -1, dy: -1), cornerRadius: 3), with: .color(.white), lineWidth: 1.5) }
                     }
                 }
                 for n in seq.notes[seq.edit] {
@@ -296,11 +408,19 @@ struct SequencerCanvas: View {
                     let box = r.insetBy(dx: 1, dy: 1.5)
                     ctx.fill(Path(roundedRect: box, cornerRadius: 2.5), with: .color(synth.opacity(0.85)))
                     ctx.fill(Path(CGRect(x: box.minX, y: box.minY, width: 2.5, height: box.height)), with: .color(.white.opacity(0.9)))
+                    // The right end is the handle that stretches the note.
+                    if box.width > 10 { ctx.fill(Path(CGRect(x: box.maxX - 2.5, y: box.minY + 2, width: 1.5, height: box.height - 4)), with: .color(.black.opacity(0.35))) }
+                    if seq.isSelected(n) { ctx.stroke(Path(roundedRect: box.insetBy(dx: -1, dy: -1), cornerRadius: 3), with: .color(.white), lineWidth: 1.5) }
                 }
                 // Notes above or below what the roll shows: a mark at the edge, so nothing plays unseen.
                 let above = seq.notes[seq.edit].filter { $0.note >= l.base + l.rollRows }, below = seq.notes[seq.edit].filter { $0.note < l.base }
                 for n in above { ctx.fill(Path(CGRect(x: left + CGFloat(n.step) * cellW + 1, y: l.rollTop - 3, width: max(2, cellW - 2), height: 2)), with: .color(synth)) }
                 for n in below { ctx.fill(Path(CGRect(x: left + CGFloat(n.step) * cellW + 1, y: size.height - 2, width: max(2, cellW - 2), height: 2)), with: .color(synth)) }
+
+                if let band = seq.marquee {
+                    ctx.fill(Path(band), with: .color(.yellow.opacity(0.12)))
+                    ctx.stroke(Path(band), with: .color(.yellow.opacity(0.9)), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                }
 
                 // The playhead, only over the pattern that is sounding.
                 if let p = seq.playhead() {

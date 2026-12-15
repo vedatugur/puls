@@ -71,7 +71,12 @@ synth'in nota ızgarası, ikisi aynı ölçü cetvelinde.
 - **KAYIT** açıkken dizi dönerken pad'lerden, klavyeden ya da MIDI'den çaldığın en yakın 1/16'ya yazılır.
 - Dört desen (A, B, C, D), her biri 1, 2 ya da 4 ölçü. Çalarken başka bir desene basarsan, çalan
   desenin sonunda ona geçer.
-- **GERİ AL** son değişikliği ya da son kayıt turunu geri alır.
+- **GERİ AL** son değişikliği ya da son kayıt turunu geri alır (⌘Z).
+- **ÇİZ** aracında bir notayı gövdesinden tutup taşır, sağ ucundan tutup uzatır ya da kısaltırsın.
+- **SEÇ** aracında sürükleyerek çerçeve içine alır ya da tek tek tıklarsın (Shift ekler; ⌘A hepsi).
+  Seçilenler birlikte taşınır (sürükle ya da ok tuşları; Shift ile bir vuruş, yukarı ve aşağı notaları
+  inceltir ve kalınlaştırır), **UZAT / KISALT** ile boyları değişir, **ÇOĞALT** (⌘D) hemen ardına bir kez
+  daha koyar, ⌘C kopyalar, ⌘V son tıkladığın adıma yapıştırır, Delete siler.
 
 ## Kod ve Claude
 

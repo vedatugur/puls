@@ -174,6 +174,31 @@ enum SelfTest {
             check("sequencer saves", seq.steps(0) == 32 && drums.step(0, 0, 28) == 100 && seq.notes[0].count == 2 && drums.step(1, 4, 12) == 100,
                   "A \(seq.steps(0)) adım, \(seq.notes[0].count) nota")
             app.pads.setRunning(false)
+            // Selection: everything picked moves together and stops at the edge, is repeated after
+            // itself, stretched, copied and pasted where the pointer last was, and deleted.
+            seq.state = SeqState()
+            seq.setBars(2)
+            seq.setDrum(0, 0, 100); seq.setDrum(0, 4, 100)
+            seq.addNote(note: 45, step: 2, length: 2); seq.addNote(note: 48, step: 6, length: 1)
+            seq.selectAll()
+            let picked = seq.selectionCount
+            seq.moveSelection(steps: 3, semitones: 2)
+            func has(_ note: Int, _ step: Int, _ length: Int? = nil) -> Bool { seq.notes[0].contains { $0.note == note && $0.step == step && (length == nil || $0.length == length) } }
+            let moved = drums.step(0, 0, 3) > 0 && drums.step(0, 0, 7) > 0 && drums.step(0, 0, 0) == 0 && has(47, 5, 2) && has(50, 9, 1)
+            seq.moveSelection(steps: -99, semitones: -2)
+            let stopped = drums.step(0, 0, 0) > 0 && drums.step(0, 0, 4) > 0 && has(45, 2) && has(48, 6) && seq.selectionCount == 4
+            seq.duplicateSelection()
+            let doubled = drums.step(0, 0, 8) > 0 && drums.step(0, 0, 12) > 0 && has(45, 10) && has(48, 14) && seq.notes[0].count == 4 && seq.selectionCount == 4
+            seq.stretchSelection(2)
+            let stretched = has(45, 10, 4) && has(48, 14, 3) && has(45, 2, 2)
+            seq.copySelection()
+            seq.cursor = 20
+            seq.paste()
+            let pasted = drums.step(0, 0, 20) > 0 && drums.step(0, 0, 24) > 0 && has(45, 22, 4) && has(48, 26, 3) && seq.notes[0].count == 6
+            seq.deleteSelection()
+            let deleted = drums.step(0, 0, 20) == 0 && drums.step(0, 0, 24) == 0 && seq.notes[0].count == 4 && !seq.hasSelection && drums.step(0, 0, 8) > 0
+            check("sequencer selection", picked == 4 && moved && stopped && doubled && stretched && pasted && deleted,
+                  "seçili \(picked), taşıma \(moved), kenarda durma \(stopped), çoğaltma \(doubled), uzatma \(stretched), yapıştırma \(pasted), silme \(deleted)")
             seq.state = SeqState()
             advance(beats: 1)
         }

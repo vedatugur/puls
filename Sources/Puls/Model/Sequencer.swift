@@ -80,6 +80,7 @@ final class Sequencer {
         guard p >= 0, p < DrumMachine.patternCount else { return }
         edit = p
         drums.editPattern = p
+        clearSelection()
         app.pads.gridVersion += 1
         if p == drums.pattern {
             // Back to the one that is playing: a change that was waiting is called off.
@@ -179,6 +180,22 @@ final class Sequencer {
         app.saveSoon()
     }
 
+    /// Moves one note to another step and pitch; answers where it ended up.
+    @discardableResult
+    func moveNote(_ index: Int, toStep step: Int, note pitch: Int) -> Int {
+        guard index < notes[edit].count else { return index }
+        var n = notes[edit][index]
+        let length = steps(edit)
+        n.step = max(0, min(length - 1, step))
+        n.note = max(0, min(127, pitch))
+        n.length = min(n.length, length - n.step)
+        notes[edit].remove(at: index)
+        notes[edit].removeAll { $0.note == n.note && $0.step == n.step }
+        notes[edit].append(n)
+        app.saveSoon()
+        return notes[edit].count - 1
+    }
+
     func removeNote(_ index: Int) {
         guard index < notes[edit].count else { return }
         notes[edit].remove(at: index)
@@ -193,6 +210,158 @@ final class Sequencer {
     /// Plays a note once, to hear what a row of the roll is.
     func audition(note: Int) {
         app.mixer.synth.schedule(note: note, velocity: 0.8, at: app.mixer.transport, length: 0.4)
+    }
+
+    // MARK: Selection
+
+    /// What a press on the grid does: put and take away (draw), or pick things to move, copy and delete (select).
+    enum Tool { case draw, select }
+    var tool = Tool.draw
+    /// Bumped whenever the selection changes, so the buttons that act on it show and hide.
+    private(set) var selectionCount = 0
+    /// Selected drum hits (pad * 1000 + step) and synth notes (note * 1000 + step) of the pattern on screen.
+    @ObservationIgnored private(set) var selectedHits: Set<Int> = []
+    @ObservationIgnored private(set) var selectedNotes: Set<Int> = []
+    /// The rubber band being dragged, in the grid's own points.
+    @ObservationIgnored var marquee: CGRect?
+    /// The step last pressed on: where a paste lands.
+    @ObservationIgnored var cursor = 0
+    @ObservationIgnored private var clipboard: (hits: [(pad: Int, step: Int, vel: UInt8)], notes: [SeqNote])?
+
+    static func key(_ row: Int, _ step: Int) -> Int { row * 1000 + step }
+    func isSelected(hit pad: Int, _ step: Int) -> Bool { selectedHits.contains(Sequencer.key(pad, step)) }
+    func isSelected(_ n: SeqNote) -> Bool { selectedNotes.contains(Sequencer.key(n.note, n.step)) }
+    var hasSelection: Bool { selectionCount > 0 }
+    var canPaste: Bool { clipboard != nil }
+
+    func select(hits: Set<Int>, notes: Set<Int>) {
+        selectedHits = hits
+        selectedNotes = notes
+        let count = hits.count + notes.count
+        if count != selectionCount { selectionCount = count }
+    }
+
+    func clearSelection() { select(hits: [], notes: []) }
+
+    func selectAll() {
+        var hits: Set<Int> = []
+        for pad in 0..<DrumMachine.padCount { for step in 0..<steps(edit) where drum(pad, step) > 0 { hits.insert(Sequencer.key(pad, step)) } }
+        select(hits: hits, notes: Set(notes[edit].map { Sequencer.key($0.note, $0.step) }))
+    }
+
+    /// Adds one thing to the selection, or with `only` makes it the whole selection.
+    func pick(hit pad: Int, _ step: Int, only: Bool) {
+        let k = Sequencer.key(pad, step)
+        select(hits: only ? [k] : selectedHits.union([k]), notes: only ? [] : selectedNotes)
+    }
+
+    func pick(note: SeqNote, only: Bool) {
+        let k = Sequencer.key(note.note, note.step)
+        select(hits: only ? [] : selectedHits, notes: only ? [k] : selectedNotes.union([k]))
+    }
+
+    /// Moves everything selected by a number of steps, and the notes by a number of semitones. The
+    /// move is cut short where something would leave the pattern, so the selection keeps its shape.
+    @discardableResult
+    func moveSelection(steps dx: Int, semitones dy: Int = 0) -> Bool {
+        guard hasSelection, dx != 0 || dy != 0 else { return false }
+        let length = steps(edit)
+        let hits = selectedHits.map { (pad: $0 / 1000, step: $0 % 1000) }
+        let picked = notes[edit].filter { isSelected($0) }
+        let lows = hits.map(\.step) + picked.map(\.step), highs = hits.map(\.step) + picked.map(\.step)
+        guard let lowest = lows.min(), let highest = highs.max() else { return false }
+        let dx = max(-lowest, min(length - 1 - highest, dx))
+        let dy = picked.isEmpty ? 0 : max(-(picked.map(\.note).min() ?? 0), min(127 - (picked.map(\.note).max() ?? 127), dy))
+        guard dx != 0 || dy != 0 else { return false }
+        // Drum hits: lift them all, then put them down, so they can pass through each other.
+        let lifted = hits.map { (pad: $0.pad, step: $0.step, vel: drum($0.pad, $0.step)) }
+        for h in lifted { drums.setStep(edit, h.pad, h.step, 0) }
+        for h in lifted { drums.setStep(edit, h.pad, h.step + dx, h.vel) }
+        // Notes: the same, and a note already sitting where one lands gives way.
+        var rest = notes[edit].filter { !isSelected($0) }
+        var moved: [SeqNote] = []
+        for var n in picked {
+            n.step += dx; n.note += dy
+            n.length = min(n.length, length - n.step)
+            rest.removeAll { $0.note == n.note && $0.step == n.step }
+            moved.append(n)
+        }
+        notes[edit] = rest + moved
+        select(hits: Set(lifted.map { Sequencer.key($0.pad, $0.step + dx) }), notes: Set(moved.map { Sequencer.key($0.note, $0.step) }))
+        app.pads.gridVersion += 1
+        app.saveSoon()
+        return true
+    }
+
+    func deleteSelection() {
+        guard hasSelection else { return }
+        pushUndo()
+        for k in selectedHits { drums.setStep(edit, k / 1000, k % 1000, 0) }
+        notes[edit].removeAll { isSelected($0) }
+        clearSelection()
+        app.pads.gridVersion += 1
+        app.saveSoon()
+    }
+
+    /// Makes the selected notes longer or shorter by a number of steps.
+    func stretchSelection(_ d: Int) {
+        guard !selectedNotes.isEmpty, d != 0 else { return }
+        pushUndo()
+        let length = steps(edit)
+        for i in notes[edit].indices where isSelected(notes[edit][i]) {
+            notes[edit][i].length = max(1, min(length - notes[edit][i].step, notes[edit][i].length + d))
+        }
+        app.saveSoon()
+    }
+
+    private func gather() -> (hits: [(pad: Int, step: Int, vel: UInt8)], notes: [SeqNote]) {
+        (selectedHits.map { (pad: $0 / 1000, step: $0 % 1000, vel: drum($0 / 1000, $0 % 1000)) }, notes[edit].filter { isSelected($0) })
+    }
+
+    func copySelection() {
+        guard hasSelection else { return }
+        clipboard = gather()
+    }
+
+    /// Puts copied things down so that the earliest of them starts at a step; what would fall past the
+    /// end of the pattern is left out. What was put down becomes the selection.
+    private func put(_ items: (hits: [(pad: Int, step: Int, vel: UInt8)], notes: [SeqNote]), at step: Int) {
+        guard let first = (items.hits.map(\.step) + items.notes.map(\.step)).min() else { return }
+        pushUndo()
+        let length = steps(edit), shift = step - first
+        var hits: Set<Int> = [], keys: Set<Int> = []
+        for h in items.hits where h.step + shift >= 0 && h.step + shift < length {
+            drums.setStep(edit, h.pad, h.step + shift, h.vel)
+            hits.insert(Sequencer.key(h.pad, h.step + shift))
+        }
+        for var n in items.notes where n.step + shift >= 0 && n.step + shift < length {
+            n.step += shift
+            n.length = min(n.length, length - n.step)
+            notes[edit].removeAll { $0.note == n.note && $0.step == n.step }
+            notes[edit].append(n)
+            keys.insert(Sequencer.key(n.note, n.step))
+        }
+        select(hits: hits, notes: keys)
+        app.pads.gridVersion += 1
+        app.saveSoon()
+    }
+
+    /// Pastes what was copied at the step last pressed on.
+    func paste() {
+        guard let clipboard else { return }
+        put(clipboard, at: min(cursor, steps(edit) - 1))
+    }
+
+    /// Repeats the selection right after itself, on the next beat line after its end.
+    func duplicateSelection() {
+        guard hasSelection else { return }
+        let items = gather()
+        let starts = items.hits.map(\.step) + items.notes.map(\.step)
+        let ends = items.hits.map { $0.step + 1 } + items.notes.map { $0.step + $0.length }
+        guard let first = starts.min(), let end = ends.max() else { return }
+        let span = max(4, ((end - first + 3) / 4) * 4)
+        guard first + span < steps(edit) else { return }
+        put(items, at: first + span)
     }
 
     // MARK: Undo
@@ -213,6 +382,7 @@ final class Sequencer {
         bars[last.pattern] = last.bars
         drums.lengths[last.pattern] = Int32(last.bars * DrumMachine.stepCount)
         canUndo = !undoStack.isEmpty
+        clearSelection()
         app.pads.gridVersion += 1
         app.saveSoon()
     }

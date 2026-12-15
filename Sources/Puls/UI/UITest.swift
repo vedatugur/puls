@@ -268,6 +268,37 @@ enum UITest {
         }
         steps.append { check("dizi: notaya tıkla, kalkar", seq.notes[0].isEmpty, "\(seq.notes[0].count) nota") }
         steps.append { seq.undo(); check("dizi: geri al", seq.notes[0].count == 1, "\(seq.notes[0].count) nota") }
+        // Carrying one note by its body: three steps later and two rows up.
+        steps.append {
+            guard let from = grid.noteRect(SeqNote(step: 3, length: 1, note: 40)), let to = grid.noteRect(SeqNote(step: 6, length: 1, note: 42)) else { return }
+            send(.leftMouseDown, at(from)); send(.leftMouseDragged, at(to)); send(.leftMouseUp, at(to))
+        }
+        steps.append {
+            let n = seq.notes[0].first
+            check("dizi: notayı gövdesinden taşı", seq.notes[0].count == 1 && n?.note == 42 && n?.step == 5 && n?.length == 4, "nota \(n?.note ?? -1) adım \(n?.step ?? -1) uzunluk \(n?.length ?? -1)")
+        }
+        // The select tool: a rubber band over two kicks and the note picks all three; dragging one of them carries them all.
+        steps.append {
+            seq.setDrum(0, 0, 100); seq.setDrum(0, 8, 100)
+            seq.tool = .select
+            let row = grid.pads.firstIndex(of: 0) ?? 0
+            // From an empty cell in the lane above the kicks down to the row under the note.
+            let a = grid.drumRect(row: max(0, row - 1), step: 0), b = grid.noteRect(SeqNote(step: 8, length: 1, note: 41)) ?? .zero
+            let from = CGPoint(x: seq.canvasFrame.minX + (a.minX + 1) * scale, y: seq.canvasFrame.minY + (a.minY + 1) * scale)
+            send(.leftMouseDown, from); send(.leftMouseDragged, at(b)); send(.leftMouseUp, at(b))
+        }
+        steps.append { check("dizi: çerçeveyle seç", seq.selectionCount == 3, "\(seq.selectionCount) seçili") }
+        steps.append {
+            let row = grid.pads.firstIndex(of: 0) ?? 0
+            let from = at(grid.drumRect(row: row, step: 8)), to = at(grid.drumRect(row: row, step: 10))
+            send(.leftMouseDown, from); send(.leftMouseDragged, to); send(.leftMouseUp, to)
+        }
+        steps.append {
+            let n = seq.notes[0].first
+            check("dizi: seçileni birlikte taşı", seq.drum(0, 2) > 0 && seq.drum(0, 10) > 0 && seq.drum(0, 0) == 0 && n?.step == 7 && seq.selectionCount == 3,
+                  "kick 2 ve 10: \(seq.drum(0, 2) > 0 && seq.drum(0, 10) > 0), nota adım \(n?.step ?? -1)")
+            seq.tool = .draw
+        }
         steps.append { seq.state = SeqState(); seq.open = false }
 
         steps.append {

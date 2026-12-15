@@ -205,6 +205,32 @@ final class Keys {
             if e.keyCode == 1 { CodePanel.save(AppModel.shared); return true }
             if e.keyCode == 36 { AppModel.shared.scripts.run(); return true }
         }
+        // With the sequencer open and something picked in it, the editing keys act on the selection.
+        let seq = AppModel.shared.seq
+        if seq.open, e.type == .keyDown, !(NSApp.keyWindow?.firstResponder is NSTextView), AppModel.shared.stage.uiVisible {
+            let command = e.modifierFlags.intersection([.command, .control, .option]) == .command
+            let shift = e.modifierFlags.contains(.shift)
+            if command {
+                switch e.keyCode {
+                case 0: seq.tool = .select; seq.selectAll(); return true                 // ⌘A
+                case 8: if seq.hasSelection { seq.copySelection(); return true }         // ⌘C
+                case 9: if seq.canPaste { seq.paste(); return true }                     // ⌘V
+                case 2: if seq.hasSelection { seq.duplicateSelection(); return true }    // ⌘D
+                case 6: if seq.canUndo { seq.undo(); return true }                       // ⌘Z
+                default: break
+                }
+            } else if seq.hasSelection, e.modifierFlags.intersection([.command, .control, .option]).isEmpty {
+                switch e.keyCode {
+                case 51, 117: seq.deleteSelection(); return true
+                case 123: if !e.isARepeat { seq.pushUndo() }; seq.moveSelection(steps: shift ? -4 : -1); return true
+                case 124: if !e.isARepeat { seq.pushUndo() }; seq.moveSelection(steps: shift ? 4 : 1); return true
+                case 126: if !e.isARepeat { seq.pushUndo() }; seq.moveSelection(steps: 0, semitones: shift ? 12 : 1); return true
+                case 125: if !e.isARepeat { seq.pushUndo() }; seq.moveSelection(steps: 0, semitones: shift ? -12 : -1); return true
+                case 53: seq.clearSelection(); return true
+                default: break
+                }
+            }
+        }
         if let window = NSApp.keyWindow, window.firstResponder is NSTextView {
             // Esc leaves the text field: the keys play the synth again.
             if e.type == .keyDown, e.keyCode == 53 { window.makeFirstResponder(nil); return true }

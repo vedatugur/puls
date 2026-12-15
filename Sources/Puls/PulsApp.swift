@@ -97,6 +97,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         if args.contains("--link") { AppModel.shared.link.enabled = true }
+        // Flags for looking at a screen are written `--tab=sahne`: a value standing on its own
+        // ("sahne") is taken by the system for a file to open, and the window then never appears.
+        func value(_ flag: String) -> String? { args.first { $0.hasPrefix(flag + "=") }.map { String($0.dropFirst(flag.count + 1)) } }
+        if let name = value("--tab") {
+            let wanted = ["kitaplik": AppModel.Tab.library, "sahne": .stage, "kod": .code, "midi": .midi, "ayar": .settings]
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { if let t = wanted[name] { AppModel.shared.tab = t } }
+        }
+        if let name = value("--pads") {
+            let wanted = ["dizi": PadsModel.Mode.steps, "davul": .drum, "fx": .fx, "sahne": .stage]
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { if let m = wanted[name] { AppModel.shared.pads.mode = m } }
+        }
         if let i = args.firstIndex(of: "--bpm"), i + 1 < args.count, let bpm = Double(args[i + 1]) { AppModel.shared.setManualBPM(bpm) }
         if let i = args.firstIndex(of: "--width"), i + 1 < args.count, let width = Double(args[i + 1]) {
             // A narrower window, to look at the surface when it is drawn scaled down.

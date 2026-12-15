@@ -77,6 +77,11 @@ struct PadsView: View {
                         x += 7
                     }
                 } else {
+                    // On the effects face every pad says which unit it belongs to.
+                    if pads.mode == .fx {
+                        ctx.draw(ctx.resolve(Text("FX \(pad / 4 + 1)").font(Theme.mono(8.5, .bold)).foregroundStyle(ink.opacity(0.75))),
+                                 at: CGPoint(x: rect.minX + 6, y: rect.minY + 5), anchor: .topLeading)
+                    }
                     // In drum mode the sound the step view edits wears a ring.
                     if pads.mode == .drum, pad == pads.selected {
                         ctx.stroke(Path(roundedRect: rect.insetBy(dx: 3, dy: 3), cornerRadius: 7, style: .continuous), with: .color(.white.opacity(0.55)), lineWidth: 1)
@@ -94,6 +99,22 @@ struct PadsView: View {
     @ViewBuilder private var controls: some View {
         let pads = app.pads
         HStack(spacing: 4) {
+            if pads.mode == .fx {
+                // Nothing here plays: the row holds what is useful on this face instead.
+                Chip(text: "HEPSİNİ KAPAT") {
+                    for unit in app.fx.indices { for slot in 0..<3 { app.setSlot(unit, slot, on: false) } }
+                }
+                .fixedSize().help("Dört ünitedeki bütün efektleri kapat")
+                Text("ayarları FX panellerinde").font(.system(size: 9.5, weight: .medium)).foregroundStyle(Theme.faint).lineLimit(1)
+                Spacer(minLength: 0)
+            } else if pads.mode == .stage {
+                Text("GEÇİŞ").font(Theme.label(8.5)).foregroundStyle(Theme.faint)
+                Segments(options: ["0", "1", "2", "4", "8", "16"], selected: [0, 1, 2, 4, 8, 16].firstIndex(of: Int(app.snapshots.morphBeats)) ?? 2, tint: .white) {
+                    app.snapshots.morphBeats = Double([0, 1, 2, 4, 8, 16][$0])
+                }
+                .help("Bir ana kaç vuruşta geçilsin: 0 anında, 8 iki ölçüde kayarak")
+                Text("vuruş").font(.system(size: 9.5, weight: .medium)).foregroundStyle(Theme.faint)
+            } else {
             Pad(trigger: pads.run, label: pads.running ? "■ DUR" : "▶ ÇAL").frame(width: 50)
                 .help("Diziyi döndür ya da durdur; tempoyu çalan deck'ten alır")
             if pads.mode == .steps {
@@ -111,6 +132,7 @@ struct PadsView: View {
                     .help("Açıkken basılı tutulan davul pad'i tempoya kilitli tekrar eder")
                 Segments(options: PadsModel.repeatNames, selected: pads.repeatRate, tint: .white) { pads.setRepeat(rate: $0) }
                     .help("Tekrarın hızı")
+            }
             }
         }
     }

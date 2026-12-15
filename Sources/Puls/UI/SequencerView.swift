@@ -140,8 +140,8 @@ struct SequencerView: View {
                 ForEach(0..<DrumMachine.patternCount, id: \.self) { p in
                     if p != seq.edit { Button("Desen \(Sequencer.patternNames[p])'ye kopyala") { seq.copy(to: p) } }
                 }
-            } label: { Text("KOPYALA").font(Theme.label(9.5)).foregroundStyle(Theme.text) }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            } label: { MenuChip(text: "KOPYALA") }
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
                 .help("Ekrandaki deseni başka bir desene kopyala")
             Chip(text: "GERİ AL") { seq.undo() }.fixedSize().opacity(seq.canUndo ? 1 : 0.4).help("Son değişikliği ya da son kayıt turunu geri al")
             Chip(text: "SİL") { seq.clear() }.fixedSize().help("Ekrandaki deseni boşalt (GERİ AL ile döner)")

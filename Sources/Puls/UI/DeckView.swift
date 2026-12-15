@@ -20,7 +20,7 @@ struct WaveformView: View {
         GeometryReader { geo in
             // Sixty times a second while the track moves (playing, or dragged by hand); a stopped deck
             // only needs to keep up with a jump or a change of zoom.
-            Drawn(fps: model.playing || dragStart != nil ? 60 : 10, paused: model.analysis == nil) { ctx, size, _ in Debug.drew(); draw(&ctx, size) }
+            Drawn(fps: model.playing || dragStart != nil ? 60 : 10) { ctx, size, _ in Debug.drew(); draw(&ctx, size) }
             .spot(model.index == 0 ? "deckA.wave" : "deckB.wave")
             .contentShape(Rectangle())
             .gesture(
@@ -48,8 +48,12 @@ struct WaveformView: View {
     private func draw(_ ctx: inout GraphicsContext, _ size: CGSize) {
         let w = size.width, h = size.height, mid = h / 2
         guard let an = model.analysis, !an.low.isEmpty else {
-            ctx.draw(Text(model.loading ? "Yükleniyor…" : "Parçayı buraya sürükle").font(Theme.label(11)).foregroundStyle(Theme.faint),
-                     at: CGPoint(x: w / 2, y: mid))
+            ctx.draw(Text(model.loading ? "Yükleniyor…" : "Parçayı buraya sürükle").font(Theme.label(12)).foregroundStyle(Theme.dim),
+                     at: CGPoint(x: w / 2, y: mid - 8))
+            if !model.loading {
+                ctx.draw(Text("ya da KİTAPLIK'tan seç · denemek için sağ üstteki DEMO PARÇA").font(Theme.label(9)).foregroundStyle(Theme.faint),
+                         at: CGPoint(x: w / 2, y: mid + 10))
+            }
             return
         }
         let deck = model.deck

@@ -765,3 +765,15 @@ struct DrawingBoard: View {
         }
     }
 }
+
+/// The label of a menu, drawn like a `Chip` so it reads as something to press.
+struct MenuChip: View {
+    let text: String
+    var body: some View {
+        Text(text + " ▾").font(Theme.label(9.5)).lineLimit(1).foregroundStyle(Theme.text)
+            .padding(.horizontal, 7).frame(maxHeight: .infinity).frame(minWidth: 22)
+            .background(RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(0.08)))
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.white.opacity(0.16), lineWidth: 1))
+            .contentShape(Rectangle())
+    }
+}

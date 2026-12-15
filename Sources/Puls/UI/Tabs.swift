@@ -164,39 +164,56 @@ struct StagePanel: View {
             .id(reloadCount)
 
             HStack(spacing: 8) {
-                Text("OTOMATİK GEÇİŞ").font(Theme.label(8.5)).foregroundStyle(Theme.faint)
+                Text("OTOMATİK GEÇİŞ").font(Theme.label(8.5)).foregroundStyle(Theme.faint).fixedSize()
                 Segments(options: ["KAPALI", "8", "16", "32"], selected: [0, 8, 16, 32].firstIndex(of: stage.autoBars) ?? 0, tint: Zone.stage.color) {
                     stage.autoBars = [0, 8, 16, 32][$0]
                 }
-                .help("Kaç ölçüde bir sahne değişsin")
-                Spacer()
-                Chip(text: stage.stageWindowOpen ? "SAHNE PENCERESİNİ KAPAT" : "SAHNEYİ AYRI EKRANA VER", on: stage.stageWindowOpen, tint: Zone.stage.color) {
-                    StageWindow.shared.toggle()
-                }
-                Pad(trigger: app.hideUI, label: "ARAYÜZÜ GİZLE").frame(width: 104)
-                    .help("Tab tuşu da aynısını yapar")
+                .frame(width: 190)
+                .help("Kaç ölçüde bir sahne kendiliğinden değişsin")
+                Text(stage.autoBars == 0 ? "sahne sabit kalır" : "ölçüde bir değişir")
+                    .font(.system(size: 9.5, weight: .medium)).foregroundStyle(Theme.dim).lineLimit(1)
+                Spacer(minLength: 0)
             }
             .frame(height: 22)
 
-            HStack(alignment: .top, spacing: 6) {
-                VStack(spacing: 2) {
-                    Knob(param: stage.dim, size: 34)
-                    Knob(param: stage.bright, size: 34)
+            // The look: two knobs for the whole picture, then eight macros. Rows and cells are laid out
+            // by hand, each with its share of the width, so nothing can slide over its neighbour.
+            HStack(alignment: .top, spacing: 8) {
+                VStack(spacing: 4) {
+                    Text("GENEL").font(Theme.label(8)).tracking(0.8).foregroundStyle(Theme.faint)
+                    Knob(param: stage.dim, size: 34).help("Arka planın ne kadar karartılacağı: düğmeler okunaklı kalsın diye")
+                    Knob(param: stage.bright, size: 34).help("Görselin genel parlaklığı")
                 }
+                .frame(width: 48)
                 Rectangle().fill(Theme.stroke).frame(width: 1)
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
-                    ForEach(stage.macros) { macroCell($0) }
+                VStack(spacing: 4) {
+                    Text("MAKROLAR  ·  her düğmenin altına iki sinyal bağlanır: ses, vuruş ya da başka bir düğme")
+                        .font(Theme.label(8)).tracking(0.3).foregroundStyle(Theme.faint).lineLimit(1).minimumScaleFactor(0.7)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    ForEach(0..<2, id: \.self) { row in
+                        HStack(spacing: 6) {
+                            ForEach(0..<4, id: \.self) { col in
+                                if row * 4 + col < stage.macros.count {
+                                    macroCell(stage.macros[row * 4 + col]).frame(maxWidth: .infinity, maxHeight: .infinity)
+                                } else {
+                                    Color.clear.frame(maxWidth: .infinity)
+                                }
+                            }
+                        }
+                    }
                 }
+                .frame(maxWidth: .infinity)
             }
-            .frame(maxHeight: .infinity, alignment: .top)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
 
             HStack(spacing: 6) {
-                Text("Her makroya iki sinyal bağlanır: ses, vuruş ya da herhangi bir düğme.")
-                    .font(Theme.label(8.5)).foregroundStyle(Theme.faint).lineLimit(1)
-                Spacer()
-                Chip(text: "SAHNE KLASÖRÜ") { StageRenderer.shared.openScenesFolder() }
-                    .help("Kendi sahneni .metal dosyası olarak ekle")
-                Chip(text: "YENİDEN YÜKLE") { StageRenderer.shared.loadScenes(); reloadCount += 1 }
+                Text("Kendi sahneni .metal dosyası olarak klasöre koy, sonra yeniden yükle.")
+                    .font(Theme.label(8.5)).foregroundStyle(Theme.faint).lineLimit(1).minimumScaleFactor(0.7)
+                Spacer(minLength: 4)
+                Chip(text: "SAHNE KLASÖRÜ") { StageRenderer.shared.openScenesFolder() }.fixedSize()
+                    .help("Sahne dosyalarının durduğu klasörü Finder'da açar")
+                Chip(text: "YENİDEN YÜKLE") { StageRenderer.shared.loadScenes(); reloadCount += 1 }.fixedSize()
+                    .help("Klasördeki sahneleri uygulamayı kapatmadan yeniden derler")
             }
             .frame(height: 20)
             if let bad = scenes.first(where: { $0.error != nil }) {
@@ -205,20 +222,20 @@ struct StagePanel: View {
         }
     }
 
+    /// One macro: its knob, and under it the two signals that move it, each with how much.
     private func macroCell(_ m: Macro) -> some View {
-        HStack(spacing: 4) {
-            Knob(param: m.knob, size: 32).help(m.hint)
-            VStack(spacing: 3) {
-                ForEach(0..<2, id: \.self) { i in
-                    VStack(spacing: 1) {
-                        sourceMenu(m, i)
-                        MiniSlider(value: m.mods[i].amount, tint: Zone.stage.color) { m.mods[i].amount = $0 }.frame(height: 5)
-                            .opacity(m.mods[i].source.isEmpty ? 0.3 : 1)
-                    }
+        VStack(spacing: 3) {
+            Knob(param: m.knob, size: 30).help(m.hint)
+            ForEach(0..<2, id: \.self) { i in
+                VStack(spacing: 1) {
+                    sourceMenu(m, i)
+                    MiniSlider(value: m.mods[i].amount, tint: Zone.stage.color) { m.mods[i].amount = $0 }.frame(height: 5)
+                        .opacity(m.mods[i].source.isEmpty ? 0.25 : 1)
+                        .help("Bu sinyal düğmeyi ne kadar oynatsın: sağa artırır, sola ters çevirir, çift tık sıfırlar")
                 }
             }
         }
-        .padding(4)
+        .padding(.horizontal, 5).padding(.vertical, 4)
         .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.04)))
     }
 
@@ -238,13 +255,14 @@ struct StagePanel: View {
                 }
             }
         } label: {
-            Text(StageModel.signalName(m.mods[i].source)).font(Theme.label(8.5)).lineLimit(1)
-                .foregroundStyle(m.mods[i].source.isEmpty ? Theme.faint : Theme.text)
+            Text(m.mods[i].source.isEmpty ? "+ sinyal" : StageModel.signalName(m.mods[i].source)).font(Theme.label(8.5)).lineLimit(1)
+                .foregroundStyle(m.mods[i].source.isEmpty ? Theme.faint : Zone.stage.color)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .frame(height: 13)
+        .help(m.mods[i].source.isEmpty ? "Bu düğmeyi oynatacak bir sinyal seç: ses, vuruş ya da başka bir düğme" : "Bağlı sinyal; değiştirmek ya da kaldırmak için tıkla")
     }
 
     private func pick(_ m: Macro, _ i: Int, _ id: String) {
@@ -362,9 +380,18 @@ struct SettingsPanel: View {
                     Text("Ses yükü %\(Int(app.mixer.renderLoad * 100))").font(Theme.mono(9.5)).foregroundStyle(Theme.dim)
                 }
             }
-            if app.recording || !app.recordPath.isEmpty {
-                Text((app.recording ? "Kaydediliyor: " : "Son kayıt: ") + app.recordPath)
+            HStack(spacing: 8) {
+                Text("KAYITLAR").font(Theme.label(9)).foregroundStyle(Theme.dim).frame(width: 70, alignment: .leading)
+                Text(app.recording ? "Kaydediliyor: " + (app.recordPath as NSString).lastPathComponent
+                     : (app.recordPath.isEmpty ? "REC çıkan sesi Müzik › Puls klasörüne kaydeder" : "Son kayıt: " + (app.recordPath as NSString).lastPathComponent))
                     .font(Theme.mono(9)).foregroundStyle(app.recording ? Color.red : Theme.faint).lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 4)
+                Chip(text: "KLASÖRÜ AÇ") {
+                    let dir = FileManager.default.urls(for: .musicDirectory, in: .userDomainMask)[0].appendingPathComponent("Puls", isDirectory: true)
+                    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                    NSWorkspace.shared.open(dir)
+                }
+                .fixedSize().frame(height: 20).help("Kayıtların durduğu klasörü Finder'da açar")
             }
             Divider().overlay(Theme.stroke)
             Text("KISAYOLLAR").font(Theme.label(8.5)).tracking(0.8).foregroundStyle(Theme.faint)
@@ -376,6 +403,10 @@ struct SettingsPanel: View {
                 shortcut("←  →", "Crossfader")
                 shortcut("[  ]", "Önceki / sonraki sahne")
                 shortcut("Tab", "Arayüzü gizle / göster")
+                shortcut("Esc", "Yazı alanından çık: klavye yeniden synth'i çalar")
+                shortcut("⌘S   ⌘↩", "KOD: kaydet / başlat")
+                shortcut("iki parmakla kaydır", "İmlecin altındaki düğmeyi ya da fader'ı çevirir")
+                shortcut("Shift + sürükle,  çift tık", "İnce ayar,  varsayılana dön")
             }
             Spacer(minLength: 0)
         }

@@ -18,8 +18,8 @@ final class PadsModel {
             switch self {
             case .steps: "Seçili sesin 16 adımı: yanan adım çalar, her satır bir vuruş"
             case .drum: "Her pad bir ses. Pad'in altına vurdukça sert çalar"
-            case .fx: "Her satır bir efekt ünitesi; sağdaki pad üçünü birden açar"
-            case .stage: "Üst sıra sahneler, diğerleri kayıtlı anlar"
+            case .fx: "Her satır bir efekt ünitesi: bas, efekt açılır ya da kapanır"
+            case .stage: "Üst sıra sahneler; altındakiler kayıtlı anlar: bas, masa o hâle geçer"
             case .cue: ""
             }
         }
@@ -71,6 +71,10 @@ final class PadsModel {
     /// Steps read like text: the top-left pad is step 1.
     private func stepIndex(_ pad: Int) -> Int { (3 - pad / 4) * 4 + pad % 4 }
 
+    /// Which saved snapshot a pad of the stage face stands for: they read like text from the
+    /// second row down, under the row of scenes.
+    private func snapshotIndex(_ pad: Int) -> Int { (2 - pad / 4) * 4 + pad % 4 }
+
     /// The bar of the pattern the step pads show: the one the playhead is in, so a pattern
     /// longer than a bar can be followed and changed from the pads.
     var stepBar: Int { running && drums.pattern == drums.editPattern ? drums.currentStep / DrumMachine.stepCount : 0 }
@@ -82,13 +86,15 @@ final class PadsModel {
         case .fx:
             let unit = pad / 4, col = pad % 4
             guard unit < app.fx.count else { return "" }
-            return col < 3 ? app.fx[unit].slots[col].type.name : "FX\(unit + 1) HEPSİ"
+            return col < 3 ? app.fx[unit].slots[col].type.name : "HEPSİ"
         case .stage:
             if pad >= 12 {
                 let scenes = StageRenderer.shared.scenes
                 return pad - 12 < scenes.count ? scenes[pad - 12].name : ""
             }
-            return pad < app.snapshots.names.count ? app.snapshots.names[pad] : ""
+            let k = snapshotIndex(pad), count = app.snapshots.names.count
+            // The first free pad offers to keep the surface as it is now.
+            return k < count ? app.snapshots.names[k] : (k == count ? "+ KAYDET" : "")
         case .steps: return "\(stepIndex(pad) + 1)"
         }
     }
@@ -117,7 +123,8 @@ final class PadsModel {
             return (0..<3).allSatisfy { app.fx[unit].unit.slots[$0].on }
         case .stage:
             if pad >= 12 { return app.stage.scene == pad - 12 }
-            return pad < app.snapshots.names.count && app.snapshots.names[pad] == app.snapshots.last
+            let k = snapshotIndex(pad)
+            return k < app.snapshots.names.count && app.snapshots.names[k] == app.snapshots.last
         case .steps: return drums.step(selected, stepIndex(pad)) > 0
         }
     }
@@ -162,8 +169,15 @@ final class PadsModel {
                 let i = pad - 12
                 guard i < StageRenderer.shared.scenes.count else { return }
                 if i < app.sceneButtons.count { app.sceneButtons[i].press() } else { app.stage.scene = i }
-            } else if pad < app.snapshots.names.count {
-                app.snapshots.recall(app.snapshots.names[pad])
+            } else {
+                let k = snapshotIndex(pad), names = app.snapshots.names
+                if k < names.count {
+                    app.snapshots.recall(names[k])
+                } else if k == names.count {
+                    var n = names.count + 1
+                    while names.contains("An \(n)") { n += 1 }
+                    _ = app.snapshots.save("An \(n)")
+                }
             }
         case .steps:
             let step = min(drums.length(drums.editPattern) - 1, stepIndex(pad) + stepBar * DrumMachine.stepCount)

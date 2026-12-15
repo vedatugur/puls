@@ -239,10 +239,18 @@ struct CodePanel: View {
             .padding(3)
             .background(RoundedRectangle(cornerRadius: 8).fill(Color.black.opacity(0.3)))
             HStack(spacing: 3) {
-                Chip(text: "+") { files.create() }.help("Yeni dosya")
-                Chip(text: "+▢") { files.createFolder() }.help("Yeni klasör")
-                Chip(text: "İÇE") { files.importFiles() }.help("İçe aktar: performans dosyaları (.js) ve ayar anları (.json)")
-                Chip(text: "DIŞA") { files.exportCurrent() }.help("Açık dosyanın bir kopyasını dışa aktar")
+                Chip(text: "+ YENİ") { files.create() }.fixedSize().help("Yeni bir performans dosyası aç")
+                Menu {
+                    Button("Yeni klasör") { files.createFolder() }
+                    Divider()
+                    Button("İçe aktar… (.js dosyaları, .json anlar)") { files.importFiles() }
+                    Button("Açık dosyayı dışa aktar…") { files.exportCurrent() }
+                    Divider()
+                    Button("Klasörü Finder'da göster") { files.reveal() }
+                } label: { MenuChip(text: "DOSYA") }
+                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                    .help("Klasör aç, içe ya da dışa aktar, dosyaları Finder'da göster")
+                Spacer(minLength: 0)
             }
             .frame(height: 20)
         }
@@ -359,10 +367,11 @@ struct CodePanel: View {
             } else {
                 Chip(text: "+ AN") { naming = true }.help("Masanın şu anki hâlini ad vererek kaydet")
             }
+            Text("GEÇİŞ").font(Theme.label(8.5)).tracking(0.8).foregroundStyle(Theme.faint)
             Segments(options: ["0", "1", "2", "4", "8", "16"], selected: [0, 1, 2, 4, 8, 16].firstIndex(of: Int(store.morphBeats)) ?? 2, tint: .white) {
                 store.morphBeats = Double([0, 1, 2, 4, 8, 16][$0])
             }
-            .help("Bir ana kaç vuruşta geçilsin")
+            .help("Bir ana kaç vuruşta geçilsin: 0 anında, 8 iki ölçüde kayarak")
         }
     }
 

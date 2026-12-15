@@ -311,9 +311,9 @@ struct TopBar: View {
             .help("Ableton Link: aynı ağdaki Link uygulamalarıyla (Ableton Live, Traktor, başka bir Puls) tempo ve ölçü paylaşır. Sayı bağlı uygulama sayısıdır. Deck çalarken tempoyu Puls verir, deck çalmıyorken Puls ortak tempoyu izler.")
             if !app.decks[0].playing && !app.decks[1].playing {
                 HStack(spacing: 3) {
-                    Chip(text: "−") { app.setManualBPM(app.manualBPM - 1) }
-                    Chip(text: "+") { app.setManualBPM(app.manualBPM + 1) }
-                    Chip(text: "TAP") { app.tapTempo() }
+                    Chip(text: "−") { app.setManualBPM(app.manualBPM - 1) }.frame(width: 24).help("Tempoyu 1 BPM düşür")
+                    Chip(text: "+") { app.setManualBPM(app.manualBPM + 1) }.frame(width: 24).help("Tempoyu 1 BPM artır")
+                    Chip(text: "TAP") { app.tapTempo() }.fixedSize().help("Tempoyu vurarak ver: birkaç kez ritimle bas")
                 }
                 .frame(height: 22)
                 .help("Deck çalmıyorken arpej ve efektlerin tempoyu aldığı yer")

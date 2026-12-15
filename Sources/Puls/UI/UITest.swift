@@ -142,6 +142,28 @@ enum UITest {
             }
         } else { check("hot cue", false, "ekranda yeri yok") }
 
+        // No two knobs or faders may sit on top of each other, on any tab. (The stage tab's macros once did.)
+        func overlaps() -> [String] {
+            let shown = Registry.shared.params.values.filter { $0.frame.width > 0 }.sorted { $0.id < $1.id }
+            var found: [String] = []
+            for (i, a) in shown.enumerated() {
+                for b in shown[(i + 1)...] {
+                    let both = a.frame.intersection(b.frame)
+                    if !both.isNull, both.width > 2, both.height > 2 { found.append("\(a.id)+\(b.id)") }
+                }
+            }
+            return found
+        }
+        for tab in [AppModel.Tab.stage, .library, .midi, .settings, .code] {
+            steps.append { app.tab = tab }
+            for _ in 0..<6 { steps.append {} }
+            steps.append {
+                let bad = overlaps()
+                let count = Registry.shared.params.values.filter { $0.frame.width > 0 }.count
+                check("düğmeler üst üste binmiyor (\(tab.rawValue))", bad.isEmpty && count > 40, bad.isEmpty ? "\(count) kontrol" : bad.prefix(4).joined(separator: ", "))
+            }
+        }
+
         // The captions' layer covers the window exactly, so a highlight lands on what it names.
         steps.append {
             let o = Spots.shared.frames["tutor.overlay"] ?? .zero

@@ -190,6 +190,14 @@ bir bloğun üstüne bırakılabilir: ikisi yer değiştirir. Yeri küçük gele
 kullanılamayacak kadar küçülecekse takas reddedilir (örneğin pad'ler ince efekt şeridine sığmaz). Üst
 çubuktaki **GÖRÜNÜM** menüsü kurduğun düzeni adıyla saklar, geri çağırır ve varsayılana döndürür.
 
+## Eklentiler (Audio Unit)
+
+**EKLENTİ** sekmesi bu Mac'te kurulu Audio Unit'leri listeler (macOS'in kendi efekt ve enstrümanları
+dahil). **ENSTRÜMAN** satırına bir enstrüman seçersen klavye, arpej ve dizi Puls'un kendi synth'i yerine
+onu çalar. Altındaki satırlar her kanalın ve master'ın sesinin geçeceği efekt eklentisidir (kanalın
+EQ'sundan ve FX ünitelerinden önce). **PENCERE** eklentinin kendi ayar ekranını açar; seçimler ve
+eklentilerin ayarları oturumla birlikte saklanır. VST3 henüz yok.
+
 ## Kısa notlar
 
 - **V** tuşu ve SAHNE sekmesindeki düğme, kontrollerin arkasındaki görseli açıp kapatır.

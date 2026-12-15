@@ -589,6 +589,57 @@ enum SelfTest {
                   String(format: "enerji %.0f, bir dilim sonrasıyla fark %.1f", energy, difference))
         }
 
+        // Audio Unit plug-ins, tried with two that come with macOS: a delay as an insert echoes a burst
+        // a second later, and the system's instrument sounds when it is handed a note.
+        do {
+            func load(_ info: PluginInfo) -> PluginUnit? {
+                var result: PluginUnit?
+                var finished = false
+                AVAudioUnit.instantiate(with: info.description, options: []) { av, _ in
+                    if let av { result = try? PluginUnit(av: av, info: info, sampleRate: sr) }
+                    finished = true
+                }
+                let limit = Date().addingTimeInterval(10)
+                while !finished && Date() < limit { RunLoop.current.run(until: Date().addingTimeInterval(0.02)) }
+                return result
+            }
+            let effects = PluginCatalog.effects(), instruments = PluginCatalog.instruments()
+            let rack = PluginRack()
+            if let info = effects.first(where: { $0.name == "AUDelay" }), let unit = load(info) {
+                rack.setInsert(0, unit)
+                var early: Float = 0, echo: Float = 0
+                let blocks = Int(sr * 1.4) / block
+                for b in 0..<blocks {
+                    // A burst of noise in the first 50 ms, then silence.
+                    for i in 0..<block { let on = b * block + i < Int(sr * 0.05); l[i] = on ? noise.next() * 0.5 : 0; r[i] = l[i] }
+                    rack.process(insert: 0, l, r, block)
+                    let time = Double(b * block) / sr
+                    for i in 0..<block {
+                        if time > 0.3 && time < 0.8 { early = max(early, abs(l[i])) }
+                        if time > 0.95 && time < 1.25 { echo = max(echo, abs(l[i])) }
+                    }
+                }
+                check("plug-in effect", echo > 0.05 && early < 0.01, String(format: "%@: sessizlikte %.3f, bir saniye sonraki yankı %.3f, durum %d", info.name, early, echo, unit.lastStatus))
+            } else {
+                check("plug-in effect", false, "AUDelay bulunamadı ya da açılamadı (\(effects.count) efekt bulundu)")
+            }
+            if let info = instruments.first(where: { $0.name == "DLSMusicDevice" }) ?? instruments.first, let unit = load(info) {
+                rack.setInstrument(unit)
+                let notes = UnsafeMutablePointer<UInt32>.allocate(capacity: 4)
+                notes[0] = UInt32(60) << 16 | UInt32(110) << 24
+                var peak: Float = 0
+                for b in 0..<(Int(sr * 0.6) / block) {
+                    let played = rack.play(notes: notes, count: b == 0 ? 1 : 0, l, r, block)
+                    if played { for i in 0..<block { peak = max(peak, abs(l[i]), abs(r[i])) } }
+                }
+                notes.deallocate()
+                check("plug-in instrument", peak > 0.01 && peak < 4, String(format: "%@: tepe %.3f", info.name, peak))
+            } else {
+                check("plug-in instrument", false, "enstrüman bulunamadı ya da açılamadı (\(instruments.count) bulundu)")
+            }
+            print("      bu Mac'te \(effects.count) efekt, \(instruments.count) enstrüman eklentisi var")
+        }
+
         // 8. Input strip.
         let strip = InputStrip(sr: Float(sr))
         strip.monitor = true; strip.drive = 0.7; strip.compAmount = 0.5

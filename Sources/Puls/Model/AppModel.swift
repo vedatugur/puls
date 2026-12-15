@@ -314,7 +314,7 @@ final class AppModel {
     static let shared = AppModel()
 
     enum Tab: String, CaseIterable {
-        case library = "KİTAPLIK", stage = "SAHNE", code = "KOD", midi = "MIDI", settings = "AYAR"
+        case library = "KİTAPLIK", stage = "SAHNE", code = "KOD", plugins = "EKLENTİ", midi = "MIDI", settings = "AYAR"
     }
 
     @ObservationIgnored let mixer: Mixer
@@ -332,6 +332,8 @@ final class AppModel {
     let seq = Sequencer()
     let link = LinkModel()
     let layout = Arrangement()
+    let plugins = PluginsModel()
+    @ObservationIgnored private var pluginRate = 0.0
     /// The code panel can open large, over the decks, for writing.
     /// The code panel is open in its own window instead of the small tab.
     var codeExpanded = false { didSet { if codeExpanded != oldValue { CodeWindow.shared.sync(codeExpanded) } } }
@@ -452,6 +454,11 @@ final class AppModel {
     }
 
     private func refreshAudio() {
+        // A sound card with another rate: the plug-ins are set up again for it.
+        if io.sampleRate > 0, io.sampleRate != pluginRate {
+            if pluginRate > 0 { plugins.resample(io.sampleRate) }
+            pluginRate = io.sampleRate
+        }
         devices = AudioDevices.all()
         audioRunning = io.running
         audioError = io.lastError ?? ""
@@ -572,6 +579,7 @@ final class AppModel {
         s.xfSides = strips.map(\.xfSide)
         s.padSamples = pads.samplePaths
         s.padVariants = pads.variants
+        s.plugins = plugins.saved
         s.padGrid = pads.grid
         s.seq = seq.state
         s.padMode = pads.mode.rawValue
@@ -616,6 +624,7 @@ final class AppModel {
         pads.mode = PadsModel.Mode(rawValue: s.padMode) ?? .drum
         if pads.mode == .cue { pads.mode = .drum }
         pads.setRepeat(rate: min(3, max(0, s.padRepeat)))
+        plugins.restore(s.plugins)
         if s.padVariants.count == DrumMachine.padCount { pads.variants = s.padVariants }
         for (i, path) in s.padSamples.enumerated() where i < DrumMachine.padCount && !path.isEmpty && FileManager.default.fileExists(atPath: path) {
             pads.load(URL(fileURLWithPath: path), on: i)

@@ -259,6 +259,7 @@ struct Session: Codable {
     var xfSides: [Int] = [-1, 1, 0, 0, 0]
     var padSamples: [String] = []
     var padVariants: [Int] = []
+    var plugins: [SavedPlugin] = []
     var padGrid: [Int] = []
     var seq: SeqState?
     var padMode = 0
@@ -289,6 +290,7 @@ struct Session: Codable {
         xfSides = get(.xfSides, xfSides)
         padSamples = get(.padSamples, padSamples)
         padVariants = get(.padVariants, padVariants)
+        plugins = get(.plugins, plugins)
         padGrid = get(.padGrid, padGrid)
         seq = try? c.decodeIfPresent(SeqState.self, forKey: .seq)
         padMode = get(.padMode, padMode)

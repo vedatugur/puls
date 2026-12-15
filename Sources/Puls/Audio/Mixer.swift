@@ -158,6 +158,8 @@ final class Mixer {
     let synth: Synth
     let input: InputStrip
     let drums: DrumMachine
+    /// Audio Unit plug-ins: an insert on every channel and the master, and an instrument for the synth channel.
+    let plugins = PluginRack()
     let strips: [ChannelStrip]
     let fx: [FXUnit]
     let recorder = Recorder()
@@ -341,11 +343,15 @@ final class Mixer {
         for ch in 0..<Mixer.channelCount {
             switch ch {
             case 0, 1: decks[ch].render(chL, chR, n)
-            case 2: synth.render(chL, chR, n, clock: clock)
+            case 2:
+                synth.render(chL, chR, n, clock: clock)
+                // An instrument plug-in, when one is loaded, plays the same notes in the synth's place.
+                _ = plugins.play(notes: synth.notesOut, count: synth.notesOutCount, chL, chR, n)
             case 4: drums.render(chL, chR, n, clock: clock)
             default:
                 if inputLive { input.process(inL, inR, chL, chR, n) } else { memset(chL, 0, bytes); memset(chR, 0, bytes) }
             }
+            plugins.process(insert: ch, chL, chR, n)
             let strip = strips[ch]
             strip.process(chL, chR, n, sr: fsr)
             for unit in fx { unit.process(channel: ch, chL, chR, n, clock: clock) }
@@ -362,6 +368,7 @@ final class Mixer {
             vDSP_vadd(sumR, 1, chR, 1, sumR, 1, vDSP_Length(n))
         }
 
+        plugins.process(insert: PluginRack.insertCount - 1, sumL, sumR, n)
         let mg = master * master * 1.1
         rampGain(sumL, sumR, n, from: lastMaster, to: mg)
         lastMaster = mg

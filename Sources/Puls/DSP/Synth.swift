@@ -163,7 +163,20 @@ final class Synth {
 
     @inline(__always) private func hz(_ note: Float) -> Float { 440 * powf(2, (note - 69) / 12) }
 
+    /// The notes started and let go in the block just rendered, for an instrument plug-in to play:
+    /// offset in samples | note << 16 | velocity << 24 (velocity 0 lets the note go).
+    let notesOut = UnsafeMutablePointer<UInt32>.allocate(capacity: 256)
+    private(set) var notesOutCount = 0
+    private var blockOffset = 0
+
+    private func noteOut(_ note: Int, _ velocity: Int) {
+        guard notesOutCount < 256 else { return }
+        notesOut[notesOutCount] = UInt32(blockOffset & 0xFFFF) | UInt32(note & 0x7F) << 16 | UInt32(velocity & 0x7F) << 24
+        notesOutCount += 1
+    }
+
     private func startVoice(_ note: Int, _ vel: Float) {
+        noteOut(note, max(1, Int(vel * 127)))
         var pick = -1
         var oldest = -1, oldestAge = Int.max
         var oldestReleased = -1, oldestReleasedAge = Int.max
@@ -196,6 +209,7 @@ final class Synth {
     }
 
     private func releaseVoice(_ note: Int) {
+        noteOut(note, 0)
         for i in 0..<Synth.voiceCount where voices[i].active && voices[i].gate && voices[i].note == note {
             voices[i].gate = false
             voices[i].ampStage = 4
@@ -294,6 +308,8 @@ final class Synth {
 
     func render(_ outL: UnsafeMutablePointer<Float>, _ outR: UnsafeMutablePointer<Float>, _ n: Int, clock: BeatClock) {
         memset(outL, 0, n * 4); memset(outR, 0, n * 4)
+        notesOutCount = 0
+        blockOffset = 0
         var count = 0
         if os_unfair_lock_trylock(&lock) {
             count = eventCount
@@ -335,6 +351,7 @@ final class Synth {
         var lowBits: UInt64 = 0, highBits: UInt64 = 0
         while done < n {
             let m = min(16, n - done)
+            blockOffset = done
             runArp(beat: clock.beat + Double(done) * clock.beatsPerSample)
             if timedCount > 0 { fireTimed(until: clock.transport + Double(done) * clock.beatsPerSample) }
             lfoPhase += p.lfoRate / sr * Float(m)

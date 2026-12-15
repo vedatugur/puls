@@ -483,9 +483,58 @@ struct TabsView: View {
                 } else {
                     CodePanel()
                 }
+            case .plugins: PluginsPanel()
             case .midi: MidiPanel()
             case .settings: SettingsPanel()
             }
+        }
+    }
+}
+
+// MARK: Plug-ins
+
+/// Audio Unit plug-ins: an instrument for the keys and the sequencer to play, and an effect on
+/// each channel and on the master. Each opens in a window of its own.
+struct PluginsPanel: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        let plugins = app.plugins
+        VStack(alignment: .leading, spacing: 5) {
+            Text("Bu Mac'te \(plugins.effects.count) efekt ve \(plugins.instruments.count) enstrüman eklentisi (Audio Unit) bulundu. Yeni kurduğun bir eklenti uygulamayı yeniden açınca listeye gelir.")
+                .font(.system(size: 9.5, weight: .medium)).foregroundStyle(Theme.faint).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+            ForEach(plugins.slots) { slot in
+                HStack(spacing: 5) {
+                    Text(slot.title).font(Theme.label(9)).tracking(0.6).foregroundStyle(slot.insert == nil ? Zone.synth.color : Theme.dim)
+                        .frame(width: 74, alignment: .leading)
+                    Menu {
+                        if slot.loaded { Button("Kaldır") { plugins.remove(slot.id) }; Divider() }
+                        ForEach(plugins.choices(for: slot)) { info in
+                            Button(info.maker + "  ·  " + info.name) { plugins.load(slot.id, info) }
+                        }
+                    } label: {
+                        Text((slot.loading ? "açılıyor…" : (slot.loaded ? slot.name : (slot.insert == nil ? "Puls synth" : "yok"))) + " ▾")
+                            .font(Theme.label(10)).foregroundStyle(slot.loaded ? Theme.text : Theme.faint).lineLimit(1)
+                            .padding(.horizontal, 8).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                            .background(RoundedRectangle(cornerRadius: 6).fill(Theme.well))
+                            .contentShape(Rectangle())
+                    }
+                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+                    .help(slot.insert == nil
+                          ? "Klavyenin, arpejin ve dizinin çaldığı enstrüman. Bir eklenti seçersen Puls'un kendi synth'inin yerine o çalar; ses yine SYNTH kanalından geçer."
+                          : "\(slot.title) kanalının sesinin geçeceği efekt eklentisi. Kanalın EQ'sundan ve FX ünitelerinden önce gelir.")
+                    Chip(text: slot.enabled ? "AÇIK" : "KAPALI", on: slot.loaded && slot.enabled, tint: .green) { plugins.toggle(slot.id) }
+                        .frame(width: 52).opacity(slot.loaded ? 1 : 0.35)
+                        .help(slot.insert == nil ? "Kapalıyken yine Puls'un kendi synth'i çalar" : "Kapalıyken ses eklentiden geçmeden devam eder")
+                    Chip(text: "PENCERE") { plugins.openWindow(slot.id) }.fixedSize().opacity(slot.loaded ? 1 : 0.35)
+                        .help("Eklentinin kendi ayar penceresini aç")
+                }
+                .frame(height: 24)
+                if !slot.problem.isEmpty {
+                    Text(slot.problem).font(Theme.label(9)).foregroundStyle(.red).lineLimit(1).padding(.leading, 79)
+                }
+            }
+            Spacer(minLength: 0)
         }
     }
 }

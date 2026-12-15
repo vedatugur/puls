@@ -101,7 +101,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // ("sahne") is taken by the system for a file to open, and the window then never appears.
         func value(_ flag: String) -> String? { args.first { $0.hasPrefix(flag + "=") }.map { String($0.dropFirst(flag.count + 1)) } }
         if let name = value("--tab") {
-            let wanted = ["kitaplik": AppModel.Tab.library, "sahne": .stage, "kod": .code, "midi": .midi, "ayar": .settings]
+            let wanted = ["kitaplik": AppModel.Tab.library, "sahne": .stage, "kod": .code, "eklenti": .plugins, "midi": .midi, "ayar": .settings]
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { if let t = wanted[name] { AppModel.shared.tab = t } }
         }
         if let path = value("--library") {
@@ -122,6 +122,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // Swaps two blocks by name, to look at an arrangement: --swap=deckB,tabs
             let names = pair.split(separator: ",").compactMap { Block(rawValue: String($0)) }
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { if names.count == 2 { AppModel.shared.layout.swap(names[0], names[1]) } }
+        }
+        if let name = value("--plugin") {
+            // Loads an effect by name on the master and an instrument by name, to look at the tab: --plugin=AUDelay
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                let p = AppModel.shared.plugins
+                if let info = p.effects.first(where: { $0.name == name }) { p.load("master", info) }
+                if let info = p.instruments.first(where: { $0.name == name }) { p.load("instrument", info) }
+                AppModel.shared.tab = .plugins
+            }
         }
         if args.contains("--gridedit") { DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { AppModel.shared.decks[0].gridEdit = true; AppModel.shared.decks[0].zoom = 4 } }
         if args.contains("--learn") { DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { AppModel.shared.midi.learning = true } }

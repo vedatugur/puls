@@ -341,6 +341,7 @@ enum DefaultScripts {
       set('synth.noise', 0); set('synth.unison', 0); set('synth.cutoff', 0.55);
       for (const m of macros) reset('stage.' + m);
       set('mixer.xfader', 0.5);
+      snapshot.delete('ogretici-parlak'); snapshot.delete('ogretici-karanlik');
       title('');
     }
     onStop(() => { A.pause(); B.pause(); tidy(); });
@@ -348,7 +349,7 @@ enum DefaultScripts {
     // 1 · DECK (ölçü 1-8): davul kapalı filtrenin altından gelir.
     chapter(0, '1 · Deck');
     cap(0.5, "Deck A çalıyor. PLAY başlatır, bir daha basınca durdurur.", 'deckA.play', 7);
-    cap(8, "Renkli şerit parçanın kendisi: ortadaki çizgi şu an duyduğun yer.", null, 7);
+    cap(8, "Renkli şerit parçanın kendisi: ortadaki çizgi şu an duyduğun yer.", 'deckA.wave', 7);
     cap(16, "FILTER kapalıyken ses boğuk gelir. Açıyorum: davul parlıyor.", 'mixer.a.filter', 12);
     ramp('mixer.a.filter', 16, 30, 0.24, 0.5);
 
@@ -371,8 +372,8 @@ enum DefaultScripts {
     ramp('synth.cutoff', 64, 100, 0.25, 0.6);
     cap(64, "ARP açık: basılı akoru kendi kendine, sırayla çalar.", 'synth.arp', 9);
     cap(75, "CUTOFF synth'in filtresi. Açtıkça arpej öne çıkıyor.", 'synth.cutoff', 10);
-    cap(87, "Bu synth'i sen de çalarsın: A S D F G H J K beyaz tuşlar, W E T Y U siyahlar, Z ve X oktav.", null, 12);
-    cap(101, "Akor iki ölçüde bir değişiyor: La minör, Fa, Do, Sol.", null, 10);
+    cap(87, "Bu synth'i sen de çalarsın: A S D F G H J K beyaz tuşlar, W E T Y U siyahlar, Z ve X oktav.", 'keyboard', 12);
+    cap(101, "Akor iki ölçüde bir değişiyor: La minör, Fa, Do, Sol. LATCH akoru basılı tutar.", 'synth.latch', 10);
 
     // 4 · EFEKT (ölçü 29-40).
     chapter(112, '4 · Efekt');
@@ -398,7 +399,7 @@ enum DefaultScripts {
     ramp('mixer.a.fader', 160, 162, 0.7, 0);
     ramp('mixer.b.fader', 160, 165, 0.8, 0);
     drums.hit('crash', { at: 160 });
-    cap(160.5, "Pad'ler davul çalar: her pad bir ses. Tıkla, dokun ya da MIDI pad'ine vur.", 'pad.1', 8);
+    cap(160.5, "Pad'ler davul çalar: her pad bir ses. Tıkla, dokun ya da MIDI pad'ine vur.", 'pads', 8);
     for (let b = 164; b < 172; b++) {
       drums.hit('kick', { at: b }); drums.hit('hat', { at: b + 0.5 });
       if ((b - 164) % 2 === 1) drums.hit('clap', { at: b });
@@ -408,15 +409,15 @@ enum DefaultScripts {
       synth.allOff(); synth.patch(bassPatch, ['saw', 'sqr']);
       set('synth.cutoff', 0.36); set('mixer.synth.fader', 0.9);
     });
-    cap(172, "DİZİ ekranı: üstte davul satırları, altta synth notaları, en üstte ölçü cetveli.", null, 4);
+    cap(172, "DİZİ ekranı: üstte davul satırları, altta synth notaları, en üstte ölçü cetveli.", 'seq.grid', 4);
     at(176, () => { drums.steps('kick', 'x...x...x...x...'); seq.run(true); });
-    cap(176, "Bir hücreye tıkla: vuruş koyar, yine tıkla: kaldırır. Kick dört vuruşa.", null, 8);
+    cap(176, "Bir hücreye tıkla: vuruş koyar, yine tıkla: kaldırır. Kick dört vuruşa.", 'seq.drums', 8);
     at(184, () => drums.steps('hat', '..x...x...x...x.'));
-    cap(184, "Hat aralara.", null, 6);
+    cap(184, "Hat aralara.", 'seq.drums', 6);
     at(192, () => drums.steps('clap', '....x.......x...'));
-    cap(192, "Clap iki ve dörde.", null, 6);
+    cap(192, "Clap iki ve dörde.", 'seq.drums', 6);
     at(200, () => seq.line('a1 _ ~ a1 ~ ~ a2 ~ a1 _ ~ g1 ~ c2 _ ~'));
-    cap(200, "Alttaki ızgara synth'in. Bir bas cümlesi yazdım; notayı sağa çekince uzar.", null, 11);
+    cap(200, "Alttaki ızgara synth'in. Bir bas cümlesi yazdım; notayı sağa çekince uzar.", 'seq.roll', 11);
     at(212, () => {
       seq.pattern('B'); seq.bars(2); drums.clear();
       drums.steps('kick', 'x...x...x...x...x...x...x..x..x.');
@@ -425,23 +426,23 @@ enum DefaultScripts {
       drums.steps('rim', '.......x.........x.....x........');
       seq.line('a1 _ ~ a1 ~ ~ a2 ~ a1 _ ~ g1 ~ c2 _ ~ a1 _ ~ a1 ~ ~ e2 ~ d2 _ ~ c2 ~ g1 _ ~');
     });
-    cap(212, "Desen B'yi A çalarken hazırladım: ölçü bitince kendiliğinden B'ye geçti.", null, 10);
+    cap(212, "Desen B'yi A çalarken hazırladım: ölçü bitince kendiliğinden B'ye geçti.", 'seq.patterns', 10);
     // Deck'ler sessizken geri sarılır; ikinci yarıda GÖSTERİ'nin 17. ölçüsünden girerler.
     at(220.3, () => B.seek(B.beat() - O));
     at(222.3, () => A.alignTo(B));
-    cap(222, "KAYIT açıkken pad'lerden ve klavyeden çaldığın, dönen desene yazılır.", null, 9);
+    cap(222, "KAYIT açıkken pad'lerden ve klavyeden çaldığın, dönen desene yazılır.", 'seq.rec', 9);
 
     // 6 · AN ve SAHNE (ölçü 59-70): dizi çalmaya devam eder.
     chapter(232, '6 · An ve sahne');
     at(232, () => { seq.show(false); tab('kod'); snapshot.save('ogretici-parlak'); scene('AKIŞ'); });
-    cap(232, "Masanın şu anki hâlini bir AN olarak sakladım: KOD sekmesinin altındaki ANLAR.", null, 8);
+    cap(232, "Masanın şu anki hâlini bir AN olarak sakladım: KOD sekmesinin altındaki ANLAR.", 'code.snapshots', 8);
     ramp('synth.cutoff', 240, 248, 0.36, 0.2);
     ramp('mixer.pad.filter', 240, 248, 0.5, 0.3);
     ramp('fx1.slot3.amount', 240, 248, 0.3, 0.62);
     cap(240, "Sesi karartıyorum: filtreler kapanıyor, reverb büyüyor.", 'mixer.pad.filter', 8);
     at(248.3, () => snapshot.save('ogretici-karanlik'));
     at(252, () => recall('ogretici-parlak', { over: 8 }));
-    cap(252, "İlk AN'ı geri çağırdım: bütün masa iki ölçüde eski hâline kayıyor.", null, 9);
+    cap(252, "İlk AN'ı geri çağırdım: bütün masa iki ölçüde eski hâline kayıyor.", 'code.snapshots', 9);
     at(262, () => { tab('sahne'); scene('GEO'); });
     cap(262, "SAHNE sekmesi görseli yönetir: üç sahne, sekiz makro.", 'stage.scene3', 7);
     ramp('stage.warp', 264, 278, 0.3, 0.8);
@@ -463,23 +464,23 @@ enum DefaultScripts {
     cap(280.5, "Deck'ler geri geldi. Davul kısık, pad açık; synth bir melodi çalıyor.", 'mixer.a.fader', 8);
     cap(296, "Yükseliş: filtreler tırmanıyor, GATER melodiyi kesiyor.", 'mixer.a.filter', 8);
     cap(304, "LOOP davulu gittikçe kısa döndürüyor: bir vuruş, yarım, çeyrek.", 'deckA.loop', 7);
-    cap(312, "Drop. Hepsi birlikte: iki deck, arpej, efektler.", null, 8);
+    cap(312, "Drop. Hepsi birlikte: iki deck, arpej, efektler.", 'mixer', 8);
     cap(321, "Crossfader bir an Deck B'yi öne alıyor.", 'mixer.xfader', 6);
 
     // 8 · KOD ve CLAUDE (ölçü 87-102): orta bölüm, ikinci break, son yükseliş.
     chapter(344, '8 · Kod ve Claude');
     at(344.5, () => tab('kod'));
-    cap(345, "Bu performansın tamamı bir dosya: KOD sekmesinde açık. Değiştir, ⌘S'e bas: bir sonraki ölçüde yeni hâli çalar.", null, 12);
-    cap(359, "✨ kutusuna ne istediğini yaz. YAZDIR bir dosya yazar; ÖNER üç seçenek sunar: 🎧 dinletir, ▶ çalar.", null, 14);
-    cap(376, "Listedeki ▶ bir dosyayı katman olarak ekler: birkaç dosya aynı anda çalabilir.", null, 10);
+    cap(345, "Bu performansın tamamı bir dosya: KOD sekmesinde açık. Değiştir, ⌘S'e bas: bir sonraki ölçüde yeni hâli çalar.", 'code.editor', 12);
+    cap(359, "✨ kutusuna ne istediğini yaz. YAZDIR bir dosya yazar; ÖNER üç seçenek sunar: 🎧 dinletir, ▶ çalar.", 'code.ask', 14);
+    cap(376, "Listedeki ▶ bir dosyayı katman olarak ekler: birkaç dosya aynı anda çalabilir.", 'code.files', 10);
     cap(392, "Son yükseliş: filtre, gürültü ve strobe birlikte tırmanıyor.", 'synth.cutoff', 10);
 
     // 9 · FİNAL (ölçü 103-118) ve kapanış.
     chapter(408, '9 · Final');
-    cap(408.5, "Final: ride, tepede pırıltı, üç oktavlık arpej.", null, 8);
+    cap(408.5, "Final: ride, tepede pırıltı, üç oktavlık arpej.", 'deckB.wave', 8);
     cap(424, "Sağ üstteki REC çıkan sesi kaydeder: Müzik klasöründe Puls'un içine.", 'master.rec', 10);
     cap(440, "GİZLE (Tab) arayüzü kaldırır, sahne tam ekran kalır. 2. EKRAN sahneyi projektöre verir.", 'stage.hideUI', 12);
-    cap(456, "Filtreler kapanıyor, delay'ler sönüyor.", null, 8);
+    cap(456, "Filtreler kapanıyor, delay'ler sönüyor.", 'mixer.a.filter', 8);
     chapter(472, 'Senin sıran');
     // Deck'ler bitti: kapanışı dizinin A deseni ve bas çalar, sonra söner.
     at(472.4, () => {
@@ -493,7 +494,7 @@ enum DefaultScripts {
     ramp('mixer.pad.fader', 488, 495.5, 0.8, 0);
     ramp('mixer.synth.fader', 488, 495.5, 0.85, 0);
     at(472.5, () => tab('kitaplik'));
-    cap(472.6, "Bitti. KİTAPLIK'a kendi parçalarını sürükle, bir deck'e yükle ve PLAY'e bas.", null, 12);
+    cap(472.6, "Bitti. KİTAPLIK'a kendi parçalarını sürükle, bir deck'e yükle ve PLAY'e bas.", 'tabs', 12);
     cap(486, "Takıldığında bir kontrolün üstünde bekle: ne yaptığını yazar.", null, 9);
 
     """#

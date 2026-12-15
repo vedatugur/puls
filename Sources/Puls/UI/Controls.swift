@@ -5,6 +5,21 @@ import AppKit
 enum Debug {
     static let changes = ProcessInfo.processInfo.environment["PULS_CHANGES"] != nil
     static let noStage = ProcessInfo.processInfo.environment["PULS_NOSTAGE"] != nil
+    /// How many times the deck waveforms were brought up to date since launch. A test reads it to
+    /// make sure they keep moving; PULS_FPS=1 also prints the rate once a second.
+    private(set) static var updates = 0
+    private static let fps = ProcessInfo.processInfo.environment["PULS_FPS"] != nil
+    private static var counted = 0
+    private static var last = 0.0
+    static func drew() {
+        updates += 1
+        guard fps else { return }
+        let now = CACurrentMediaTime()
+        if now - last >= 1 {
+            if last > 0 { print("dalga formu yenileme/sn \(updates - counted)"); fflush(stdout) }
+            counted = updates; last = now
+        }
+    }
 }
 
 /// The one place colours, type and radii for the control surface come from.
@@ -43,35 +58,72 @@ extension View {
     func boxed() -> some View { Box { self } }
 }
 
-/// A hosting view that lets every click through to whatever is behind it, and keeps its
-/// own redraws to itself: it never reports a new size or asks the views above it to lay out.
+/// A hosting view that lets every click through to whatever is behind it and has no size of its own.
 final class DisplayHost<Content: View>: NSHostingView<Content> {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: NSView.noIntrinsicMetric) }
-    override func invalidateIntrinsicContentSize() {}
-    override var needsUpdateConstraints: Bool { get { false } set {} }
 }
 
-/// The plain view an island sits in. It has no size of its own and never tells the window
-/// above it that anything changed, whatever the SwiftUI world inside it does.
+/// Where an island sits in the control surface. It is only a placeholder there: it takes the
+/// mouse, and it says where the island's own SwiftUI world, which lives in the window's
+/// `IslandLayer`, should be drawn.
+///
+/// Why the two are apart: a SwiftUI view that redraws inside the control surface makes the
+/// whole surface lay itself out again, sixty times a second for a moving waveform. In the
+/// layer, beside the surface in the view tree instead of inside it, the same redraw touches
+/// nothing else. (Stopping the redraw from being reported upward does not work: that report
+/// is also what makes it happen, and the island freezes.)
 final class IslandView<Content: View>: NSView {
     let host: DisplayHost<Content>
+    /// Clips the island to what is visible of the placeholder, inside a scrolling list for example.
+    private let holder = NSView()
+    private weak var layerView: IslandLayer?
 
     init(_ content: Content) {
         host = DisplayHost(rootView: content)
         super.init(frame: .zero)
         host.sizingOptions = []
-        host.autoresizingMask = [.width, .height]
-        addSubview(host)
+        // An island under the title bar would otherwise be pushed down by the window's safe area.
+        host.safeAreaRegions = []
+        holder.clipsToBounds = true
+        holder.addSubview(host)
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
     override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: NSView.noIntrinsicMetric) }
     override func invalidateIntrinsicContentSize() {}
-    override var needsUpdateConstraints: Bool { get { false } set {} }
-    // The host inside follows this view's size through its resizing mask, so no layout pass is ever needed here.
-    override var needsLayout: Bool { get { false } set {} }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let window {
+            layerView = IslandLayer.view(in: window)
+            layerView?.add(holder)
+            IslandPump.shared.add(self)
+            follow()
+        } else {
+            IslandPump.shared.remove(self)
+            holder.removeFromSuperview()
+            layerView = nil
+        }
+    }
+
+    /// Puts the island where the placeholder is now. Called once a frame: the placeholder can
+    /// move without being told (a panel resized, a list scrolled, the window scaled).
+    func follow() {
+        guard let layerView, window != nil else { return }
+        let visible = visibleRect
+        let hide = visible.isEmpty || isHiddenOrHasHiddenAncestor
+        if holder.isHidden != hide { holder.isHidden = hide }
+        if hide { return }
+        // The surface may be drawn scaled to fit the window: the island keeps its own size
+        // (bounds) and is shown at the placeholder's size on screen (frame).
+        let onScreen = layerView.convert(convert(visible, to: nil), from: nil)
+        if holder.frame != onScreen { holder.frame = onScreen }
+        if holder.bounds != visible { holder.bounds = visible }
+        if host.frame != bounds { host.frame = bounds }
+    }
+
     /// Set for a control that is moved by hand; display-only islands leave it empty and let clicks through.
     var hand: Hand?
     /// Set for a surface that wants to know where it is pressed (the sequencer's grid).
@@ -112,10 +164,62 @@ final class IslandView<Content: View>: NSView {
         from = nil
         hand?.release()
     }
+}
 
-    override func setFrameSize(_ newSize: NSSize) {
-        super.setFrameSize(newSize)
-        host.frame = bounds
+/// The layer of a window where the islands' SwiftUI worlds live: above the control surface
+/// and beside it in the view tree. Clicks go straight through it. One more view can be kept
+/// on top of all the islands (the captions of a performance).
+final class IslandLayer: NSView {
+    private var top: NSView?
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    static func view(in window: NSWindow) -> IslandLayer? {
+        guard let content = window.contentView, let frame = content.superview else { return nil }
+        if let found = frame.subviews.first(where: { $0 is IslandLayer }) as? IslandLayer { return found }
+        let layer = IslandLayer(frame: content.frame)
+        frame.addSubview(layer, positioned: .above, relativeTo: content)
+        IslandPump.shared.layers.add(layer)
+        return layer
+    }
+
+    /// Covers the window's content exactly. Done by hand once a frame: the layer can be made before
+    /// the window has its size, and resizing masks scale from that first size, which may be nothing.
+    func fit() {
+        guard let content = window?.contentView else { return }
+        if frame != content.frame { frame = content.frame }
+        if let top, top.frame != bounds { top.frame = bounds }
+    }
+
+    func add(_ island: NSView) {
+        if let top { addSubview(island, positioned: .below, relativeTo: top) } else { addSubview(island) }
+    }
+
+    /// Keeps a view over the whole layer, above every island.
+    func setTop(_ view: NSView) {
+        top?.removeFromSuperview()
+        top = view
+        view.frame = bounds
+        addSubview(view)
+    }
+}
+
+/// Once a frame, lets every island follow its placeholder.
+final class IslandPump {
+    static let shared = IslandPump()
+    private var follows: [ObjectIdentifier: () -> Void] = [:]
+    let layers = NSHashTable<IslandLayer>.weakObjects()
+
+    func add<Content: View>(_ island: IslandView<Content>) {
+        follows[ObjectIdentifier(island)] = { [weak island] in island?.follow() }
+    }
+
+    func remove(_ island: NSView) { follows[ObjectIdentifier(island)] = nil }
+
+    func run() {
+        for layer in layers.allObjects { layer.fit() }
+        // A copy: following can add or remove islands.
+        for follow in Array(follows.values) { follow() }
     }
 }
 
@@ -504,8 +608,11 @@ struct Meter: View {
     }
 
     private var drawing: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30)) { _ in
+        TimelineView(.animation(minimumInterval: 1.0 / 30)) { timeline in
             Canvas { ctx, size in
+                // Reading the time is what makes this drawing new each tick: without it the system takes
+                // the canvas for unchanged and never draws it again.
+                _ = timeline.date
                 let db = linToDb(level())
                 let v = CGFloat(min(1, max(0, (db + 48) / 51)))
                 let segs = max(6, Int(size.height / 4))
@@ -536,5 +643,13 @@ struct Segments: View {
                 Chip(text: options[i], on: i == selected, tint: tint) { pick(i) }
             }
         }
+    }
+}
+
+extension View {
+    /// Names this view as a place a caption can point at (see `Spots`).
+    func spot(_ name: String) -> some View {
+        onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { Spots.shared.frames[name] = $0 }
+            .onDisappear { Spots.shared.frames[name] = nil }
     }
 }

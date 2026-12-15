@@ -108,8 +108,9 @@ struct SequencerView: View {
             Pad(trigger: app.pads.run, label: seq.running ? "■ DUR" : "▶ ÇAL").frame(width: 58)
                 .help("Deseni döndür ya da durdur")
             Chip(text: seq.recording ? "● KAYIT" : "○ KAYIT", on: seq.recording, tint: .red) { seq.recording.toggle() }
-                .fixedSize().help("Açıkken, dizi dönerken pad'lerden ve klavyeden çaldığın her şey en yakın adıma yazılır")
+                .fixedSize().spot("seq.rec").help("Açıkken, dizi dönerken pad'lerden ve klavyeden çaldığın her şey en yakın adıma yazılır")
             Text("DESEN").font(Theme.label(8.5)).foregroundStyle(Theme.faint).padding(.leading, 6)
+            HStack(spacing: 5) {
             ForEach(0..<DrumMachine.patternCount, id: \.self) { p in
                 let name = Sequencer.patternNames[p]
                 Chip(text: seq.playing == p && seq.running ? "▶ " + name : (seq.queued == p ? "… " + name : name),
@@ -117,6 +118,8 @@ struct SequencerView: View {
                     .frame(width: 38)
                     .help("Desen \(name): çalarken basarsan çalan desenin sonunda buna geçer")
             }
+            }
+            .spot("seq.patterns")
             Text("ÖLÇÜ").font(Theme.label(8.5)).foregroundStyle(Theme.faint).padding(.leading, 6)
             ForEach([1, 2, 4], id: \.self) { n in
                 Chip(text: "\(n)", on: seq.steps(seq.edit) == n * 16) { seq.setBars(n) }.frame(width: 24)
@@ -227,8 +230,11 @@ struct SequencerCanvas: View {
     private static let black: Set<Int> = [1, 3, 6, 8, 10]
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30)) { _ in
+        TimelineView(.animation(minimumInterval: 1.0 / 30)) { timeline in
             Canvas { ctx, size in
+                // Reading the time is what makes this drawing new each tick: without it the system takes
+                // the canvas for unchanged and never draws it again.
+                _ = timeline.date
                 let l = SequencerView.layout(seq, size: size)
                 let left = SeqLayout.labelW, rowH = l.rowH, cellW = l.cellW
                 let gridW = size.width - left

@@ -72,8 +72,11 @@ struct MixerView: View {
                 Meter(level: { app.mixer.masterPeakR }, color: .green).frame(width: 9)
             }
             .frame(maxHeight: .infinity)
-            Island { TimelineView(.animation(minimumInterval: 0.1)) { _ in
+            Island { TimelineView(.animation(minimumInterval: 0.1)) { timeline in
                 Canvas { ctx, size in
+                    // Reading the time is what makes this drawing new each tick: without it the system takes
+                    // the canvas for unchanged and never draws it again.
+                    _ = timeline.date
                     let on = app.mixer.limiting > 0.02
                     ctx.draw(ctx.resolve(Text("LIMIT").font(Theme.label(8)).foregroundStyle(on ? Color.red : Theme.faint)),
                              at: CGPoint(x: size.width / 2, y: size.height / 2))
@@ -177,8 +180,11 @@ struct KeyboardView: View {
     var body: some View {
         let _ = Debug.changes ? Self._printChanges() : ()
         GeometryReader { geo in
-            Island { TimelineView(.animation(minimumInterval: 1.0 / 30)) { _ in
+            Island { TimelineView(.animation(minimumInterval: 1.0 / 30)) { timeline in
                 Canvas { ctx, size in
+                    // Reading the time is what makes this drawing new each tick: without it the system takes
+                    // the canvas for unchanged and never draws it again.
+                    _ = timeline.date
                     let ww = size.width / CGFloat(whiteCount)
                     let accent = Zone.synth.color
                     let typingBase = 48 + synth.octave * 12
@@ -265,7 +271,7 @@ struct SynthView: View {
                         Spacer(minLength: 0)
                         group("ÇIKIŞ", ["glide", "volume"])
                     }
-                    KeyboardView(synth: synth).frame(minHeight: 60, maxHeight: .infinity)
+                    KeyboardView(synth: synth).frame(minHeight: 60, maxHeight: .infinity).spot("keyboard")
                 }
                 Rectangle().fill(Theme.stroke).frame(width: 1)
                 PadsView().boxed().frame(width: 248)
@@ -354,8 +360,11 @@ struct InputView: View {
     }
 
     private var levelRow: some View {
-        Island { TimelineView(.animation(minimumInterval: 1.0 / 30)) { _ in
+        Island { TimelineView(.animation(minimumInterval: 1.0 / 30)) { timeline in
             Canvas { ctx, size in
+                // Reading the time is what makes this drawing new each tick: without it the system takes
+                // the canvas for unchanged and never draws it again.
+                _ = timeline.date
                 let db = linToDb(app.input.strip.level)
                 let v = CGFloat(min(1, max(0, (db + 54) / 54)))
                 ctx.fill(Path(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 3), with: .color(Theme.well))
@@ -371,8 +380,11 @@ struct InputView: View {
 
     /// The tuner listens only while the input is open, and draws in a canvas.
     private var tuner: some View {
-        Island { TimelineView(.periodic(from: .now, by: app.input.enabled ? 0.1 : 2)) { _ in
+        Island { TimelineView(.periodic(from: .now, by: app.input.enabled ? 0.1 : 2)) { timeline in
             Canvas { ctx, size in
+                // Reading the time is what makes this drawing new each tick: without it the system takes
+                // the canvas for unchanged and never draws it again.
+                _ = timeline.date
                 let reading = app.input.enabled ? PitchDetector.detect(ring: app.input.strip.tunerRing, sr: Float(app.mixer.sr)) : nil
                 let inTune = reading.map { abs($0.cents) < 5 } ?? false
                 let midY = size.height / 2

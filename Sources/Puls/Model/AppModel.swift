@@ -332,7 +332,8 @@ final class AppModel {
     let seq = Sequencer()
     let link = LinkModel()
     /// The code panel can open large, over the decks, for writing.
-    var codeExpanded = false
+    /// The code panel is open in its own window instead of the small tab.
+    var codeExpanded = false { didSet { if codeExpanded != oldValue { CodeWindow.shared.sync(codeExpanded) } } }
     /// The computer keyboard is writing into a text field instead of playing the synth.
     var typing = false
     let decks: [DeckModel]
@@ -427,6 +428,7 @@ final class AppModel {
         preview.tick()
         seq.tick()
         link.tick()
+        IslandPump.shared.run()
         snapshots.tick(transport: mixer.transport)
         frames += 1
         if frames % 45 == 0 { scripts.watch() }
@@ -604,6 +606,7 @@ final class AppModel {
         if let saved = s.seq { seq.state = saved }
         else if s.padGrid.count == DrumMachine.padCount * DrumMachine.stepCount { pads.grid = s.padGrid }
         pads.mode = PadsModel.Mode(rawValue: s.padMode) ?? .drum
+        if pads.mode == .cue { pads.mode = .drum }
         pads.setRepeat(rate: min(3, max(0, s.padRepeat)))
         for (i, path) in s.padSamples.enumerated() where i < DrumMachine.padCount && !path.isEmpty && FileManager.default.fileExists(atPath: path) {
             pads.load(URL(fileURLWithPath: path), on: i)

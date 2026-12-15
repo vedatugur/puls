@@ -78,6 +78,8 @@ synth'in nota ızgarası, ikisi aynı ölçü cetvelinde.
 **KOD** sekmesindeki her dosya bir performanstır (JavaScript). Listedeki ▶ dosyayı bir sonraki
 ölçüde katman olarak başlatır; birkaç dosya aynı anda çalabilir. **?** yazılabileceklerin listesidir.
 
+Araç çubuğundaki **↗** kodu kendi penceresinde açar (yazmak için geniş alan; ikinci ekrana da taşınır).
+
 ✨ kutusu bu Mac'te kurulu Claude Code'u kullanır (uygulama anahtar tutmaz, Claude'a araç verilmez):
 
 - **YAZDIR**: yazdığın isteği yapan bir dosya yazar; dosya editörde açılır, sen başlatana kadar çalmaz.
@@ -141,6 +143,20 @@ ile açılmış bir Puls'un bunu izlediğini görmek içindir.
 ```bash
 swift test
 ```
+
+## Pad'ler
+
+Dört yüz: **DİZİ** (seçili sesin 16 adımı; her adımın altındaki noktalar o adımda çalan diğer sesleri
+gösterir, **BÜYÜK ↗** sequencer ekranını açar), **DAVUL** (her pad bir ses), **FX** (efekt üniteleri),
+**SAHNE** (sahneler ve kayıtlı anlar). Hot cue'lar pad'lerde değil, her deck'in kendi 1-8 düğmelerindedir.
+
+## Hareketli parçalar nasıl çizilir
+
+Dalga formu, metre, düğme yüzü gibi sık yenilenen her parça bir "ada"dır: arayüzdeki yeri yalnızca bir
+yer tutucudur, kendi SwiftUI dünyası pencerenin ayrı bir katmanında (`IslandLayer`) durur. Böylece
+saniyede 60 kez yenilenen bir dalga formu arayüzün geri kalanına yerleşim hesabı yaptırmaz. Zamanla
+yenilenen her `Canvas`, çizim kapanışının içinde `timeline.date`'i okumak zorundadır; okumazsa sistem
+çizimi değişmemiş sayar ve görüntü donar. `--uitest` bunu "dalga formu akıyor" satırıyla denetler.
 
 ## Kod
 

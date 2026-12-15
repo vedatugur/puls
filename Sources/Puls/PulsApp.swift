@@ -98,6 +98,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if args.contains("--link") { AppModel.shared.link.enabled = true }
         if let i = args.firstIndex(of: "--bpm"), i + 1 < args.count, let bpm = Double(args[i + 1]) { AppModel.shared.setManualBPM(bpm) }
+        if let i = args.firstIndex(of: "--width"), i + 1 < args.count, let width = Double(args[i + 1]) {
+            // A narrower window, to look at the surface when it is drawn scaled down.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                guard let w = NSApp.windows.first(where: { $0.frame.width > 600 }) else { return }
+                w.setFrame(NSRect(x: w.frame.minX, y: w.frame.minY, width: width, height: width * 0.6), display: true)
+            }
+        }
         if args.contains("--seq") {
             // Opens the sequencer with something in it, to look at the screen.
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
@@ -111,7 +118,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 for (step, note, length) in [(0, 45, 3), (3, 45, 1), (6, 43, 2), (8, 45, 3), (12, 40, 2), (14, 43, 2), (16, 45, 3), (19, 45, 1), (22, 48, 2), (24, 45, 4), (28, 40, 4)] {
                     seq.addNote(note: note, step: step, length: length)
                 }
-                seq.open = true
+                seq.open = !args.contains("--closed")
+                if args.contains("--closed") { app.pads.mode = .steps; app.tab = .code }
                 if args.contains("--play") { app.pads.setRunning(true) }
             }
         }

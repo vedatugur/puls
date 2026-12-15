@@ -82,7 +82,7 @@ struct CodePanel: View {
       drums.seq('kick*4, ~ clap ~ clap, hat*8', { cycle: 4 })   drums.stop()
       drums.hit('crash', { at: 16 })
       drums.steps('kick', 'x...x...x...x...')   drums.run(true)   drums.clear()
-      drums.mode('steps')     pad'lerin ekrandaki modu: drum, cue, fx, stage, steps
+      drums.mode('steps')     pad'lerin ekrandaki modu: drum, fx, stage, steps
 
     DİZİ (A B C D desenleri; her birinde davul satırları ve synth notaları; 1, 2 ya da 4 ölçü)
       seq.pattern('B')   seq.bars(2)   seq.run(true)   seq.show(true)
@@ -105,11 +105,11 @@ struct CodePanel: View {
         @Bindable var files = app.scripts
         let engine = app.engine
         VStack(spacing: 6) {
-            askBar.boxed().frame(height: 24)
+            askBar.boxed().frame(height: 24).spot("code.ask")
             HStack(spacing: 6) {
                 // In the small panel the suggestions take the whole width: their titles and sentences need the room.
                 if app.assistant.options.isEmpty || app.codeExpanded {
-                    fileList.boxed().frame(width: app.codeExpanded ? 200 : 132)
+                    fileList.boxed().frame(width: app.codeExpanded ? 200 : 118).spot("code.files")
                 }
                 if !app.assistant.options.isEmpty {
                     suggestions
@@ -120,6 +120,7 @@ struct CodePanel: View {
                             .background(RoundedRectangle(cornerRadius: 8).fill(Color.black.opacity(0.45)))
                             .overlay(RoundedRectangle(cornerRadius: 8)
                                 .strokeBorder(engine.failed == files.current && !files.current.isEmpty ? Color.red.opacity(0.7) : Theme.stroke, lineWidth: 1))
+                            .spot("code.editor")
                     }
                 }
             }
@@ -128,7 +129,7 @@ struct CodePanel: View {
                     .foregroundStyle(line.hasPrefix("✕") ? Color.red : (line.hasPrefix("?") ? Color.yellow : Theme.dim))
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            snapshots.boxed().frame(height: 22)
+            snapshots.boxed().frame(height: 22).spot("code.snapshots")
         }
     }
 
@@ -283,16 +284,19 @@ struct CodePanel: View {
             Spacer(minLength: 2)
             guideChip
             if runningThis {
-                Island { TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+                Island { TimelineView(.periodic(from: .now, by: 0.25)) { timeline in
                     Canvas { ctx, size in
+                        // Reading the time is what makes this drawing new each tick: without it the system takes
+                        // the canvas for unchanged and never draws it again.
+                        _ = timeline.date
                         let b = max(0, engine.beat(of: files.current))
                         ctx.draw(ctx.resolve(Text("ölçü \(Int(b / 4) + 1)").font(Theme.mono(9.5)).foregroundStyle(Zone.stage.color)),
                                  at: CGPoint(x: size.width, y: size.height / 2), anchor: .trailing)
                     }
                 } }
-                .frame(width: 56, height: 16)
+                .frame(width: app.codeExpanded ? 56 : 44, height: 16)
             }
-            Chip(text: runningThis ? "▶ ÇALIYOR" : "▶ BAŞLAT", on: runningThis, tint: Zone.stage.color) { files.run() }
+            Chip(text: runningThis ? (app.codeExpanded ? "▶ ÇALIYOR" : "▶") : (app.codeExpanded ? "▶ BAŞLAT" : "▶ ÇAL"), on: runningThis, tint: Zone.stage.color) { files.run() }
                 .fixedSize()
                 .help("Kaydet ve katman olarak başlat (⌘↩). Çalışıyorsa yeni hâli bir sonraki ölçüde devreye girer.")
             Chip(text: "■") { engine.stop(files.current) }.help("Bu katmanı durdur")
@@ -309,9 +313,9 @@ struct CodePanel: View {
                             .frame(width: 620, height: 520)
                     }
             }
-            Chip(text: app.codeExpanded ? "KÜÇÜLT" : "BÜYÜT", on: app.codeExpanded) { app.codeExpanded.toggle() }
+            Chip(text: app.codeExpanded ? "PENCEREYİ KAPAT" : "↗", on: app.codeExpanded) { app.codeExpanded.toggle() }
                 .fixedSize()
-                .help("Kod alanını büyüt ya da yerine geri koy")
+                .help(app.codeExpanded ? "Kodu sekmesine geri koy" : "Kodu kendi penceresinde aç: yazmak için geniş alan, ikinci ekrana da taşınır")
         }
     }
 
@@ -322,9 +326,12 @@ struct CodePanel: View {
         let engine = app.engine
         return HStack(spacing: 5) {
             if !engine.layers.isEmpty {
-                Text("ÇALAN").font(Theme.label(8.5)).tracking(0.8).foregroundStyle(Theme.faint)
-                Text(engine.layers.map { ($0 as NSString).lastPathComponent }.joined(separator: " + "))
-                    .font(Theme.mono(9.5)).foregroundStyle(Zone.stage.color).lineLimit(1)
+                // The small tab has no room for the names; the list beside it already lights what plays.
+                if app.codeExpanded {
+                    Text("ÇALAN").font(Theme.label(8.5)).tracking(0.8).foregroundStyle(Theme.faint)
+                    Text(engine.layers.map { ($0 as NSString).lastPathComponent }.joined(separator: " + "))
+                        .font(Theme.mono(9.5)).foregroundStyle(Zone.stage.color).lineLimit(1)
+                }
                 Chip(text: "DURDUR") { engine.stopAll(); app.tutor.clear() }.fixedSize().help("Çalan bütün katmanları durdur")
                 Rectangle().fill(Theme.stroke).frame(width: 1)
             }

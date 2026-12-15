@@ -22,10 +22,31 @@ final class ScriptFiles {
 
     /// Copies the built-in scripts into the folder the first time, then opens the show.
     func prepare() {
-        for (name, source) in DefaultScripts.all where !FileManager.default.fileExists(atPath: url(name).path) {
-            try? FileManager.default.createDirectory(at: url(name).deletingLastPathComponent(), withIntermediateDirectories: true)
-            try? source.write(to: url(name), atomically: true, encoding: .utf8)
+        // A built-in file is written when it is missing, and replaced by a newer built-in version as
+        // long as the copy on disk is still the one the app wrote. One the performer changed is theirs:
+        // it is left alone, except that the first time this check runs the old copy is set aside
+        // under `yedek/` instead, because nothing recorded yet whether it had been changed.
+        let recordURL = folder.appendingPathComponent(".hazir.json")
+        var written = (try? JSONDecoder().decode([String: String].self, from: Data(contentsOf: recordURL))) ?? [:]
+        let firstCheck = !FileManager.default.fileExists(atPath: recordURL.path)
+        for (name, source) in DefaultScripts.all {
+            let file = url(name)
+            let onDisk = try? String(contentsOf: file, encoding: .utf8)
+            if onDisk == source { written[name] = source; continue }
+            if let onDisk {
+                let untouched = written[name] == onDisk
+                guard untouched || firstCheck else { continue }
+                if !untouched {
+                    let backup = folder.appendingPathComponent("yedek/\(name)-eski.js")
+                    try? FileManager.default.createDirectory(at: backup.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    try? onDisk.write(to: backup, atomically: true, encoding: .utf8)
+                }
+            }
+            try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? source.write(to: file, atomically: true, encoding: .utf8)
+            written[name] = source
         }
+        if let data = try? JSONEncoder().encode(written) { try? data.write(to: recordURL, options: .atomic) }
         refresh()
         if current.isEmpty { open(DefaultScripts.showName) }
     }

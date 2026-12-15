@@ -77,6 +77,39 @@ final class StageWindow: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) { cleanup() }
 }
 
+/// The code panel in a window of its own: room to write, and it can sit on another display.
+final class CodeWindow: NSObject, NSWindowDelegate {
+    static let shared = CodeWindow()
+    private var window: NSWindow?
+
+    func sync(_ open: Bool) {
+        if open, window == nil {
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1040, height: 720),
+                             styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
+            w.title = "Puls — Kod"
+            w.isReleasedWhenClosed = false
+            w.backgroundColor = NSColor(white: 0.04, alpha: 1)
+            w.appearance = NSAppearance(named: .darkAqua)
+            w.contentMinSize = NSSize(width: 640, height: 420)
+            w.delegate = self
+            w.contentView = NSHostingView(rootView: Panel("KOD", .stage) { CodePanel() }.padding(8)
+                .environment(AppModel.shared).preferredColorScheme(.dark))
+            w.center()
+            w.makeKeyAndOrderFront(nil)
+            window = w
+        } else if !open, let w = window {
+            window = nil
+            w.delegate = nil
+            w.close()
+        }
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        window = nil
+        AppModel.shared.codeExpanded = false
+    }
+}
+
 /// The computer keyboard: letters play the synth, a few keys run the decks and the stage.
 final class Keys {
     static let shared = Keys()
@@ -143,7 +176,7 @@ final class Keys {
 
     /// The knob or fader under the pointer, if any. Frames are kept in window points from the top-left.
     private func scroll(_ e: NSEvent) -> Bool {
-        guard let window = e.window, let content = window.contentView, AppModel.shared.stage.uiVisible,
+        guard let window = e.window, window.title == "Puls", let content = window.contentView, AppModel.shared.stage.uiVisible,
               !(content.hitTest(e.locationInWindow) is NSTextView) else { return false }
         let point = CGPoint(x: e.locationInWindow.x, y: content.bounds.height - e.locationInWindow.y)
         // Over the sequencer's notes, scrolling moves the roll up and down the keyboard.
@@ -252,8 +285,11 @@ struct TopBar: View {
     private var tempo: some View {
         HStack(spacing: 8) {
             // Drawn in a canvas so the changing numbers never ask the window to lay itself out again.
-            Island { TimelineView(.animation(minimumInterval: 1.0 / 20)) { _ in
+            Island { TimelineView(.animation(minimumInterval: 1.0 / 20)) { timeline in
                 Canvas { ctx, size in
+                    // Reading the time is what makes this drawing new each tick: without it the system takes
+                    // the canvas for unchanged and never draws it again.
+                    _ = timeline.date
                     let clock = app.mixer.clock
                     let master = app.mixer.masterDeck
                     let beatInBar = Int(clock.beat.rounded(.down)) & 3
@@ -310,14 +346,6 @@ struct RootView: View {
                         .frame(width: design.width, height: design.height)
                         .scaleEffect(scale)
                         .frame(width: geo.size.width, height: geo.size.height)
-                    if app.codeExpanded {
-                        Color.black.opacity(0.45).onTapGesture { app.codeExpanded = false }
-                        Panel("KOD", .stage) { CodePanel() }
-                            .boxed()
-                            .frame(width: geo.size.width * 0.64, height: geo.size.height * 0.8)
-                            .shadow(color: .black.opacity(0.6), radius: 30)
-                    }
-                    TutorOverlay().boxed()
                 } else {
                     VStack {
                         Spacer()
@@ -330,7 +358,18 @@ struct RootView: View {
         .background(Color.black)
         .ignoresSafeArea()
         .preferredColorScheme(.dark)
-        .onAppear { Keys.shared.install() }
+        .onAppear {
+            Keys.shared.install()
+            // Captions sit above everything, the islands included: they go on top of the island layer.
+            DispatchQueue.main.async {
+                guard let window = NSApp.windows.first(where: { $0.title == "Puls" && $0.contentView != nil }),
+                      let layer = IslandLayer.view(in: window) else { return }
+                let host = DisplayHost(rootView: TutorOverlay().environment(AppModel.shared))
+                host.sizingOptions = []
+                host.safeAreaRegions = []
+                layer.setTop(host)
+            }
+        }
     }
 
     /// The control surface. Every panel is given its exact size here: with fixed sizes the
@@ -356,7 +395,7 @@ struct RootView: View {
                     DeckView(model: app.decks[0]).boxed().frame(width: deckW, height: deckH)
                     FXUnitView(units: [app.fx[0], app.fx[2]]).boxed().frame(width: deckW, height: fxH)
                 }
-                MixerView().boxed().frame(width: mixerW, height: upperH)
+                MixerView().boxed().frame(width: mixerW, height: upperH).spot("mixer")
                 VStack(spacing: gap) {
                     DeckView(model: app.decks[1]).boxed().frame(width: deckW, height: deckH)
                     FXUnitView(units: [app.fx[1], app.fx[3]]).boxed().frame(width: deckW, height: fxH)
@@ -370,7 +409,7 @@ struct RootView: View {
                 } else {
                     SynthView(synth: app.synth).boxed().frame(width: synthW, height: lowerH)
                     InputView().boxed().frame(width: inputW, height: lowerH)
-                    TabsView().boxed().frame(width: tabsW, height: lowerH)
+                    TabsView().boxed().frame(width: tabsW, height: lowerH).spot("tabs")
                 }
             }
             .frame(width: w, height: lowerH)
@@ -384,42 +423,64 @@ struct TutorOverlay: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
-        let _ = Debug.changes ? Self._printChanges() : ()
         let tutor = app.tutor
         GeometryReader { geo in
             ZStack {
-                if !tutor.title.isEmpty {
-                    Text(tutor.title).font(.system(size: 13, weight: .bold, design: .rounded)).tracking(1.5).foregroundStyle(.black)
-                        .padding(.horizontal, 14).padding(.vertical, 5)
-                        .background(Capsule().fill(Color.yellow))
-                        .position(x: geo.size.width / 2, y: 64)
-                }
-                if let f = tutor.frame {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(Color.yellow, lineWidth: 2.5)
-                        .shadow(color: .yellow, radius: 9)
-                        .frame(width: f.width + 14, height: f.height + 14)
-                        .position(x: f.midX, y: f.midY)
-                }
-                if !tutor.text.isEmpty {
-                    let f = tutor.frame
-                    let width = min(460, geo.size.width - 40)
-                    let x = min(geo.size.width - width / 2 - 16, max(width / 2 + 16, f?.midX ?? geo.size.width / 2))
-                    let y: CGFloat = f.map { $0.minY > 110 ? $0.minY - 44 : $0.maxY + 44 } ?? geo.size.height * 0.47
-                    Text(tutor.text).font(.system(size: 15, weight: .semibold, design: .rounded)).foregroundStyle(.white)
-                        .multilineTextAlignment(.center).lineLimit(3)
-                        .padding(.horizontal, 14).padding(.vertical, 9)
-                        .frame(maxWidth: width)
-                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.black.opacity(0.88)))
-                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.yellow.opacity(0.9), lineWidth: 1.5))
-                        .fixedSize(horizontal: false, vertical: true)
-                        .position(x: x, y: y)
-                        .id(tutor.step)
-                        .transition(.opacity)
+                if app.stage.uiVisible {
+                    let target = tutor.shown.map { $0.insetBy(dx: -7, dy: -7) }
+                    if let hole = target, !tutor.text.isEmpty {
+                        // The spotlight: everything but the part being talked about goes dim.
+                        Path { p in
+                            p.addRect(CGRect(origin: .zero, size: geo.size))
+                            p.addRoundedRect(in: hole, cornerSize: CGSize(width: 10, height: 10))
+                        }
+                        .fill(Color.black.opacity(0.52), style: FillStyle(eoFill: true))
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(Color.yellow, lineWidth: 3)
+                            .shadow(color: .yellow, radius: 10)
+                            .frame(width: hole.width, height: hole.height)
+                            .position(x: hole.midX, y: hole.midY)
+                    }
+                    if !tutor.title.isEmpty {
+                        Text(tutor.title).font(.system(size: 13, weight: .bold, design: .rounded)).tracking(1.5).foregroundStyle(.black)
+                            .padding(.horizontal, 14).padding(.vertical, 5)
+                            .background(Capsule().fill(Color.yellow))
+                            .position(x: geo.size.width / 2, y: 64)
+                    }
+                    if !tutor.text.isEmpty {
+                        let width = min(440, geo.size.width - 40)
+                        // The caption sits right beside what it is about: above it when there is room, else below,
+                        // and a line joins the two.
+                        let above = target.map { $0.minY > 150 } ?? false
+                        let x = min(geo.size.width - width / 2 - 16, max(width / 2 + 16, target?.midX ?? geo.size.width / 2))
+                        let y: CGFloat = target.map { above ? $0.minY - 58 : min(geo.size.height - 60, $0.maxY + 58) } ?? geo.size.height * 0.5
+                        if let hole = target {
+                            Path { p in
+                                p.move(to: CGPoint(x: x, y: above ? y + 22 : y - 22))
+                                p.addLine(to: CGPoint(x: hole.midX, y: above ? hole.minY : hole.maxY))
+                            }
+                            .stroke(Color.yellow, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                            Circle().fill(Color.yellow).frame(width: 9, height: 9).position(x: hole.midX, y: above ? hole.minY : hole.maxY)
+                        }
+                        Text(tutor.text).font(.system(size: 15, weight: .semibold, design: .rounded)).foregroundStyle(.white)
+                            .multilineTextAlignment(.center).lineLimit(3)
+                            .padding(.horizontal, 14).padding(.vertical, 9)
+                            .frame(maxWidth: width)
+                            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.black.opacity(0.94)))
+                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.yellow, lineWidth: 2))
+                            .fixedSize(horizontal: false, vertical: true)
+                            .position(x: x, y: y)
+                            .id(tutor.step)
+                            .transition(.opacity)
+                    }
                 }
             }
-            .animation(.easeOut(duration: 0.18), value: tutor.step)
+            .animation(.easeOut(duration: 0.2), value: tutor.step)
+            .animation(.easeOut(duration: 0.2), value: tutor.shown)
         }
+        // Where the captions' own space is: it has to be the whole window, corner to corner, or
+        // every frame it is handed would be drawn somewhere else. A test reads this.
+        .spot("tutor.overlay")
         .allowsHitTesting(false)
     }
 }

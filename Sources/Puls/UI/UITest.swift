@@ -95,8 +95,12 @@ enum UITest {
         steps.append { startPosition = deck.deck.position }
         if deck.play.frame.width > 0 {
             click(CGPoint(x: deck.play.frame.midX, y: deck.play.frame.midY)) {}
+            var drawn = 0
+            steps.append { drawn = Debug.updates }
             for _ in 0..<12 { steps.append {} }
             steps.append {
+                // The waveform has to be drawn again and again while the deck plays: about 0.5 s went by.
+                check("dalga formu akıyor", Debug.updates - drawn >= 12, "\(Debug.updates - drawn) çizim (yarım saniyede en az 12)")
                 check("PLAY", deck.playing && deck.deck.position > startPosition + 1000,
                       "çalıyor: \(deck.playing), iğne \(Int(startPosition)) → \(Int(deck.deck.position))")
             }
@@ -113,6 +117,21 @@ enum UITest {
         steps.append {
             check("PLAY parça sonunda", deck.playing && deck.deck.position < Double(deck.deck.frames) / 2,
                   "çalıyor: \(deck.playing), iğne \(Int(deck.deck.position)) / \(deck.deck.frames)")
+        }
+
+        // The captions' layer covers the window exactly, so a highlight lands on what it names.
+        steps.append {
+            let o = Spots.shared.frames["tutor.overlay"] ?? .zero
+            let size = window.contentView!.bounds.size
+            check("altyazı katmanı pencereyle hizalı", abs(o.minX) < 0.5 && abs(o.minY) < 0.5 && abs(o.width - size.width) < 0.5 && abs(o.height - size.height) < 0.5,
+                  "katman \(Int(o.minX)),\(Int(o.minY)) \(Int(o.width))×\(Int(o.height)); pencere \(Int(size.width))×\(Int(size.height))")
+            app.tutor.show("deneme", target: "mixer.a.filter", seconds: 2)
+        }
+        for _ in 0..<3 { steps.append {} }
+        steps.append {
+            let want = Registry.shared.params["mixer.a.filter"]?.frame ?? .zero
+            check("vurgu hedefin üstünde", app.tutor.shown == want && want.width > 0, "vurgu \(app.tutor.shown.map { "\(Int($0.minX)),\(Int($0.minY))" } ?? "yok"), düğme \(Int(want.minX)),\(Int(want.minY))")
+            app.tutor.clear()
         }
 
         // The sequencer: a click puts a hit, a click on the roll puts a note, a drag makes it longer, a click takes it away.

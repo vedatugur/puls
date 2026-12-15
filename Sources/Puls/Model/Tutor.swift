@@ -2,6 +2,13 @@ import Foundation
 import Observation
 import QuartzCore
 
+/// Named places on the screen that are not a single control: a waveform, the keyboard, a
+/// part of the sequencer. A caption can point at one by its name just as it points at a control.
+final class Spots {
+    static let shared = Spots()
+    var frames: [String: CGRect] = [:]
+}
+
 /// Captions a performance writes on the screen as it plays, so the audience and anyone
 /// learning the app can see what is being done and where.
 @Observable
@@ -14,6 +21,9 @@ final class Tutor {
     private(set) var step = 0
 
     @ObservationIgnored private var until: Double = 0
+    /// Where the thing a caption points at is on screen right now. Kept up to date every frame,
+    /// because the target may only appear (a tab opening) or move after the caption is shown.
+    private(set) var shown: CGRect?
 
     /// Whether a playing file may show what it does: captions, the yellow frame around a control,
     /// and switching tabs or the pads' mode to where the action is. Off, a file only plays.
@@ -37,10 +47,20 @@ final class Tutor {
         title = ""
     }
 
-    /// Where the pointed-at control is in the window, or nil when there is none on screen.
+    /// Where the pointed-at control or place is in the window, or nil when it is not on screen.
     var frame: CGRect? {
         guard !target.isEmpty else { return nil }
-        let r = Registry.shared.params[target]?.frame ?? Registry.shared.triggers[target]?.frame ?? .zero
+        if target == "seq.drums" || target == "seq.roll" || target == "seq.grid" {
+            // Parts of the sequencer's grid, worked out from where the grid is.
+            let seq = AppModel.shared.seq, f = seq.canvasFrame
+            guard seq.open, f.width > 0 else { return nil }
+            let lanes = CGFloat(SequencerView.lanes(seq).count), rows = lanes + 13
+            let split = f.minY + f.height * (SeqLayout.rulerH + (f.height - SeqLayout.rulerH - SeqLayout.gap) / rows * lanes) / f.height
+            if target == "seq.grid" { return f }
+            return target == "seq.drums" ? CGRect(x: f.minX, y: f.minY, width: f.width, height: split - f.minY)
+                                         : CGRect(x: f.minX, y: split + 2, width: f.width, height: f.maxY - split - 2)
+        }
+        let r = Registry.shared.params[target]?.frame ?? Registry.shared.triggers[target]?.frame ?? Spots.shared.frames[target] ?? .zero
         return r.width > 0 ? r : nil
     }
 
@@ -50,5 +70,7 @@ final class Tutor {
             text = ""
             target = ""
         }
+        let now = text.isEmpty ? nil : frame
+        if now != shown { shown = now }
     }
 }

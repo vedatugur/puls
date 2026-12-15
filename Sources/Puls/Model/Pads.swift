@@ -9,6 +9,21 @@ final class PadsModel {
     enum Mode: Int, CaseIterable {
         case drum, cue, fx, stage, steps
 
+        /// The faces the pads offer. Hot cues have their own row of buttons on each deck, so the
+        /// pads no longer double them; `cue` stays only so an older session still reads.
+        static let shown: [Mode] = [.steps, .drum, .fx, .stage]
+
+        /// One line under the selector saying what the pads do in this face.
+        var hint: String {
+            switch self {
+            case .steps: "Seçili sesin 16 adımı: yanan adım çalar, her satır bir vuruş"
+            case .drum: "Her pad bir ses. Pad'in altına vurdukça sert çalar"
+            case .fx: "Her satır bir efekt ünitesi; sağdaki pad üçünü birden açar"
+            case .stage: "Üst sıra sahneler, diğerleri kayıtlı anlar"
+            case .cue: ""
+            }
+        }
+
         var title: String {
             switch self {
             case .drum: "DAVUL"
@@ -55,6 +70,10 @@ final class PadsModel {
 
     /// Steps read like text: the top-left pad is step 1.
     private func stepIndex(_ pad: Int) -> Int { (3 - pad / 4) * 4 + pad % 4 }
+
+    /// The bar of the pattern the step pads show: the one the playhead is in, so a pattern
+    /// longer than a bar can be followed and changed from the pads.
+    var stepBar: Int { running && drums.pattern == drums.editPattern ? drums.currentStep / DrumMachine.stepCount : 0 }
 
     func label(_ pad: Int) -> String {
         switch mode {
@@ -147,7 +166,7 @@ final class PadsModel {
                 app.snapshots.recall(app.snapshots.names[pad])
             }
         case .steps:
-            let step = stepIndex(pad)
+            let step = min(drums.length(drums.editPattern) - 1, stepIndex(pad) + stepBar * DrumMachine.stepCount)
             drums.setStep(selected, step, drums.step(selected, step) > 0 ? 0 : UInt8(max(40, min(127, velocity * 127))))
             gridVersion += 1
             app.saveSoon()

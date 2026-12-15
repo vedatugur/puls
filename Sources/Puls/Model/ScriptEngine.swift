@@ -286,7 +286,7 @@ final class ScriptEngine {
         put("_padMode", { [weak self] (mode: String) in
             // Which face the pads show is the performer's screen: a file only changes it while it is allowed to guide.
             guard let self, self.app.tutor.guiding else { return }
-            let wanted = ["drum": PadsModel.Mode.drum, "davul": .drum, "cue": .cue, "fx": .fx, "stage": .stage, "sahne": .stage, "steps": .steps, "dizi": .steps]
+            let wanted = ["drum": PadsModel.Mode.drum, "davul": .drum, "cue": .drum, "fx": .fx, "stage": .stage, "sahne": .stage, "steps": .steps, "dizi": .steps]
             if let m = wanted[mode.lowercased()] { self.app.pads.mode = m }
         } as @convention(block) (String) -> Void)
 
@@ -304,6 +304,7 @@ final class ScriptEngine {
             if !self.app.snapshots.recall(name, beats: beats < 0 ? nil : beats) { self.say("? \(layer): ayar anı bulunamadı: \(name)") }
         } as @convention(block) (String, Double) -> Void)
         put("_save", { [weak self] (name: String) in _ = self?.app.snapshots.save(name) } as @convention(block) (String) -> Void)
+        put("_forget", { [weak self] (name: String) in self?.app.snapshots.delete(name) } as @convention(block) (String) -> Void)
         put("_tab", { [weak self] (name: String) in
             guard let self, self.app.tutor.guiding else { return }
             let wanted = ["library": AppModel.Tab.library, "kitaplik": .library, "stage": .stage, "sahne": .stage, "code": .code, "kod": .code, "midi": .midi, "settings": .settings, "ayar": .settings]
@@ -467,7 +468,7 @@ enum ScriptPrelude {
     const tab = name => _tab(String(name));
     const scene = x => _scene(x);
     const recall = (name, o) => _recall(name, o && o.over !== undefined ? o.over : -1);
-    const snapshot = { save: name => _save(name), recall };
+    const snapshot = { save: name => _save(name), recall, delete: name => _forget(name) };
 
     function at(beat, fn) { __due.push({ beat, fn, order: __order++ }); }
     function ramp(id, from, to, v0, v1) { __ramps.push({ id, from, to, v0, v1 }); }

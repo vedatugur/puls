@@ -9,12 +9,14 @@ struct PadsView: View {
         let _ = Debug.changes ? Self._printChanges() : ()
         let pads = app.pads
         VStack(spacing: 5) {
-            Segments(options: PadsModel.Mode.allCases.map(\.title), selected: pads.mode.rawValue, tint: Zone.pads.color) {
-                pads.mode = PadsModel.Mode(rawValue: $0) ?? .drum
+            Segments(options: PadsModel.Mode.shown.map(\.title), selected: PadsModel.Mode.shown.firstIndex(of: pads.mode) ?? 0, tint: Zone.pads.color) {
+                pads.mode = PadsModel.Mode.shown[$0]
                 app.saveSoon()
             }
             .frame(height: 20)
-            controls.boxed().frame(height: 20)
+            Text(pads.mode.hint).font(.system(size: 9.5, weight: .medium)).foregroundStyle(Theme.dim).lineLimit(1).minimumScaleFactor(0.75)
+                .frame(maxWidth: .infinity, alignment: .leading).frame(height: 12)
+            controls.boxed().frame(height: 22)
             // The pads are drawn in one canvas: redrawing it costs no layout. The hit areas
             // on top never change, so the thirty redraws a second stay cheap.
             ZStack {
@@ -33,6 +35,7 @@ struct PadsView: View {
                     }
                 }
             }
+            .spot("pads")
         }
     }
 
@@ -40,45 +43,78 @@ struct PadsView: View {
 
     static func draw(_ ctx: inout GraphicsContext, _ size: CGSize, _ pads: PadsModel, _ now: Double) {
         let w = (size.width - gap * 3) / 4, h = (size.height - gap * 3) / 4
-        let step = pads.drums.currentStep
+        let drums = pads.drums
+        let steps = pads.mode == .steps
+        // In step mode the grid shows the bar the playhead is in, so a longer pattern can be followed.
+        let length = max(16, drums.length(drums.editPattern))
+        let playing = pads.running && drums.pattern == drums.editPattern
+        let bar = pads.stepBar
+        let step = playing ? drums.currentStep % 16 : -1
         for row in 0..<4 {
             for col in 0..<4 {
                 let pad = (3 - row) * 4 + col
                 let rect = CGRect(x: CGFloat(col) * (w + gap), y: CGFloat(row) * (h + gap), width: w, height: h)
                 let color = pads.color(pad)
-                let lit = pads.lit(pad)
+                let number = row * 4 + col
+                let at = min(length - 1, bar * 16 + number)
+                let lit = steps ? drums.step(pads.selected, at) > 0 : pads.lit(pad)
                 let glow = pads.glow(pad, now: now)
-                let stepNumber = row * 4 + col
-                let playhead = pads.mode == .steps && pads.running && step == stepNumber
-                let base: Double = lit ? 0.72 : (pads.mode == .steps && stepNumber % 4 == 0 ? 0.22 : 0.13)
+                let playhead = steps && step == number
+                let base: Double = lit ? 0.78 : (steps && col == 0 ? 0.2 : 0.12)
                 let enabled = pads.enabled(pad)
                 let shape = Path(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), cornerRadius: 9, style: .continuous)
-                ctx.fill(shape, with: .color(color.opacity(min(1, base + glow * 0.8))))
-                ctx.stroke(shape, with: .color(playhead ? Color.white : color.opacity(enabled ? 0.7 : 0.2)), lineWidth: playhead ? 2 : 1)
+                ctx.fill(shape, with: .color(color.opacity(min(1, base + glow * 0.8 + (playhead ? 0.18 : 0)))))
+                ctx.stroke(shape, with: .color(playhead ? Color.white : color.opacity(enabled ? 0.7 : 0.2)), lineWidth: playhead ? 2.5 : 1)
                 let bright = lit || glow > 0.45
-                let text = Text(pads.label(pad))
-                    .font(Theme.label(pads.mode == .steps ? 12 : 8.5))
-                    .foregroundStyle(bright ? Color.black : Theme.text.opacity(enabled ? 1 : 0.3))
-                ctx.draw(ctx.resolve(text), in: CGRect(x: rect.minX + 5, y: rect.maxY - 26, width: rect.width - 8, height: 22))
+                let ink = bright ? Color.black : Theme.text.opacity(enabled ? 1 : 0.3)
+                if steps {
+                    // The step's number, and under it a dot for every other sound that plays on this step:
+                    // the whole beat can be read without leaving the pads.
+                    ctx.draw(ctx.resolve(Text("\(number + 1)").font(Theme.mono(11, .bold)).foregroundStyle(ink)),
+                             at: CGPoint(x: rect.minX + 7, y: rect.minY + 6), anchor: .topLeading)
+                    var x = rect.minX + 7
+                    for other in (0..<DrumMachine.padCount).reversed() where other != pads.selected && drums.step(other, at) > 0 {
+                        guard x + 6 <= rect.maxX - 4 else { break }
+                        let dot = CGRect(x: x, y: rect.maxY - 11, width: 5, height: 5)
+                        ctx.fill(Path(ellipseIn: dot), with: .color(PadsView.families[DrumKit.family(other)].opacity(bright ? 1 : 0.85)))
+                        if bright { ctx.stroke(Path(ellipseIn: dot), with: .color(.black.opacity(0.5)), lineWidth: 0.5) }
+                        x += 7
+                    }
+                } else {
+                    // In drum mode the sound the step view edits wears a ring.
+                    if pads.mode == .drum, pad == pads.selected {
+                        ctx.stroke(Path(roundedRect: rect.insetBy(dx: 3, dy: 3), cornerRadius: 7, style: .continuous), with: .color(.white.opacity(0.55)), lineWidth: 1)
+                    }
+                    let text = Text(pads.label(pad)).font(Theme.label(9.5)).foregroundStyle(ink)
+                    ctx.draw(ctx.resolve(text), in: CGRect(x: rect.minX + 6, y: rect.maxY - 27, width: rect.width - 9, height: 23))
+                }
             }
         }
     }
 
+    static let families = [Color(hue: 0.02, saturation: 0.85, brightness: 1), Color(hue: 0.13, saturation: 0.85, brightness: 1),
+                           Color(hue: 0.33, saturation: 0.7, brightness: 0.95), Color(hue: 0.55, saturation: 0.75, brightness: 1)]
+
     @ViewBuilder private var controls: some View {
         let pads = app.pads
         HStack(spacing: 4) {
-            Pad(trigger: pads.run, label: pads.running ? "■ DİZİ" : "▶ DİZİ").frame(width: 52)
-                .help("Adım diziciyi başlat ya da durdur; tempoyu çalan deck'ten alır")
+            Pad(trigger: pads.run, label: pads.running ? "■ DUR" : "▶ ÇAL").frame(width: 50)
+                .help("Diziyi döndür ya da durdur; tempoyu çalan deck'ten alır")
             if pads.mode == .steps {
-                Chip(text: "◀") { pads.selectSound(-1) }
-                Text(DrumKit.names[pads.selected]).font(Theme.label(9.5)).foregroundStyle(pads.color(0)).lineLimit(1)
-                    .minimumScaleFactor(0.7).frame(maxWidth: .infinity)
-                Chip(text: "▶") { pads.selectSound(1) }
-                Chip(text: "SİL") { pads.clear(pads.selected) }.help("Bu sesin adımlarını temizle")
+                Chip(text: "◀") { pads.selectSound(-1) }.frame(width: 22).help("Önceki ses")
+                Text(DrumKit.names[pads.selected]).font(.system(size: 11, weight: .heavy, design: .rounded)).foregroundStyle(.black).lineLimit(1)
+                    .minimumScaleFactor(0.7).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(pads.color(0)))
+                    .help("Adımları gösterilen ses")
+                Chip(text: "▶") { pads.selectSound(1) }.frame(width: 22).help("Sonraki ses")
+                Chip(text: "SİL") { pads.clear(pads.selected) }.fixedSize().help("Bu sesin adımlarını temizle")
+                Chip(text: "BÜYÜK ↗", tint: Zone.pads.color) { app.seq.open = true }.fixedSize()
+                    .help("Bütün sesleri ve synth notalarını tek ekranda gör: DİZİ ekranını açar")
             } else {
                 Chip(text: "TEKRAR", on: pads.repeatOn, tint: Zone.pads.color) { pads.setRepeat(on: !pads.repeatOn) }
                     .help("Açıkken basılı tutulan davul pad'i tempoya kilitli tekrar eder")
                 Segments(options: PadsModel.repeatNames, selected: pads.repeatRate, tint: .white) { pads.setRepeat(rate: $0) }
+                    .help("Tekrarın hızı")
             }
         }
     }

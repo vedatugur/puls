@@ -406,8 +406,8 @@ struct TabsView: View {
             case .code:
                 if app.codeExpanded {
                     VStack(spacing: 8) {
-                        Text("Kod alanı büyütüldü").font(Theme.label(11)).foregroundStyle(Theme.dim)
-                        Chip(text: "KÜÇÜLT") { app.codeExpanded = false }.frame(height: 22)
+                        Text("Kod kendi penceresinde açık").font(Theme.label(11)).foregroundStyle(Theme.dim)
+                        Chip(text: "BURAYA GERİ AL") { app.codeExpanded = false }.fixedSize().frame(height: 22)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {

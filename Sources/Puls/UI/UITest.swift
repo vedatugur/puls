@@ -405,6 +405,31 @@ enum UITest {
             for _ in 0..<10 { steps.append {} }
         }
 
+        // The looks change colours and materials only: in each, every control is still there, nothing
+        // overlaps, and a knob still turns.
+        do {
+            var before = 0
+            steps.append { before = Registry.shared.params.values.filter { $0.frame.width > 0 }.count }
+            for index in Skin.all.indices.dropFirst() {
+                steps.append { app.setSkin(index, remember: false) }
+                for _ in 0..<12 { steps.append {} }
+                steps.append {
+                    let shown = Registry.shared.params.values.filter { $0.frame.width > 0 }.count
+                    let bad = overlapsNow()
+                    check("görünüm \(Skin.all[index].name)", shown == before && bad.isEmpty && Theme.skin.name == Skin.all[index].name, "\(shown) kontrol, üst üste binen \(bad.count)")
+                }
+            }
+            if let p = Registry.shared.params["mixer.a.gain"] {
+                steps.append { p.set(0.3, quiet: true) }
+                steps.append { send(.leftMouseDown, CGPoint(x: p.frame.midX, y: p.frame.midY)) }
+                for i in 1...5 { steps.append { send(.leftMouseDragged, CGPoint(x: p.frame.midX, y: p.frame.midY - CGFloat(i) * 8)) } }
+                steps.append { send(.leftMouseUp, CGPoint(x: p.frame.midX, y: p.frame.midY - 40)) }
+                steps.append { check("görünüm değişince düğme hâlâ çevrilir", p.value > 0.45 && !p.held, String(format: "0.30 → %.2f", p.value)) }
+            }
+            steps.append { app.setSkin(0, remember: false) }
+            for _ in 0..<12 { steps.append {} }
+        }
+
         // No two knobs or faders may sit on top of each other, on any tab. (The stage tab's macros once did.)
         for tab in [AppModel.Tab.stage, .library, .plugins, .midi, .settings, .code] {
             steps.append { app.tab = tab }

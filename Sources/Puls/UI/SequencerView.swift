@@ -103,15 +103,19 @@ struct SequencerView: View {
         let seq = app.seq
         Panel("SEQUENCER", .pads, trailing: AnyView(Chip(text: "CLOSE") { seq.open = false }.fixedSize().help("Close the sequencer and go back to the synth and pads"))) {
             VStack(spacing: 6) {
-                header.boxed().frame(height: 24)
-                Island(touch: Touch(down: { p, _, shift in press(p, accent: shift) }, move: { drag($0) }, up: { _ in release() })) {
+                // Two short rows rather than one long one, so the sequencer fits a narrow place without being drawn small.
+                header.boxed().frame(height: 22)
+                tools.boxed().frame(height: 22)
+                Island(touch: Touch(down: { p, _, shift in press(p, accent: shift) }, move: { drag($0) }, up: { _ in release() }), inside: true) {
                     SequencerCanvas(seq: seq, drums: app.mixer.drums)
                 }
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { seq.canvasFrame = $0 }
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { seq.canvasSize = $0 }
             }
         }
     }
 
+    /// The top row: transport, tool, pattern, length and lane.
     private var header: some View {
         let seq = app.seq
         return HStack(spacing: 5) {
@@ -165,6 +169,15 @@ struct SequencerView: View {
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().padding(.leading, 6)
             .spot("seq.lanes")
             .help("The note lanes. Each lane plays one instrument, so the sequencer can play a bass on one synth and chords on another while you play a third by hand. The roll shows one lane; the others' notes are faint behind it.")
+            Spacer(minLength: 0)
+        }
+    }
+
+    /// The second row: what a new note is like (or, while things are picked, what can be done
+    /// with them), and what applies to the whole pattern.
+    private var tools: some View {
+        let seq = app.seq
+        return HStack(spacing: 5) {
             // While things are picked the row is theirs: the length and octave buttons step aside.
             if !seq.hasSelection {
                 Text("NOTE").font(Theme.label(8.5)).foregroundStyle(Theme.faint).fixedSize().padding(.leading, 6)
@@ -209,9 +222,10 @@ struct SequencerView: View {
     private func local(_ window: CGPoint) -> (SeqLayout, CGPoint)? {
         let seq = app.seq, frame = seq.canvasFrame
         guard frame.width > 0, frame.height > 0 else { return nil }
-        // The surface may be drawn scaled to the window; the grid is laid out in its own points.
-        let scale = min(1, (NSApp.windows.first { $0.contentView != nil && $0.frame.width > 600 }?.contentView?.bounds.width ?? RootView.designWidth) / RootView.designWidth)
-        let size = CGSize(width: frame.width / scale, height: frame.height / scale)
+        // The grid is laid out in its own points and may be drawn smaller (the surface scaled to the
+        // window, the block scaled to its place): a press is taken back to the grid's own points.
+        let size = seq.canvasSize.width > 1 ? seq.canvasSize : frame.size
+        let scale = frame.width / size.width
         return (SequencerView.layout(seq, size: size), CGPoint(x: (window.x - frame.minX) / scale, y: (window.y - frame.minY) / scale))
     }
 

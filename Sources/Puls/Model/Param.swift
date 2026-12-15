@@ -27,8 +27,12 @@ enum Zone: Int, CaseIterable {
         }
     }
 
+    /// The part's colour in the look in use: its own hue, as strong and bright as the look has it,
+    /// or the look's one hue for every part.
     var color: Color {
-        self == .master ? Color(white: 0.95) : Color(hue: hue, saturation: self == .mixer ? 0.55 : 0.78, brightness: 1)
+        let skin = Theme.skin
+        if let one = skin.oneHue { return Color(hue: one, saturation: self == .master ? 0.35 : skin.saturation, brightness: skin.brightness) }
+        return self == .master ? Color(white: 0.95) : Color(hue: hue, saturation: self == .mixer ? skin.saturation * 0.7 : skin.saturation, brightness: skin.brightness)
     }
 }
 

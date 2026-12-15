@@ -411,6 +411,17 @@ final class AppModel {
     /// Where the sources that are not instruments go (the place of an out): deck A, deck B, the input, the drums.
     private(set) var routes = [Mixer.deckA, Mixer.deckB, Mixer.inputCh, Mixer.padCh]
     static let routeNames = ["DECK A", "DECK B", "INPUT", "DRUMS"]
+    /// The look of the surface in use: its place in `Skin.all`.
+    private(set) var skin = 0
+
+    /// Changes the look of the whole surface, and remembers it for the next time the app opens.
+    func setSkin(_ index: Int, remember: Bool = true) {
+        guard Skin.all.indices.contains(index) else { return }
+        Theme.skin = Skin.all[index]
+        skin = index
+        if remember, !CommandLine.arguments.contains("--sandbox"), !CommandLine.arguments.contains("--uitest") { UserDefaults.standard.set(Skin.all[index].name, forKey: "puls.skin") }
+    }
+
     /// The instrument the keyboard (computer and MIDI) plays.
     private(set) var keys = 0
     /// The instrument the main synth block shows and the input the main input block shows: with
@@ -493,6 +504,8 @@ final class AppModel {
         midi.octaveShift = { [unowned self] in self.keysSynth.octave }
         midi.onChange = { [unowned self] in self.saveSoon() }
         plugins.outsChanged()
+        if let name = UserDefaults.standard.string(forKey: "puls.skin"), let index = Skin.all.firstIndex(where: { $0.name == name }),
+           !CommandLine.arguments.contains("--sandbox"), !CommandLine.arguments.contains("--uitest") { setSkin(index, remember: false) }
         restore()
         midi.start()
         link.start()

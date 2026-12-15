@@ -954,6 +954,31 @@ enum SelfTest {
             m.drums.hit(0, velocity: 1)
             p = peaks(0.2)
             check("the drums go where they are sent", p[6] > 0.05 && p[4] < 0.0001, String(format: "OUT 7 %.3f, PAD %.4f", p[6], p[4]))
+            // A synth whose place a plug-in has taken computes no voices: it costs next to nothing, and its
+            // notes still reach the plug-in (the keyboard still shows them held).
+            do {
+                let quiet = Mixer(sampleRate: sr)
+                for n in [45, 52, 57, 60, 64, 67, 72, 76] { quiet.synth.noteOn(n, velocity: 0.8) }
+                quiet.synth.params.unison = 5
+                func spend() -> Double { let began = Date(); for _ in 0..<Int(2 * sr) / block { quiet.render(block, l, r, cueL: nil, cueR: nil) }; return Date().timeIntervalSince(began) / 2 }
+                let loud = spend()
+                quiet.synth.silent = true
+                // (The mixer sets this from the plug-in each block; here it is held by hand through a stand-in.)
+                let engine = quiet.synth
+                var silentCost = 0.0, heldShown = true, peak: Float = 0
+                let began = Date()
+                for _ in 0..<Int(2 * sr) / block {
+                    engine.silent = true
+                    engine.render(l, r, block, clock: quiet.clock)
+                    for i in 0..<block { peak = max(peak, abs(l[i])) }
+                    if !engine.isNoteActive(60) { heldShown = false }
+                }
+                silentCost = Date().timeIntervalSince(began) / 2
+                engine.noteOff(60)
+                engine.render(l, r, block, clock: quiet.clock); engine.render(l, r, block, clock: quiet.clock)
+                check("a synth replaced by a plug-in makes no sound of its own", peak == 0 && heldShown && !engine.isNoteActive(60) && silentCost < loud * 0.4,
+                      String(format: "ses %.4f, tuşlar görünüyor: %@, yük %%%.2f (ses üretirken %%%.2f)", peak, heldShown ? "evet" : "hayır", silentCost * 100, loud * 100))
+            }
             // What an extra synth costs: four more instruments, each holding four notes.
             let base = Mixer(sampleRate: sr)
             for n in [45, 52, 57, 60] { base.synth.noteOn(n, velocity: 0.8) }

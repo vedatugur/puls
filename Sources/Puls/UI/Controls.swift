@@ -25,22 +25,119 @@ enum Debug {
     }
 }
 
-/// The one place colours, type and radii for the control surface come from.
+/// A look for the whole surface: what the blocks are made of, how buttons are lit, the colours
+/// of the parts, the room behind, the type. GLASS is the one the app was drawn in; the others
+/// change these numbers and nothing else, so every control is in the same place in all of them.
+struct Skin {
+    let name: String
+    let about: String
+    /// The stage behind the blocks shows through them, blurred.
+    var blur = true
+    var panelTop = Color(red: 0.11, green: 0.12, blue: 0.17), panelBottom = Color(red: 0.02, green: 0.024, blue: 0.04)
+    /// How solid the panel is, with the blur and without it.
+    var panelOpacity: (top: Double, bottom: Double, solidTop: Double, solidBottom: Double) = (0.56, 0.72, 0.78, 0.86)
+    /// The light band under the top edge, the rim (top, upper side, lower side, bottom) and the shadow.
+    var sheen = 0.11
+    var rim: (top: Double, upper: Double, lower: Double, bottom: Double) = (0.42, 0.10, 0.05, 0.16)
+    var rimColor = Color.white
+    var shadow = 0.5
+    var radius: CGFloat = 12
+    /// A button that is off: its fill from top to bottom, its rim, and the gloss across a lit one.
+    var key: (top: Double, bottom: Double, rim: Double, gloss: Double) = (0.16, 0.045, 0.34, 0.42)
+    /// Outlined buttons with no fill of their own.
+    var keyHollow = false
+    var text = Color.white.opacity(0.94), dim = Color.white.opacity(0.62), faint = Color.white.opacity(0.30)
+    var well = Color.white.opacity(0.07), stroke = Color.white.opacity(0.10)
+    var design: Font.Design = .rounded
+    /// The colour of each part of the desk: how strong, how bright, and one hue for all when set.
+    var saturation = 0.78
+    var brightness = 1.0
+    var oneHue: Double?
+    /// The room behind the blocks when the stage is off: its floor and its lights.
+    var floor = Color(red: 0.012, green: 0.014, blue: 0.028)
+    var lights: [(color: Color, at: UnitPoint, reach: CGFloat)] = [
+        (Color(red: 0.20, green: 0.16, blue: 0.52).opacity(0.55), UnitPoint(x: 0.12, y: 0.05), 760),
+        (Color(red: 0.0, green: 0.36, blue: 0.42).opacity(0.42), UnitPoint(x: 0.92, y: 0.95), 720),
+        (Color(red: 0.45, green: 0.10, blue: 0.34).opacity(0.25), UnitPoint(x: 0.62, y: 0.42), 520),
+    ]
+
+    static let all: [Skin] = [
+        Skin(name: "GLASS", about: "Panes of dark glass lit from above; the stage shows through, blurred"),
+        {
+            var s = Skin(name: "FLAT", about: "Matte and plain: no blur, no gloss, no shadows; the lightest on the machine")
+            s.blur = false
+            s.panelTop = Color(red: 0.045, green: 0.05, blue: 0.07); s.panelBottom = s.panelTop
+            s.panelOpacity = (0.9, 0.9, 0.9, 0.9)
+            s.sheen = 0; s.rim = (0.12, 0.12, 0.12, 0.12); s.shadow = 0
+            s.key = (0.085, 0.085, 0.17, 0)
+            s.floor = .black; s.lights = []
+            return s
+        }(),
+        {
+            var s = Skin(name: "NEON", about: "Black with glowing outlines: every button is a line of light until it is on")
+            s.blur = false
+            s.panelTop = Color(red: 0.0, green: 0.0, blue: 0.01); s.panelBottom = s.panelTop
+            s.panelOpacity = (0.82, 0.82, 0.82, 0.82)
+            s.sheen = 0; s.rim = (0.5, 0.5, 0.5, 0.5); s.rimColor = Color(red: 0.25, green: 0.9, blue: 1.0); s.shadow = 0
+            s.radius = 6
+            s.key = (0, 0, 0.55, 0.2); s.keyHollow = true
+            s.saturation = 1.0
+            s.design = .monospaced
+            s.well = Color.white.opacity(0.05)
+            s.floor = .black
+            s.lights = [(Color(red: 0.0, green: 0.5, blue: 0.6).opacity(0.25), UnitPoint(x: 0.5, y: 1.0), 900)]
+            return s
+        }(),
+        {
+            var s = Skin(name: "WARM", about: "Like a hardware desk: warm grey metal, cream lettering, softer colours")
+            s.blur = false
+            s.panelTop = Color(red: 0.2, green: 0.175, blue: 0.15); s.panelBottom = Color(red: 0.105, green: 0.09, blue: 0.08)
+            s.panelOpacity = (0.96, 0.96, 0.96, 0.96)
+            s.sheen = 0.06; s.rim = (0.3, 0.1, 0.03, 0.02); s.rimColor = Color(red: 1.0, green: 0.92, blue: 0.8); s.shadow = 0.6
+            s.radius = 8
+            s.key = (0.2, 0.06, 0.3, 0.3)
+            s.text = Color(red: 1.0, green: 0.95, blue: 0.86).opacity(0.95); s.dim = Color(red: 1.0, green: 0.93, blue: 0.82).opacity(0.62); s.faint = Color(red: 1.0, green: 0.93, blue: 0.82).opacity(0.32)
+            s.well = Color.black.opacity(0.28); s.stroke = Color(red: 1.0, green: 0.9, blue: 0.75).opacity(0.12)
+            s.saturation = 0.58; s.brightness = 0.96
+            s.floor = Color(red: 0.05, green: 0.04, blue: 0.035)
+            s.lights = [(Color(red: 0.6, green: 0.32, blue: 0.1).opacity(0.3), UnitPoint(x: 0.2, y: 0.0), 800), (Color(red: 0.5, green: 0.2, blue: 0.1).opacity(0.2), UnitPoint(x: 0.9, y: 1.0), 700)]
+            return s
+        }(),
+        {
+            var s = Skin(name: "MONO", about: "One colour: an amber terminal. Parts are told apart by place, not by colour")
+            s.blur = false
+            s.panelTop = Color(red: 0.03, green: 0.022, blue: 0.0); s.panelBottom = Color(red: 0.012, green: 0.008, blue: 0.0)
+            s.panelOpacity = (0.92, 0.92, 0.92, 0.92)
+            s.sheen = 0; s.rim = (0.35, 0.25, 0.2, 0.2); s.rimColor = Color(red: 1.0, green: 0.7, blue: 0.1); s.shadow = 0
+            s.radius = 4
+            s.key = (0.1, 0.04, 0.3, 0.15)
+            s.text = Color(red: 1.0, green: 0.78, blue: 0.3); s.dim = Color(red: 1.0, green: 0.72, blue: 0.25).opacity(0.7); s.faint = Color(red: 1.0, green: 0.7, blue: 0.2).opacity(0.38)
+            s.well = Color(red: 1.0, green: 0.65, blue: 0.1).opacity(0.07); s.stroke = Color(red: 1.0, green: 0.65, blue: 0.1).opacity(0.18)
+            s.design = .monospaced
+            s.oneHue = 0.105; s.saturation = 0.85
+            s.floor = .black; s.lights = []
+            return s
+        }(),
+    ]
+}
+
+/// The one place colours, type and radii for the control surface come from: the look in use.
 enum Theme {
-    static let panel = Color(red: 0.03, green: 0.035, blue: 0.055).opacity(0.72)
-    static let stroke = Color.white.opacity(0.10)
-    static let text = Color.white.opacity(0.94)
-    static let dim = Color.white.opacity(0.62)
-    static let faint = Color.white.opacity(0.30)
-    static let well = Color.white.opacity(0.07)
-    static let radius: CGFloat = 12
+    /// The look in use. Changed by `AppModel.setSkin`, which also has the whole surface drawn again.
+    static var skin = Skin.all[0]
+    static var stroke: Color { skin.stroke }
+    static var text: Color { skin.text }
+    static var dim: Color { skin.dim }
+    static var faint: Color { skin.faint }
+    static var well: Color { skin.well }
+    static var radius: CGFloat { skin.radius }
     static let press = Animation.easeOut(duration: 0.1)
 
-    /// Blocks are panes of glass: what is behind them (the stage) shows through, blurred. Off with
-    /// `PULS_NOBLUR`, for measuring what the blur costs.
-    static let blur = ProcessInfo.processInfo.environment["PULS_NOBLUR"] == nil
+    /// With GLASS the stage behind the blocks shows through, blurred. Off with `PULS_NOBLUR`, for
+    /// measuring what the blur costs.
+    static var blur: Bool { skin.blur && ProcessInfo.processInfo.environment["PULS_NOBLUR"] == nil }
 
-    static func label(_ size: CGFloat = 9) -> Font { .system(size: size, weight: .semibold, design: .rounded) }
+    static func label(_ size: CGFloat = 9) -> Font { .system(size: size, weight: .semibold, design: skin.design) }
     static func mono(_ size: CGFloat, _ weight: Font.Weight = .medium) -> Font { .system(size: size, weight: weight, design: .monospaced) }
 }
 
@@ -80,15 +177,49 @@ final class DisplayHost<Content: View>: NSHostingView<Content> {
 /// layer, beside the surface in the view tree instead of inside it, the same redraw touches
 /// nothing else. (Stopping the redraw from being reported upward does not work: that report
 /// is also what makes it happen, and the island freezes.)
+/// How big an island's content is in its own points and how big it is shown, for an island that
+/// scales its content itself (see `IslandView.inside`).
+@Observable
+final class IslandScale {
+    var local: CGSize = .zero
+    var shown: CGSize = .zero
+    var inside = false
+}
+
+/// An island's content, drawn as it is, or scaled by SwiftUI when the island asks for that.
+struct IslandBody<Content: View>: View {
+    let content: Content
+    let box: IslandScale
+
+    var body: some View {
+        if box.inside, box.local.width > 0, box.local.height > 0, box.shown.width > 0 {
+            content
+                .frame(width: box.local.width, height: box.local.height)
+                .scaleEffect(x: box.shown.width / box.local.width, y: box.shown.height / box.local.height, anchor: .topLeading)
+                .frame(width: box.shown.width, height: box.shown.height, alignment: .topLeading)
+        } else {
+            content
+        }
+    }
+}
+
 final class IslandView<Content: View>: NSView {
-    let host: DisplayHost<Content>
+    let host: DisplayHost<IslandBody<Content>>
+    let box = IslandScale()
+    /// For a large drawing (the sequencer's grid). Islands are normally shown smaller by giving
+    /// their holder bounds larger than its frame, which AppKit scales. SwiftUI does not know of
+    /// that scaling: it clips a canvas to the size it is shown at plus a margin, in the canvas's
+    /// own points, so a large canvas shown small lost its right and bottom part. Such an island
+    /// keeps a holder of the size it is shown at and lets SwiftUI do the scaling, which it then
+    /// accounts for.
+    var inside = false { didSet { box.inside = inside } }
     /// Clips the island to what is visible of the placeholder, inside a scrolling list for example.
     private let holder = NSView()
     private weak var layerView: IslandLayer?
     private var placed = (onScreen: CGRect.null, visible: CGRect.null, size: CGSize(width: -1, height: -1))
 
     init(_ content: Content) {
-        host = DisplayHost(rootView: content)
+        host = DisplayHost(rootView: IslandBody(content: content, box: box))
         super.init(frame: .zero)
         host.sizingOptions = []
         // An island under the title bar would otherwise be pushed down by the window's safe area.
@@ -127,6 +258,19 @@ final class IslandView<Content: View>: NSView {
         if hide { return }
         // The surface may be drawn scaled to fit the window: the island keeps its own size
         // (bounds) and is shown at the placeholder's size on screen (frame).
+        if inside {
+            let shown = layerView.convert(convert(bounds, to: nil), from: nil)
+            if placed.onScreen != shown {
+                holder.frame = shown
+                holder.bounds = CGRect(origin: .zero, size: shown.size)
+                host.frame = holder.bounds
+                box.shown = shown.size
+                placed.onScreen = shown
+                Debug.moved += 1
+            }
+            if placed.size != bounds.size { box.local = bounds.size; placed.size = bounds.size; Debug.moved += 1 }
+            return
+        }
         let onScreen = layerView.convert(convert(visible, to: nil), from: nil)
         // Compared with what was asked for last time, not with what the view now reports: the
         // system rounds a frame to whole pixels, so the reported one never equals the computed
@@ -305,12 +449,15 @@ struct Island<Content: View>: NSViewRepresentable {
     let hand: Hand?
     let touch: Touch?
     let cursor: NSCursor?
+    /// A large drawing that SwiftUI should scale itself (see `IslandView.inside`).
+    let inside: Bool
     let content: Content
 
-    init(hand: Hand? = nil, touch: Touch? = nil, cursor: NSCursor? = nil, @ViewBuilder _ content: () -> Content) {
+    init(hand: Hand? = nil, touch: Touch? = nil, cursor: NSCursor? = nil, inside: Bool = false, @ViewBuilder _ content: () -> Content) {
         self.hand = hand
         self.touch = touch
         self.cursor = cursor
+        self.inside = inside
         self.content = content()
     }
 
@@ -319,11 +466,13 @@ struct Island<Content: View>: NSViewRepresentable {
         v.hand = hand
         v.touch = touch
         v.cursor = cursor
+        v.inside = inside
         return v
     }
 
     func updateNSView(_ nsView: IslandView<Content>, context: Context) {
-        nsView.host.rootView = content
+        nsView.host.rootView = IslandBody(content: content, box: nsView.box)
+        nsView.inside = inside
         nsView.hand = hand
         nsView.touch = touch
         nsView.cursor = cursor
@@ -343,23 +492,28 @@ struct GlassBack: View {
     var radius: CGFloat = Theme.radius
 
     var body: some View {
+        let skin = Theme.skin
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let blur = Theme.blur
         ZStack {
-            if Theme.blur { shape.fill(.ultraThinMaterial) }
-            shape.fill(LinearGradient(colors: [Color(red: 0.11, green: 0.12, blue: 0.17).opacity(Theme.blur ? 0.56 : 0.78),
-                                               Color(red: 0.02, green: 0.024, blue: 0.04).opacity(Theme.blur ? 0.72 : 0.86)], startPoint: .top, endPoint: .bottom))
-            shape.fill(LinearGradient(stops: [.init(color: Color.white.opacity(0.11), location: 0), .init(color: .clear, location: 0.2)], startPoint: .top, endPoint: .bottom))
+            if blur { shape.fill(.ultraThinMaterial) }
+            shape.fill(LinearGradient(colors: [skin.panelTop.opacity(blur ? skin.panelOpacity.top : skin.panelOpacity.solidTop),
+                                               skin.panelBottom.opacity(blur ? skin.panelOpacity.bottom : skin.panelOpacity.solidBottom)], startPoint: .top, endPoint: .bottom))
+            if skin.sheen > 0 {
+                shape.fill(LinearGradient(stops: [.init(color: Color.white.opacity(skin.sheen), location: 0), .init(color: .clear, location: 0.2)], startPoint: .top, endPoint: .bottom))
+            }
         }
-        .overlay(shape.strokeBorder(LinearGradient(stops: [.init(color: Color.white.opacity(0.42), location: 0), .init(color: Color.white.opacity(0.10), location: 0.25),
-                                                           .init(color: Color.white.opacity(0.05), location: 0.8), .init(color: Color.white.opacity(0.16), location: 1)],
+        .overlay(shape.strokeBorder(LinearGradient(stops: [.init(color: skin.rimColor.opacity(skin.rim.top), location: 0), .init(color: skin.rimColor.opacity(skin.rim.upper), location: 0.25),
+                                                           .init(color: skin.rimColor.opacity(skin.rim.lower), location: 0.8), .init(color: skin.rimColor.opacity(skin.rim.bottom), location: 1)],
                                                    startPoint: .top, endPoint: .bottom), lineWidth: 1))
-        .shadow(color: Color.black.opacity(0.5), radius: 9, y: 5)
+        .shadow(color: Color.black.opacity(skin.shadow), radius: skin.shadow > 0 ? 9 : 0, y: skin.shadow > 0 ? 5 : 0)
     }
 }
 
 /// The face of a button: a key lit from above. Off, it is a shallow raised key (lighter at the
 /// top, a bright top edge); pressed, the light turns over and it reads as pushed in; on, it is
-/// lit from inside in its colour with a gloss across the top half.
+/// lit from inside in its colour with a gloss across the top half. A look can make keys hollow:
+/// an outline until they are on.
 struct KeyFace: View {
     var on = false
     var tint: Color = .white
@@ -369,13 +523,16 @@ struct KeyFace: View {
     var radius: CGFloat = 6
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        let off = LinearGradient(colors: pressed ? [Color.white.opacity(0.07), Color.white.opacity(0.2)] : [Color.white.opacity(0.16), Color.white.opacity(0.045)],
-                                 startPoint: .top, endPoint: .bottom)
+        let skin = Theme.skin
+        let shape = RoundedRectangle(cornerRadius: min(radius, max(2, skin.radius)), style: .continuous)
+        let top = skin.keyHollow ? (pressed ? 0.18 : 0) : (pressed ? skin.key.bottom + 0.03 : skin.key.top)
+        let bottom = skin.keyHollow ? (pressed ? 0.18 : 0) : (pressed ? skin.key.top + 0.04 : skin.key.bottom)
+        let off = LinearGradient(colors: [Color.white.opacity(top), Color.white.opacity(bottom)], startPoint: .top, endPoint: .bottom)
         shape.fill(on ? AnyShapeStyle(tint) : AnyShapeStyle(off))
-            .overlay(shape.fill(LinearGradient(colors: [Color.white.opacity(on ? 0.42 : 0), .clear], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.6))))
-            .overlay(shape.strokeBorder(LinearGradient(colors: on ? [Color.white.opacity(0.85), tint.opacity(0.9)]
-                                                               : [Color.white.opacity(pressed ? 0.12 : 0.34), (edge ?? .white).opacity(edge == nil ? 0.08 : 0.4)],
+            .overlay(shape.fill(LinearGradient(colors: [Color.white.opacity(on ? skin.key.gloss : 0), .clear], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.6))))
+            .overlay(shape.strokeBorder(LinearGradient(colors: on ? [Color.white.opacity(skin.keyHollow ? 0.3 : 0.85), tint.opacity(0.9)]
+                                                               : (skin.keyHollow ? [(edge ?? skin.rimColor).opacity(skin.key.rim), (edge ?? skin.rimColor).opacity(skin.key.rim)]
+                                                                                 : [Color.white.opacity(pressed ? 0.12 : skin.key.rim), (edge ?? .white).opacity(edge == nil ? 0.08 : 0.4)]),
                                                        startPoint: .top, endPoint: .bottom), lineWidth: 1))
     }
 }
@@ -496,8 +653,7 @@ struct Knob: View {
         }) { KnobFace(param: param, size: size, label: label, showValue: start != nil || hover) }
             .frame(width: size + 6, height: size + 12)
             .onHover { hover = $0 }
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { param.frame = $0 }
-            .onDisappear { param.frame = .zero; param.held = false }
+            .modifier(Placed(key: "p." + param.id, set: { param.frame = $0 }, clear: { param.frame = .zero; param.held = false }))
             .modifier(Learnable(id: param.id))
             .help("\(param.name): drag, or two-finger scroll over it. Shift for fine adjustment, double-click for the default.")
     }
@@ -557,8 +713,7 @@ struct VFader: View {
                 return from + (inverted ? 1 : -1) * Float(t.height / travel * fine)
             }) { VFaderFace(param: param, cap: cap, inverted: inverted) }
         }
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { param.frame = $0 }
-            .onDisappear { param.frame = .zero; param.held = false }
+        .modifier(Placed(key: "p." + param.id, set: { param.frame = $0 }, clear: { param.frame = .zero; param.held = false }))
         .modifier(Learnable(id: param.id))
     }
 }
@@ -598,8 +753,7 @@ struct HFader: View {
             let travel = max(1, geo.size.width - cap)
             Island(hand: Hand.on(param) { from, t in from + Float(t.width / travel) }) { HFaderFace(param: param, cap: cap) }
         }
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { param.frame = $0 }
-            .onDisappear { param.frame = .zero; param.held = false }
+        .modifier(Placed(key: "p." + param.id, set: { param.frame = $0 }, clear: { param.frame = .zero; param.held = false }))
         .modifier(Learnable(id: param.id))
     }
 }
@@ -638,8 +792,7 @@ struct Pad: View {
         })
         .accessibilityLabel("\(Registry.zoneName(trigger.zone)) \(trigger.name)")
         .accessibilityValue(trigger.isOn ? "on" : "off")
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { trigger.frame = $0 }
-        .onDisappear { trigger.frame = .zero }
+        .modifier(Placed(key: "t." + trigger.id, set: { trigger.frame = $0 }, clear: { trigger.frame = .zero }))
         .modifier(Learnable(id: trigger.id))
     }
 }
@@ -722,11 +875,28 @@ struct Segments: View {
     }
 }
 
+/// Tells a control (or a named place) where it is on screen, and takes that back when the view
+/// goes away. When the surface is drawn again the new view of a control appears before the old
+/// one goes, so the old one's leaving must not wipe what the new one just wrote: only the view
+/// that wrote last may clear.
+struct Placed: ViewModifier {
+    let key: String
+    let set: (CGRect) -> Void
+    let clear: () -> Void
+    @State private var mine = UUID()
+    private static var owners: [String: UUID] = [:]
+
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { Placed.owners[key] = mine; set($0) }
+            .onDisappear { if Placed.owners[key] == mine { Placed.owners[key] = nil; clear() } }
+    }
+}
+
 extension View {
     /// Names this view as a place a caption can point at (see `Spots`).
     func spot(_ name: String) -> some View {
-        onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { Spots.shared.frames[name] = $0 }
-            .onDisappear { Spots.shared.frames[name] = nil }
+        modifier(Placed(key: "s." + name, set: { Spots.shared.frames[name] = $0 }, clear: { Spots.shared.frames[name] = nil }))
     }
 }
 

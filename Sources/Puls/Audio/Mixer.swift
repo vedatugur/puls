@@ -484,6 +484,7 @@ final class Mixer {
             for i in 0..<Mixer.maxInstruments {
                 guard let instrument = instruments[i] else { continue }
                 let engine = instrument.engine
+                engine.silent = instrument.plugin?.enabled == true
                 engine.render(chL, chR, n, clock: clock)
                 // A plug-in, when the instrument has one, plays the same notes in the synth's place.
                 if let plugin = instrument.plugin, plugin.enabled {

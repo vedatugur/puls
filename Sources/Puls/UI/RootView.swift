@@ -425,11 +425,12 @@ struct TopBar: View {
 /// two faint lights in it, so the glass of the blocks has something to show through.
 struct Backdrop: View {
     var body: some View {
+        let skin = Theme.skin
         ZStack {
-            Color(red: 0.012, green: 0.014, blue: 0.028)
-            RadialGradient(colors: [Color(red: 0.20, green: 0.16, blue: 0.52).opacity(0.55), .clear], center: UnitPoint(x: 0.12, y: 0.05), startRadius: 0, endRadius: 760)
-            RadialGradient(colors: [Color(red: 0.0, green: 0.36, blue: 0.42).opacity(0.42), .clear], center: UnitPoint(x: 0.92, y: 0.95), startRadius: 0, endRadius: 720)
-            RadialGradient(colors: [Color(red: 0.45, green: 0.10, blue: 0.34).opacity(0.25), .clear], center: UnitPoint(x: 0.62, y: 0.42), startRadius: 0, endRadius: 520)
+            skin.floor
+            ForEach(skin.lights.indices, id: \.self) { i in
+                RadialGradient(colors: [skin.lights[i].color, .clear], center: skin.lights[i].at, startRadius: 0, endRadius: skin.lights[i].reach)
+            }
         }
     }
 }
@@ -448,7 +449,9 @@ struct RootView: View {
                 // With the controls up, the visuals behind them can be switched off (V); hidden controls always show the stage.
                 if Debug.noStage || (app.stage.uiVisible && !app.stage.backdrop) { Backdrop() } else { StageView(behindControls: true) }
                 if app.stage.uiVisible {
+                    // A change of look draws the whole surface again: every colour is read anew.
                     surface(design)
+                        .id(app.skin)
                         .boxed()
                         .frame(width: design.width, height: design.height)
                         .scaleEffect(scale)

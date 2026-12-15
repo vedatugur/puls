@@ -122,6 +122,8 @@ final class Sequencer {
     private func engine(_ instrument: Int) -> Synth { (app.instrument(instrument) ?? app.instruments[0]).synth.engine }
     /// Where the grid is in the window, top-left origin, so a press can be turned into a cell.
     @ObservationIgnored var canvasFrame: CGRect = .zero
+    /// The grid's size in its own points (the frame above is where it is drawn, which may be smaller).
+    @ObservationIgnored var canvasSize: CGSize = .zero
 
     @ObservationIgnored private var app: AppModel { AppModel.shared }
     @ObservationIgnored private var drums: DrumMachine { app.mixer.drums }

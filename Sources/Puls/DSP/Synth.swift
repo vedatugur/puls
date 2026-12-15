@@ -62,6 +62,10 @@ final class Synth {
     }
 
     let params = SynthParams()
+    /// Set while a plug-in sounds in this synth's place: the notes are still kept and handed on
+    /// (held keys, arpeggiator, schedule), but no voice is computed, so nothing is spent on a
+    /// sound nobody hears.
+    var silent = false
     /// What the newest sounding voice is doing right now, for the panel's display: written by the
     /// audio thread once a block, read by the screen.
     private(set) var watchActive = false
@@ -369,6 +373,12 @@ final class Synth {
             let vib = powf(2, lfo * (p.lfoPitch + p.mod * 0.5) / 12)
             for vi in 0..<Synth.voiceCount where voices[vi].active {
                 var v = voices[vi]
+                if silent {
+                    // Only what the keyboard and the display read: a released voice is over at once.
+                    if v.ampStage == 4 || v.ampStage == 0 { v.active = false; v.ampStage = 0; v.amp = 0 } else { v.amp = 1; v.ampStage = 2 }
+                    voices[vi] = v
+                    continue
+                }
                 v.freq += (v.target - v.freq) * glideCoef
                 let f = v.freq * bendRatio * vib
                 let track = powf(2, Float(v.note - 60) / 12 * p.keyTrack)

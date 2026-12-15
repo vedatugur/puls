@@ -417,6 +417,12 @@ struct SettingsPanel: View {
             deviceMenu("OUTPUT", current: app.outputUID, input: false)
             deviceMenu("INPUT", current: app.inputUID, input: true)
             HStack(spacing: 8) {
+                Text("LOOK").font(Theme.label(10)).foregroundStyle(Theme.dim).frame(width: 60, alignment: .leading)
+                Segments(options: Skin.all.map(\.name), selected: app.skin, tint: .white) { app.setSkin($0) }
+                    .frame(height: 22)
+                    .help(Skin.all.map { $0.name + ": " + $0.about }.joined(separator: ".  ") + ".")
+            }
+            HStack(spacing: 8) {
                 Text("BUFFER").font(Theme.label(10)).foregroundStyle(Theme.dim).frame(width: 60, alignment: .leading)
                 Segments(options: ["64", "128", "256", "512"], selected: [64, 128, 256, 512].firstIndex(of: app.bufferFrames) ?? 1, tint: .white) {
                     app.bufferFrames = [64, 128, 256, 512][$0]

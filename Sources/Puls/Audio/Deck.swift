@@ -59,6 +59,15 @@ final class Deck {
     private var hop: Int
     private var overlap: Int
     private var seekHalf: Int
+    /// How long the splice into the piece now playing lasts.
+    private var xfLen = 1
+    /// Where the piece now playing must end, because an attack follows; none when far off.
+    private var cutAt = Double.greatestFiniteMagnitude
+    /// How far before an attack the piece that carries it begins.
+    private var pre: Int { Int(sr * 0.002) }
+    private var stretchSpeed: Double = 1
+    /// How far into the track key lock has played; attacks before this have been heard.
+    private var heardTo = 0
 
     init(index: Int, sr: Double) {
         self.index = index
@@ -77,8 +86,12 @@ final class Deck {
     /// Frames per beat at the track's own tempo.
     var beatLength: Double { bpm > 0 ? sr * 60 / bpm : 0 }
     var effectiveBPM: Double { bpm * tempo }
+    /// The place in the track that is being heard right now. With key lock on this runs a little
+    /// ahead of or behind `position`, which is where the deck is on average.
+    var heard: Double { stretching ? Double(segPos + segJ) : position }
 
     func setTrack(_ t: TrackBuffer?) {
+        t?.findOnsets()
         os_unfair_lock_lock(&lock)
         let old = track
         track = t
@@ -139,25 +152,80 @@ final class Deck {
         }
     }
 
-    private func nextSegment(nominal: Double, search: Bool, _ t: TrackBuffer) {
-        contPos = segPos + segJ
-        xfLeft = overlap
-        var start = Int(nominal.rounded())
-        if search { start += bestOffset(reference: contPos, around: start, t) }
-        segPos = start
-        segJ = 0
+    /// The next attack at or after a frame: one found in the sound, or the next beat of the grid,
+    /// whichever comes first. A kick under a loud bass is easy for the detector to miss, and the
+    /// beat is exactly what two synced decks must agree on.
+    @inline(__always) private func attack(atOrAfter frame: Int, _ t: TrackBuffer) -> Int {
+        var found = t.onset(atOrAfter: frame)
+        let beat = beatLength
+        if beat > 0 {
+            let next = Int((gridOffset + ((Double(frame) - gridOffset) / beat).rounded(.up) * beat).rounded())
+            if next >= frame && next < found { found = next }
+        }
+        return found
     }
 
-    /// Finds where, near `around`, the track best continues what was playing at `reference`.
-    private func bestOffset(reference: Int, around: Int, _ t: TrackBuffer) -> Int {
+    /// The last attack before a frame, found in the sound or on the grid.
+    @inline(__always) private func attack(before frame: Int, _ t: TrackBuffer) -> Int {
+        var found = t.onset(before: frame)
+        let beat = beatLength
+        if beat > 0 {
+            let last = Int((gridOffset + ((Double(frame) - gridOffset) / beat).rounded(.up) * beat - beat).rounded())
+            if last < frame && last > found { found = last }
+        }
+        return found
+    }
+
+    /// Key lock plays the track in short pieces, each begun near where the deck counts itself to be
+    /// (`nominal`), at the spot that best continues the sound so far. That choice may sit up to 12 ms
+    /// either way, which a held note never shows but a kick does: two decks' kicks would flam. So a
+    /// piece that carries an attack is begun exactly where the deck counts it, the piece before it is
+    /// kept from running ahead into that attack, and no piece begins so far back that an attack
+    /// already heard would sound a second time.
+    private func nextSegment(nominal: Double, search: Bool, _ t: TrackBuffer) {
+        contPos = segPos + segJ
+        var start = Int(nominal.rounded())
+        xfLen = overlap
+        cutAt = .greatestFiniteMagnitude
+        if search {
+            if contPos > heardTo { heardTo = contPos }
+            let next = attack(atOrAfter: heardTo, t)
+            let gap = next == Int.max ? Int.max : next - start
+            // Not before the last attack already heard (a little after it, so its body is not cut into).
+            let done = attack(before: heardTo, t)
+            let floor = done == Int.min ? -seekHalf : max(-seekHalf, done + 1 - start)
+            if gap <= pre + overlap {
+                // The attack is next: this piece starts on the deck's own count, and the splice is
+                // over before the sound so far would have reached the attack a second time.
+                if gap < pre { start = max(0, next - pre) }
+                xfLen = min(overlap, max(32, next - contPos - 16))
+            } else if gap < hop + seekHalf + pre + overlap {
+                // An attack is within reach: only spots that keep what is heard behind the count,
+                // and the piece ends just before the attack.
+                let behind = Int((Double(hop) * max(0, 1 - stretchSpeed)).rounded(.up)) + 1
+                start += bestOffset(reference: contPos, around: start, from: min(floor, -behind), to: -behind, t)
+                cutAt = Double(next - pre)
+            } else {
+                start += bestOffset(reference: contPos, around: start, from: min(floor, seekHalf), to: seekHalf, t)
+            }
+        } else {
+            heardTo = start
+        }
+        segPos = start
+        segJ = 0
+        xfLeft = xfLen
+    }
+
+    /// Finds where, between `from` and `to` frames of `around`, the track best continues what was playing at `reference`.
+    private func bestOffset(reference: Int, around: Int, from: Int, to: Int, _ t: TrackBuffer) -> Int {
         let n = vDSP_Length(overlap)
         guard reference >= 0, reference + overlap < t.frames,
-              around - seekHalf >= 0, around + seekHalf + overlap < t.frames else { return 0 }
+              around + from >= 0, around + to + overlap < t.frames, from <= to else { return min(0, to) }
         var best: Float = -Float.greatestFiniteMagnitude
-        var arg = 0
-        var d = -seekHalf
+        var arg = min(0, to)
+        var d = from
         let ref = t.l + reference
-        while d <= seekHalf {
+        while d <= to {
             let cand = t.l + around + d
             var dot: Float = 0, energy: Float = 0
             vDSP_dotpr(ref, 1, cand, 1, &dot, n)
@@ -197,10 +265,12 @@ final class Deck {
         let loopLen = loopEnd - loopStart
         let looping = loopActive && loopLen > 8
         let wantStretch = keylock && playing && !scratch && abs(speed - 1) > 0.0005 && abs(rate - speed) < 0.02
+        stretchSpeed = speed
         if wantStretch && !stretching {
             stretching = true
             segPos = Int(position.rounded()); segJ = 0
             contPos = segPos; xfLeft = 0
+            xfLen = overlap; cutAt = .greatestFiniteMagnitude; heardTo = segPos
         } else if !wantStretch && stretching {
             stretching = false
             position = Double(segPos + segJ)
@@ -209,12 +279,12 @@ final class Deck {
 
         if stretching {
             for i in 0..<n {
-                if segJ >= hop { nextSegment(nominal: position, search: true, t) }
+                if segJ >= hop || position >= cutAt { nextSegment(nominal: position, search: true, t) }
                 let idx = segPos + segJ
                 var a = at(t.l, idx, frames), b = at(t.r, idx, frames)
                 if xfLeft > 0 {
-                    let g = Float(xfLeft) / Float(overlap)
-                    let ci = contPos + (overlap - xfLeft)
+                    let g = Float(xfLeft) / Float(xfLen)
+                    let ci = contPos + (xfLen - xfLeft)
                     a = a * (1 - g) + at(t.l, ci, frames) * g
                     b = b * (1 - g) + at(t.r, ci, frames) * g
                     xfLeft -= 1

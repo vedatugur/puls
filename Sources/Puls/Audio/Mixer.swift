@@ -252,17 +252,38 @@ final class Mixer {
             else if a.playing && a.bpm > 0 { masterDeck = 0 }
             else if !curOK { masterDeck = -1 }
         }
+        // How far a deck must step to land on the other's beat: the short way round, but never off
+        // either end of the track (a deck at its very start steps forward instead of back).
+        func step(_ d: Deck, onto o: Deck) -> Double? {
+            guard let pd = d.beatPhase(at: d.position), let po = o.beatPhase(at: o.position) else { return nil }
+            var e = po - pd
+            if e > 0.5 { e -= 1 } else if e < -0.5 { e += 1 }
+            var shift = e * d.beatLength
+            if d.position + shift < 0 { shift += d.beatLength }
+            if d.position + shift > Double(d.frames - 2) { shift -= d.beatLength }
+            return shift
+        }
         for d in decks {
             let o = decks[1 - d.index]
             let follows = d.sync && d.bpm > 0 && o.loaded && o.bpm > 0 && !(o.sync && masterDeck == d.index)
             guard follows else {
                 d.syncTrim = 0
-                d.phaseSyncRequest = false
+                // This deck was just started while the other, which follows it, is already playing: it
+                // steps onto that deck's beat now, before anything of it has been heard, rather than
+                // leave the playing deck to creep over. (The request waits until the deck is seen
+                // playing and has made any jump it was asked for; PLAY sets the two a moment apart.)
+                if d.phaseSyncRequest, d.playing, !d.seekPending {
+                    d.phaseSyncRequest = false
+                    if o.playing, o.sync, d.bpm > 0, o.bpm > 0, let shift = step(d, onto: o) { d.pendingShift = shift }
+                }
                 continue
             }
             d.tempo = o.bpm * o.tempo / d.bpm
             guard d.playing, o.playing, let pd = d.beatPhase(at: d.position), let po = o.beatPhase(at: o.position) else {
                 d.syncTrim = 0
+                // Playing alone there is no beat to step onto, and the request must not wait for the
+                // other deck: when that one starts, it is the one that steps (see above).
+                if d.playing, !o.playing { d.phaseSyncRequest = false }
                 continue
             }
             var e = po - pd
@@ -272,7 +293,7 @@ final class Mixer {
                 d.syncTrim = 0
             } else if d.phaseSyncRequest {
                 d.phaseSyncRequest = false
-                d.pendingShift = e * d.beatLength
+                d.pendingShift = step(d, onto: o) ?? 0
                 d.syncTrim = 0
             } else if !d.scratching {
                 d.syncTrim = min(0.03, max(-0.03, e * 1.5))

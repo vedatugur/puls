@@ -489,6 +489,85 @@ enum SelfTest {
         check("master output", !bad && peak > 0.2 && peak <= 0.96, "tepe \(peak)")
         check("master clock", mixer.masterDeck == 0 && abs(Double(mixer.clock.bpm) - anA.bpm) < 0.01, "master deck \(mixer.masterDeck), \(mixer.clock.bpm) BPM")
 
+        // 4a. With key lock on, a deck that is slowed or sped up to follow the other must still put its
+        // kicks on the beat: where a kick is heard may not stray from where the deck counts it, and
+        // every kick is heard exactly once.
+        for (name, ratio) in [("slowed", 124.0 / 126.0), ("sped up", 128.0 / 126.0)] {
+            let d = Deck(index: 1, sr: sr)
+            d.setTrack(demoB.track)
+            d.bpm = 126
+            d.tempo = ratio
+            d.keylock = true
+            d.playing = true
+            let beatLen = sr * 60 / 126
+            var worst = 0.0, sum = 0.0, count = 0.0
+            var worstBeat = -1
+            var plays = [Int](repeating: 0, count: 48)
+            var hats = [Int](repeating: 0, count: 48)
+            var hatWorst = 0.0
+            var before = d.heard
+            for _ in 0..<Int(sr * 20) {
+                d.render(l, r, 1)
+                let h = d.heard
+                // A kick counts as played when the sound runs through its first millisecond without a break.
+                if h - before > 0, h - before < 3 {
+                    let near = Int(h / beatLen)
+                    for k in max(0, near - 1)...(near + 1) where k < plays.count {
+                        let at = Double(k) * beatLen + sr * 0.001
+                        // The hat half way between two kicks is on no grid line: only the detector protects it.
+                        let hat = (Double(k) + 0.5) * beatLen + sr * 0.001
+                        if before < hat, h >= hat { hats[k] += 1; hatWorst = max(hatWorst, abs(h - d.position) / sr * 1000) }
+                        if before < at, h >= at {
+                            plays[k] += 1
+                            // Where the deck counts itself to be, at the moment the kick is heard.
+                            let off = (h - d.position) / sr * 1000
+                            if abs(off) > worst { worst = abs(off); worstBeat = k }
+                            sum += off * off; count += 1
+                        }
+                    }
+                }
+                before = h
+            }
+            let reached = Int(d.heard / beatLen) - 1
+            let wrong = (4..<min(reached, plays.count)).filter { plays[$0] != 1 }
+            check("keylock keeps kicks on the beat (\(name))", worst < 1.5 && count > 30,
+                  String(format: "kick'in duyulduğu anda en büyük sapma %.2f ms (vuruş %d), ortalama %.2f ms", worst, worstBeat, (sum / max(1, count)).squareRoot()))
+            let hatWrong = (4..<min(reached, hats.count)).filter { hats[$0] != 1 }
+            check("keylock keeps off-beat hats in place (\(name))", hatWorst < 1.5 && hatWrong.isEmpty,
+                  String(format: "en büyük sapma %.2f ms; bir kez çalınmayan: %d", hatWorst, hatWrong.count))
+            check("keylock plays every kick once (\(name))", wrong.isEmpty && reached > 30,
+                  wrong.isEmpty ? "\(reached - 4) kick, her biri bir kez" : "bir kez çalınmayan vuruşlar: " + wrong.prefix(8).map { "\($0)×\(plays[$0])" }.joined(separator: " "))
+        }
+
+        // 4c. Whichever deck has SYNC and whichever is started first, the second deck is on the beat
+        // within a quarter of a second of its PLAY, also when it starts from the very top of the track
+        // (where it cannot step back and must step forward).
+        for (name, syncA, syncB) in [("SYNC on the deck started second", false, true), ("SYNC on the deck already playing", true, false), ("SYNC on both", true, true)] {
+            let m = Mixer(sampleRate: sr)
+            m.decks[0].setTrack(demoA.track); m.decks[0].bpm = 124; m.decks[0].gridOffset = 0
+            m.decks[1].setTrack(demoB.track); m.decks[1].bpm = 126; m.decks[1].gridOffset = 0
+            m.decks[0].sync = syncA; m.decks[1].sync = syncB
+            m.decks[0].keylock = true; m.decks[1].keylock = true
+            m.decks[0].phaseSyncRequest = true
+            m.decks[0].playing = true
+            // Deck B is started 0.7 of a beat into deck A's bar: as far from a beat as a press can be.
+            let until = Int(sr * 60 / 124 * 4.7) / block
+            for _ in 0..<until { m.render(block, l, r, cueL: nil, cueR: nil) }
+            m.decks[1].phaseSyncRequest = true
+            m.decks[1].playing = true
+            for _ in 0..<Int(sr * 0.25) / block { m.render(block, l, r, cueL: nil, cueR: nil) }
+            func apart() -> Double {
+                var e = (m.decks[0].beatPhase(at: m.decks[0].position) ?? 0) - (m.decks[1].beatPhase(at: m.decks[1].position) ?? 0)
+                if e > 0.5 { e -= 1 } else if e < -0.5 { e += 1 }
+                return e
+            }
+            let soon = apart()
+            for _ in 0..<Int(sr * 8) / block { m.render(block, l, r, cueL: nil, cueR: nil) }
+            let later = apart()
+            check("sync lands at once: \(name)", abs(soon) < 0.02 && abs(later) < 0.005 && abs(m.decks[0].effectiveBPM - m.decks[1].effectiveBPM) < 0.001,
+                  String(format: "çeyrek saniye sonra %+.3f vuruş, 8 saniye sonra %+.4f; %.2f ve %.2f BPM", soon, later, m.decks[0].effectiveBPM, m.decks[1].effectiveBPM))
+        }
+
         // 4b. A jump and a sync request in the same moment: the deck must land on the other deck's beat.
         mixer.decks[1].seek(sr * 7.1)
         mixer.decks[1].phaseSyncRequest = true

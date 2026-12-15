@@ -214,6 +214,21 @@ VST3 tarafı Steinberg'in VST3 SDK'sıyla (3.8.1, MIT lisansı, `Vendor/vst3`) y
 
 Bu betik onları `build/vst3` altına kurar; kurulu değillerse VST3 testleri atlanır.
 
+## SYNC ve KEY
+
+**SYNC** bir deck'in temposunu ve vuruşunu diğer deck'e uydurur. Hangi deck'te açık olduğu ve hangisinin
+önce çaldırıldığı fark etmez: ikinci parça PLAY'e basıldığı anda öbürünün vuruşuna oturur (henüz
+duyulmamış olan deck adım atar, çalmakta olan parça yerinden oynamaz). İki deck farklı tempoda çalarken
+hiçbirinde SYNC açık değilse vuruşlar birbirinin üstünden kayar; o zaman iki deck'in başlığında turuncu
+bir uyarı çıkar ve SYNC düğmeleri turuncu çerçeve alır. İki demo parça bilerek farklı tempodadır
+(124 ve 126 BPM), SYNC'i denemek için.
+
+**KEY** (key lock) tempo değişirken perdeyi korur. Bunu parçayı kısa dilimler hâlinde yeniden dizerek
+yapar; dilimlerin yeri 12 ms'ye kadar oynayabildiği için kick'ler eskiden öbür deck'in kick'inden hafif
+ayrı düşüyordu. Artık parçadaki vuruş başlangıçları (kick, snare, hi-hat) ve ızgaranın vuruşları
+bulunur, vuruşu taşıyan dilim tam deck'in saydığı yerden başlar: sapma 0,1 ms'nin altındadır ve her
+vuruş tam bir kez duyulur.
+
 ## Dalga formunun renkleri
 
 Dalga formu üst üste üç şekilden oluşur: kırmızı bas, yeşil orta frekanslar, mavi tizler. Her şeklin

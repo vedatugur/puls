@@ -294,7 +294,11 @@ struct DeckView: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(model.title.isEmpty ? "Boş" : model.title)
                     .font(.system(size: 14, weight: .semibold, design: .rounded)).foregroundStyle(Theme.text).lineLimit(1)
-                Text(model.artist.isEmpty ? " " : model.artist).font(Theme.label(10)).foregroundStyle(Theme.dim).lineLimit(1)
+                if model.drifting {
+                    Text("Tempo diğer deck'ten farklı, kayar: SYNC'e bas").font(Theme.label(10)).foregroundStyle(.orange).lineLimit(1)
+                } else {
+                    Text(model.artist.isEmpty ? " " : model.artist).font(Theme.label(10)).foregroundStyle(Theme.dim).lineLimit(1)
+                }
             }
             Spacer(minLength: 6)
             if !model.key.isEmpty {
@@ -340,6 +344,8 @@ struct DeckView: View {
             Pad(trigger: model.play, symbol: model.playing ? "pause.fill" : "play.fill").frame(width: 58)
             Pad(trigger: model.cue, tint: .orange).frame(width: 46)
             Pad(trigger: model.syncButton)
+                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.orange, lineWidth: 1.5).opacity(model.drifting ? 1 : 0).allowsHitTesting(false))
+                .help("Bu deck'in temposunu ve vuruşunu diğer deck'e uydurur. İki parçanın temposu farklıyken SYNC kapalıysa vuruşlar birbirinin üstünden kayar.")
             Pad(trigger: model.keyButton)
             Pad(trigger: model.quantButton)
             Spacer(minLength: 2)

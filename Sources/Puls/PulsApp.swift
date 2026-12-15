@@ -8,6 +8,14 @@ struct PulsApp: App {
     init() {
         let args = CommandLine.arguments
         if let i = args.firstIndex(of: "--vst3-scan"), i + 1 < args.count { exit(PluginCatalog.printVST3(args[i + 1])) }
+        if let i = args.firstIndex(of: "--onsets"), i + 1 < args.count {
+            // How many attacks key lock will protect in a file, and how long finding them takes.
+            guard let t = try? TrackLoader.load(url: URL(fileURLWithPath: args[i + 1]), sampleRate: 48000) else { print("okunamadı"); exit(1) }
+            let began = Date()
+            t.findOnsets()
+            print(String(format: "%.1f dakikalık parça: %d vuruş başlangıcı (dakikada %.0f), bulması %.0f ms", t.duration / 60, t.onsetCount, Double(t.onsetCount) / (t.duration / 60), Date().timeIntervalSince(began) * 1000))
+            exit(0)
+        }
         if args.contains("--selftest") { exit(SelfTest.run()) }
         if let i = args.firstIndex(of: "--write-demo"), i + 1 < args.count {
             exit(SelfTest.writeDemo(to: URL(fileURLWithPath: args[i + 1])))
@@ -146,6 +154,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // Loads a file on deck A and plays it, to look at its waveform.
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { AppModel.shared.load(URL(fileURLWithPath: path), deck: 0) }
             DispatchQueue.main.asyncAfter(deadline: .now() + 9.0) { let d = AppModel.shared.decks[0]; d.deck.seek(Double(d.deck.frames) * 0.3); d.togglePlay() }
+        }
+        if let scenario = value("--syncprobe") {
+            // Loads the two demo tracks and goes through one order of PLAY and SYNC presses, printing
+            // how far apart the two decks' beats are each second: --syncprobe=b|a|both|none|late
+            let app = AppModel.shared
+            func after(_ t: Double, _ f: @escaping () -> Void) { DispatchQueue.main.asyncAfter(deadline: .now() + t, execute: f) }
+            after(1.0) { app.decks[0].loadDemo(); app.decks[1].loadDemo() }
+            after(5.0) {
+                if scenario == "a" || scenario == "both" { app.decks[0].syncButton.press() }
+                if scenario == "both" { app.decks[1].syncButton.press() }
+                app.decks[0].play.press()
+            }
+            after(7.3) { app.decks[1].play.press() }
+            after(9.6) { if scenario == "b" || scenario == "late" { app.decks[1].syncButton.press() } }
+            after(12.1) { if scenario == "late" { app.decks[0].syncButton.press() } }
+            for i in 0..<24 {
+                after(5.5 + Double(i)) {
+                    let a = app.decks[0].deck, b = app.decks[1].deck
+                    var e = (a.beatPhase(at: a.position) ?? 0) - (b.beatPhase(at: b.position) ?? 0)
+                    if e > 0.5 { e -= 1 } else if e < -0.5 { e += 1 }
+                    print(String(format: "t=%2d  A %@ %.2f BPM sync %d   B %@ %.2f BPM sync %d   fark %+.3f vuruş   master %d", i,
+                                 a.playing ? "çalıyor" : "duruyor", a.effectiveBPM, a.sync ? 1 : 0, b.playing ? "çalıyor" : "duruyor", b.effectiveBPM, b.sync ? 1 : 0, e, app.mixer.masterDeck))
+                    if i == 23 { exit(0) }
+                }
+            }
         }
         if args.contains("--gridedit") { DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { AppModel.shared.decks[0].gridEdit = true; AppModel.shared.decks[0].zoom = 4 } }
         if args.contains("--learn") { DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { AppModel.shared.midi.learning = true } }

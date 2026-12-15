@@ -17,9 +17,72 @@ final class TrackBuffer {
         r = allocFloats(frames + 16)
     }
 
-    deinit { l.deallocate(); r.deallocate() }
+    deinit { l.deallocate(); r.deallocate(); onsets?.deallocate() }
 
     var duration: Double { Double(frames) / sampleRate }
+
+    /// Where the track's sharp attacks start (kicks, snares, hats), in frames, in rising order.
+    /// Key lock reads these so that it never moves an attack off its place.
+    private(set) var onsets: UnsafeMutablePointer<Int32>?
+    private(set) var onsetCount = 0
+
+    /// Finds the attacks, once: a millisecond of sound several times louder than the loudest
+    /// millisecond of the 30 before it, either as it is or in its top end alone (a hat over a held
+    /// bass). Measuring against the loudest, not the average, keeps a low bass note from counting
+    /// as an attack on every swing of its wave.
+    func findOnsets() {
+        guard onsets == nil, frames > 0 else { return }
+        let w = max(16, Int(sampleRate * 0.001))
+        let n = frames / w
+        var plain = [Float](repeating: 0, count: n), sharp = plain
+        var diff = [Float](repeating: 0, count: w)
+        for i in 0..<n {
+            var s: Float = 0
+            vDSP_svesq(l + i * w, 1, &s, vDSP_Length(w)); plain[i] = s
+            vDSP_vsub(l + i * w, 1, l + i * w + 1, 1, &diff, 1, vDSP_Length(w))
+            vDSP_svesq(diff, 1, &s, vDSP_Length(w)); sharp[i] = s
+        }
+        let floorPlain = (plain.max() ?? 0) * 0.004, floorSharp = (sharp.max() ?? 0) * 0.004
+        var found: [Int32] = []
+        var last = -1000
+        let back = 30
+        if n > back + 2 {
+            for i in (back + 2)..<n where i - last >= back {
+                guard plain[i] > floorPlain || sharp[i] > floorSharp else { continue }
+                var beforePlain: Float = 0, beforeSharp: Float = 0
+                for k in (i - back - 1)...(i - 2) { beforePlain = max(beforePlain, plain[k]); beforeSharp = max(beforeSharp, sharp[k]) }
+                if (plain[i] > floorPlain && plain[i] > 3 * beforePlain) || (sharp[i] > floorSharp && sharp[i] > 3 * beforeSharp) {
+                    found.append(Int32(i * w)); last = i
+                }
+            }
+        }
+        let store = UnsafeMutablePointer<Int32>.allocate(capacity: max(1, found.count))
+        for (i, f) in found.enumerated() { store[i] = f }
+        onsetCount = found.count
+        onsets = store
+    }
+
+    /// The first attack at or after a frame, or `Int.max` when there is none. Audio thread.
+    @inline(__always) func onset(atOrAfter frame: Int) -> Int {
+        guard let onsets, onsetCount > 0 else { return Int.max }
+        var lo = 0, hi = onsetCount
+        while lo < hi {
+            let mid = (lo + hi) / 2
+            if Int(onsets[mid]) < frame { lo = mid + 1 } else { hi = mid }
+        }
+        return lo < onsetCount ? Int(onsets[lo]) : Int.max
+    }
+
+    /// The last attack before a frame, or `Int.min` when there is none. Audio thread.
+    @inline(__always) func onset(before frame: Int) -> Int {
+        guard let onsets, onsetCount > 0 else { return Int.min }
+        var lo = 0, hi = onsetCount
+        while lo < hi {
+            let mid = (lo + hi) / 2
+            if Int(onsets[mid]) < frame { lo = mid + 1 } else { hi = mid }
+        }
+        return lo > 0 ? Int(onsets[lo - 1]) : Int.min
+    }
 }
 
 /// What analysis finds in a track: tempo, where the beats are, the key and the waveform to draw.

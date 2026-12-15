@@ -31,6 +31,8 @@ final class DeckModel {
     var key = ""
     var playing = false
     var sync = false
+    /// Both decks are playing at different tempos and neither follows the other: they will drift apart.
+    var drifting = false
     var keylock = true
     var quantize = true
     var loopActive = false
@@ -112,6 +114,10 @@ final class DeckModel {
             if abs(jogBend) < 0.0008 { jogBend = 0 }
         }
         deck.bend = nudgeHeld + jogBend
+        let other = AppModel.shared.decks[1 - index].deck
+        let apart = deck.playing && other.playing && !deck.sync && !other.sync && deck.bpm > 0 && other.bpm > 0
+            && abs(deck.effectiveBPM - other.effectiveBPM) > 0.05
+        if drifting != apart { drifting = apart }
         func led(_ t: Trigger, _ on: Bool) { if t.isOn != on { t.isOn = on } }
         led(play, playing)
         led(cue, loaded && !playing && abs(deck.position - cuePoint) < sr * 0.02)
@@ -253,7 +259,9 @@ final class DeckModel {
             if deck.ended || left < deck.sr * 0.5 {
                 deck.seek(Double(deck.frames) - cuePoint < deck.sr ? 0 : cuePoint)
             }
-            if deck.sync { deck.phaseSyncRequest = true }
+            // With SYNC on this deck steps onto the other's beat; with SYNC on the other one only,
+            // this deck still starts on its beat (the mixer decides which applies).
+            deck.phaseSyncRequest = true
             deck.playing = true
         }
         cuePreview = false

@@ -148,13 +148,15 @@ final class Recorder {
 /// Renders the whole instrument: two decks, the synth and the live input through four
 /// channel strips and two effect units into the master (and a headphone cue bus).
 final class Mixer {
-    static let deckA = 0, deckB = 1, synthCh = 2, inputCh = 3
+    static let deckA = 0, deckB = 1, synthCh = 2, inputCh = 3, padCh = 4
+    static let channelCount = 5
     static let maxFrames = 4096
 
     private(set) var sr: Double
     let decks: [Deck]
     let synth: Synth
     let input: InputStrip
+    let drums: DrumMachine
     let strips: [ChannelStrip]
     let fx: [FXUnit]
     let recorder = Recorder()
@@ -196,13 +198,17 @@ final class Mixer {
         decks = [Deck(index: 0, sr: sampleRate), Deck(index: 1, sr: sampleRate)]
         synth = Synth(sr: Float(sampleRate))
         input = InputStrip(sr: Float(sampleRate))
-        strips = (0..<4).map { _ in ChannelStrip() }
+        drums = DrumMachine(sr: sampleRate)
+        strips = (0..<Mixer.channelCount).map { _ in ChannelStrip() }
         strips[0].xfSide = -1
         strips[1].xfSide = 1
         strips[2].fader = 0.8
         strips[3].fader = 0.8
+        strips[4].fader = 0.85
         fx = [FXUnit(sr: Float(sampleRate), defaults: [.filter, .delay, .reverb]),
-              FXUnit(sr: Float(sampleRate), defaults: [.flanger, .gater, .beatRepeat])]
+              FXUnit(sr: Float(sampleRate), defaults: [.flanger, .gater, .beatRepeat]),
+              FXUnit(sr: Float(sampleRate), defaults: [.phaser, .chorus, .drive]),
+              FXUnit(sr: Float(sampleRate), defaults: [.crush, .delay, .reverb])]
     }
 
     func setSampleRate(_ v: Double) {
@@ -210,6 +216,7 @@ final class Mixer {
         decks.forEach { $0.setSampleRate(v) }
         synth.setSampleRate(Float(v))
         input.setSampleRate(Float(v))
+        drums.setSampleRate(v)
     }
 
     private func updateSync() {
@@ -271,6 +278,7 @@ final class Mixer {
             transport = 0
             transportReset = false
             synth.dropScheduled = true
+            drums.dropScheduled = true
         }
         if masterDeck >= 0, decks[masterDeck].playing, decks[masterDeck].bpm > 0 {
             // Lean toward the master deck's beat so scheduled notes land on it.
@@ -298,17 +306,17 @@ final class Mixer {
         let gA: Float = x <= 0.5 ? 1 : cosf((x - 0.5) * .pi)
         let gB: Float = x >= 0.5 ? 1 : cosf((0.5 - x) * .pi)
 
-        for ch in 0..<4 {
+        for ch in 0..<Mixer.channelCount {
             switch ch {
             case 0, 1: decks[ch].render(chL, chR, n)
             case 2: synth.render(chL, chR, n, clock: clock)
+            case 4: drums.render(chL, chR, n, clock: clock)
             default:
                 if inputLive { input.process(inL, inR, chL, chR, n) } else { memset(chL, 0, bytes); memset(chR, 0, bytes) }
             }
             let strip = strips[ch]
             strip.process(chL, chR, n, sr: fsr)
-            fx[0].process(channel: ch, chL, chR, n, clock: clock)
-            fx[1].process(channel: ch, chL, chR, n, clock: clock)
+            for unit in fx { unit.process(channel: ch, chL, chR, n, clock: clock) }
             strip.meter(chL, chR, n, decay: decay)
             if strip.cue {
                 vDSP_vadd(cueSumL, 1, chL, 1, cueSumL, 1, vDSP_Length(n))

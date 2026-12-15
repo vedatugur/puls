@@ -85,6 +85,28 @@ enum SelfTest {
         advance(beats: 4.2)
         check("live update", engine.running && mixer.synth.flashCount - mark >= 3, "\(mixer.synth.flashCount - mark) nota yeni sürümden sonra")
 
+        // Drums: a hit makes sound, the step sequencer and a scripted beat play the right number of hits.
+        engine.stop()
+        let drums = mixer.drums
+        drums.hit(0, velocity: 1)
+        var drumPeak: Float = 0
+        for _ in 0..<20 { mixer.render(block, l, r, cueL: nil, cueR: nil); drumPeak = max(drumPeak, mixer.strips[Mixer.padCh].peak) }
+        check("drum hit", drumPeak > 0.2, "pad kanalı tepe \(drumPeak)")
+        for step in [0, 4, 8, 12] { drums.setStep(0, step, 110) }
+        var kicks = drums.hits[0]
+        app.pads.setRunning(true)
+        advance(beats: 8)
+        app.pads.setRunning(false)
+        check("step sequencer", drums.hits[0] - kicks == 8, "\(drums.hits[0] - kicks) kick 8 vuruşta (beklenen 8)")
+        app.pads.clear(nil)
+        kicks = drums.hits[0]
+        let claps = drums.hits[5]
+        engine.run("drums.seq('kick*4, ~ clap ~ clap', { cycle: 4 })", name: "davul")
+        advance(beats: 8.1)
+        engine.stop()
+        check("scripted drums", drums.hits[0] - kicks >= 8 && drums.hits[0] - kicks <= 9 && drums.hits[5] - claps == 4,
+              "\(drums.hits[0] - kicks) kick, \(drums.hits[5] - claps) clap (beklenen 8 ve 4)")
+
         // A broken script stops with the user's own line number.
         engine.run("bpm(120);\nset('mixer.a.filter', 0.5);\nthis is not javascript", name: "bozuk")
         check("script error", !engine.running && (engine.console.last ?? "").contains("satır 3"), engine.console.last ?? "")
@@ -339,7 +361,7 @@ enum SelfTest {
         var fxClock = BeatClock()
         for type in FXType.allCases {
             let unit = FXUnit(sr: Float(sr), defaults: [type, .filter, .filter])
-            unit.assign[0] = true
+            unit.setAssigned(0, true)
             unit.slots[0].on = true
             var worst: Float = 0, fxBad = false
             for b in 0..<1200 {
@@ -371,7 +393,7 @@ enum SelfTest {
         check("tuner", tuned != nil && tuned!.note == "A" && abs(tuned!.cents) < 5, "\(tuned?.note ?? "-") \(String(format: "%.1f", tuned?.cents ?? 0)) cent")
 
         // 9. Cost of a full mix with everything running.
-        for u in mixer.fx { for c in 0..<4 { u.assign[c] = true }; for s in 0..<3 { u.slots[s].on = true; u.slots[s].amount = 0.6 } }
+        for u in mixer.fx { for c in 0..<Mixer.channelCount { u.setAssigned(c, true) }; for s in 0..<3 { u.slots[s].on = true; u.slots[s].amount = 0.6 } }
         mixer.decks[0].keylock = true; mixer.decks[0].tempo = 1.03
         mixer.decks[1].keylock = true
         for n in [36, 48, 55, 60, 64, 67, 72, 76] { mixer.synth.noteOn(n, velocity: 0.8) }

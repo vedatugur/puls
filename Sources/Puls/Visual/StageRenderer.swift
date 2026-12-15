@@ -53,6 +53,7 @@ final class StageRenderer: NSObject, MTKViewDelegate {
     private var kick: Float = 0
     private var lastKick: Double = 0
     private var lastFlash = 0
+    private var lastDrumFlash = 0
     private var lastBar = -1
     private var half16 = [Float16](repeating: 0, count: 512)
 
@@ -203,7 +204,7 @@ final class StageRenderer: NSObject, MTKViewDelegate {
         f.bpm = clock.bpm
         f.beatCount = Float(Int(clock.beat.rounded(.down)) & 1023)
         f.chA = min(1, mixer.strips[0].peak); f.chB = min(1, mixer.strips[1].peak)
-        f.chSynth = min(1, mixer.strips[2].peak); f.chInput = min(1, mixer.strips[3].peak)
+        f.chSynth = min(1, max(mixer.strips[2].peak, mixer.strips[4].peak)); f.chInput = min(1, mixer.strips[3].peak)
         VisualBus.shared.features = f
 
         // Notes the synth actually started (the arpeggiator's included), and the ones that ended.
@@ -216,6 +217,20 @@ final class StageRenderer: NSObject, MTKViewDelegate {
             lastFlash += 1
         }
         for n in VisualBus.shared.heldNotes() where !synth.isNoteActive(n) { VisualBus.shared.noteOff(n) }
+
+        // Drum hits the sequencer or a script played light the pad they belong to.
+        let drums = mixer.drums
+        let drumCount = drums.flashCount
+        if drumCount - lastDrumFlash > 32 { lastDrumFlash = drumCount - 32 }
+        while lastDrumFlash < drumCount {
+            let v = drums.flashes[lastDrumFlash & 63]
+            lastDrumFlash += 1
+            guard v & (1 << 16) == 0 else { continue }
+            let pad = Int(v & 0xFF)
+            guard pad < app.pads.triggers.count else { continue }
+            VisualBus.shared.hit(frame: app.pads.triggers[pad].frame, hue: [0.02, 0.13, 0.33, 0.55][DrumKit.family(pad)],
+                                 strength: 0.35 + 0.65 * Float((v >> 8) & 0x7F) / 127)
+        }
 
         // Change scene on its own every few bars, when asked to.
         let stage = app.stage

@@ -381,7 +381,7 @@ final class FXProcessor {
     }
 }
 
-/// A Traktor-style group unit: three chained effects and a dry/wet, inserted on any of the four channels.
+/// A Traktor-style group unit: three chained effects and a dry/wet, inserted on any mixer channel.
 final class FXUnit {
     struct Slot {
         var type: FXType
@@ -391,27 +391,41 @@ final class FXUnit {
     }
 
     static let slotCount = 3
-    static let channelCount = 4
+    static let channelCount = 5
 
     let slots: UnsafeMutablePointer<Slot>
+    /// Which channels the unit is inserted on. Change it with `setAssigned`.
     let assign: UnsafeMutablePointer<Bool>
     var mix: Float = 1
     var on = true
 
-    private let procs: ContiguousArray<FXProcessor>
+    /// One processor per channel and slot, made the first time a channel is assigned: each
+    /// holds a few megabytes of delay line, and most channel and unit pairs are never used.
+    private let procs: UnsafeMutablePointer<FXProcessor?>
+    private let sr: Float
     private let dryL = allocFloats(4096), dryR = allocFloats(4096)
     private var lastMix: Float = 1
 
     init(sr: Float, defaults: [FXType]) {
+        self.sr = sr
         slots = .allocate(capacity: FXUnit.slotCount)
         for i in 0..<FXUnit.slotCount {
             slots.advanced(by: i).initialize(to: Slot(type: defaults[i], on: false, amount: i == 0 ? 0.5 : 0, param: 0.5))
         }
         assign = .allocate(capacity: FXUnit.channelCount)
         assign.initialize(repeating: false, count: FXUnit.channelCount)
-        var p = ContiguousArray<FXProcessor>()
-        for _ in 0..<(FXUnit.slotCount * FXUnit.channelCount) { p.append(FXProcessor(sr: sr)) }
-        procs = p
+        procs = .allocate(capacity: FXUnit.slotCount * FXUnit.channelCount)
+        procs.initialize(repeating: nil, count: FXUnit.slotCount * FXUnit.channelCount)
+    }
+
+    /// Inserts the unit on a channel or takes it off. Call on the main thread.
+    func setAssigned(_ channel: Int, _ on: Bool) {
+        if on {
+            for s in 0..<FXUnit.slotCount where procs[channel * FXUnit.slotCount + s] == nil {
+                procs[channel * FXUnit.slotCount + s] = FXProcessor(sr: sr)
+            }
+        }
+        assign[channel] = on
     }
 
     /// Processes one channel in place if this unit is assigned to it.
@@ -423,7 +437,7 @@ final class FXUnit {
         memcpy(dryL, l, bytes); memcpy(dryR, r, bytes)
         for s in 0..<FXUnit.slotCount where slots[s].on {
             let slot = slots[s]
-            procs[channel * FXUnit.slotCount + s].process(slot.type, l, r, n, amount: slot.amount, param: slot.param, clock: clock)
+            procs[channel * FXUnit.slotCount + s]?.process(slot.type, l, r, n, amount: slot.amount, param: slot.param, clock: clock)
         }
         let m = mix
         if m < 0.999 || lastMix < 0.999 {

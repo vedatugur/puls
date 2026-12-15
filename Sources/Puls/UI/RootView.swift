@@ -245,18 +245,18 @@ struct RootView: View {
             HStack(spacing: 8) {
                 VStack(spacing: 8) {
                     DeckView(model: app.decks[0])
-                    FXUnitView(unit: app.fx[0]).frame(height: fxHeight)
+                    FXUnitView(units: [app.fx[0], app.fx[2]]).frame(height: fxHeight)
                 }
-                MixerView().frame(width: 372)
+                MixerView().frame(width: 426)
                 VStack(spacing: 8) {
                     DeckView(model: app.decks[1])
-                    FXUnitView(unit: app.fx[1]).frame(height: fxHeight)
+                    FXUnitView(units: [app.fx[1], app.fx[3]]).frame(height: fxHeight)
                 }
             }
             .frame(height: upper)
             HStack(spacing: 8) {
-                SynthView(synth: app.synth).frame(width: max(600, size.width * 0.42))
-                InputView().frame(width: 250)
+                SynthView(synth: app.synth).frame(width: max(830, size.width * 0.55))
+                InputView().frame(width: 196)
                 TabsView()
             }
         }

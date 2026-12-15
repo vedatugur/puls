@@ -182,6 +182,20 @@ final class ScriptEngine {
             }
         } as @convention(block) (JSValue) -> Void)
 
+        // Drums.
+        put("_drum", { [weak self] (pad: Double, vel: Double, beat: Double) in
+            guard let self else { return }
+            self.app.mixer.drums.schedule(Int(pad), velocity: Float(vel), at: self.origin + beat)
+        } as @convention(block) (Double, Double, Double) -> Void)
+        put("_drumStep", { [weak self] (pad: Double, step: Double, vel: Double) in
+            guard let self, pad >= 0, pad < 16, step >= 0, step < 16 else { return }
+            self.app.mixer.drums.setStep(Int(pad), Int(step), UInt8(max(0, min(127, vel))))
+            self.app.pads.gridVersion += 1
+        } as @convention(block) (Double, Double, Double) -> Void)
+        put("_drumRun", { [weak self] (on: Bool) in self?.app.pads.setRunning(on) } as @convention(block) (Bool) -> Void)
+        put("_drumClear", { [weak self] (pad: Double) in self?.app.pads.clear(pad < 0 ? nil : Int(pad)) } as @convention(block) (Double) -> Void)
+        put("_drumNames", { () -> [String: Int] in DrumKit.aliases } as @convention(block) () -> [String: Int])
+
         // Stage and snapshots.
         put("_scene", { [weak self] (which: JSValue) in
             guard let self else { return }
@@ -405,6 +419,30 @@ enum ScriptPrelude {
       arpSet: (o = {}) => _arpSet(o.mode === undefined ? -1 : __modes[o.mode] ?? o.mode, o.rate === undefined ? -1 : __rates[o.rate] ?? o.rate, o.octaves ?? -1),
       patch: (values, waves) => { _patch(values || {}); if (waves) { _wave(0, __waves[waves[0]] ?? 0); _wave(1, __waves[waves[1]] ?? 0); } },
       wave: (osc, w) => _wave(osc - 1, __waves[w] ?? 0),
+    };
+    const __drumNames = _drumNames();
+    function __pad(x) {
+      if (typeof x === 'number') return x - 1;
+      const p = __drumNames[String(x).toLowerCase()];
+      if (p === undefined) throw new Error('davul sesi yok: ' + x);
+      return p;
+    }
+    const drums = {
+      /// One hit: drums.hit('kick'), or at a beat on the timeline with { at }.
+      hit: (name, o = {}) => _drum(__pad(name), o.velocity ?? 0.9, o.at ?? __now),
+      /// A looping beat: drums.seq('kick*4, ~ clap ~ clap, hat*8') repeats every four beats.
+      seq: (src, o = {}) => {
+        const cycle = o.cycle ?? 4, vel = o.velocity ?? 0.9;
+        __loop(o.name ?? 'drums', pattern(src), cycle, (e, beat) => _drum(__pad(e.value), vel, beat));
+      },
+      stop: name => { delete __patterns[name ?? 'drums']; },
+      /// Writes one row of the step sequencer: drums.steps('kick', 'x...x...x...x...'); X is an accent.
+      steps: (name, row) => {
+        const p = __pad(name), s = String(row).replace(/\s/g, '');
+        for (let i = 0; i < 16; i++) _drumStep(p, i, i < s.length && s[i] !== '.' && s[i] !== '-' ? (s[i] === 'X' ? 127 : 100) : 0);
+      },
+      run: on => _drumRun(on !== false),
+      clear: name => _drumClear(name === undefined ? -1 : __pad(name)),
     };
     function deck(x) {
       const i = (x === 'B' || x === 'b' || x === 1) ? 1 : 0, id = 'deck' + 'AB'[i];

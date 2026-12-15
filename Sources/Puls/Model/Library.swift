@@ -183,7 +183,11 @@ struct Session: Codable {
     var preset = 0
     var keylock: [Bool] = [true, true]
     var quantize: [Bool] = [true, true]
-    var xfSides: [Int] = [-1, 1, 0, 0]
+    var xfSides: [Int] = [-1, 1, 0, 0, 0]
+    var padSamples: [String] = []
+    var padGrid: [Int] = []
+    var padMode = 0
+    var padRepeat = 1
 
     init() {}
 
@@ -208,6 +212,10 @@ struct Session: Codable {
         keylock = get(.keylock, keylock)
         quantize = get(.quantize, quantize)
         xfSides = get(.xfSides, xfSides)
+        padSamples = get(.padSamples, padSamples)
+        padGrid = get(.padGrid, padGrid)
+        padMode = get(.padMode, padMode)
+        padRepeat = get(.padRepeat, padRepeat)
     }
 }
 

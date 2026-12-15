@@ -4,7 +4,9 @@ import Observation
 /// The part of the instrument a control belongs to. It decides the control's colour on
 /// screen and the colour of the light it throws on the stage.
 enum Zone: Int, CaseIterable {
-    case deckA, deckB, synth, input, fx1, fx2, mixer, master, stage
+    case deckA, deckB, synth, input, fx1, fx2, mixer, master, stage, fx3, fx4, pads
+
+    static let effects: [Zone] = [.fx1, .fx2, .fx3, .fx4]
 
     /// Hue 0...1.
     var hue: Double {
@@ -18,6 +20,9 @@ enum Zone: Int, CaseIterable {
         case .mixer: 0.14
         case .master: 0.0
         case .stage: 0.45
+        case .fx3: 0.48
+        case .fx4: 0.97
+        case .pads: 0.04
         }
     }
 
@@ -91,6 +96,8 @@ final class Trigger: Identifiable {
     @ObservationIgnored var down: () -> Void
     @ObservationIgnored var up: () -> Void
     @ObservationIgnored var frame: CGRect = .zero
+    /// How hard the last press was, 0...1. MIDI pads set it; the mouse leaves it at the pad's own value.
+    @ObservationIgnored var velocity: Float = 1
 
     init(_ id: String, _ name: String, _ zone: Zone, down: @escaping () -> Void, up: @escaping () -> Void = {}) {
         self.id = id
@@ -141,6 +148,9 @@ final class Registry {
         case .mixer: "Mixer"
         case .master: "Master"
         case .stage: "Sahne"
+        case .fx3: "FX 3"
+        case .fx4: "FX 4"
+        case .pads: "Pad"
         }
     }
 }

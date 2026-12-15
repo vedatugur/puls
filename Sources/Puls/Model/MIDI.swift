@@ -172,7 +172,7 @@ final class MIDIManager {
         } else if let t = Registry.shared.triggers[b.target] {
             if b.kind == .cc {
                 if value > 0 { t.press() } else { t.release() }
-            } else if noteOn { t.press() } else if noteOff { t.release() }
+            } else if noteOn { t.velocity = max(0.1, Float(value) / 127); t.press() } else if noteOff { t.release() }
         }
     }
 }

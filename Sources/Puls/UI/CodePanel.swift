@@ -70,6 +70,11 @@ struct CodePanel: View {
       synth.arpSet({ mode: 'updown', rate: '1/16', octaves: 2 })
       synth.patch({ cutoff… }, ['saw','sqr'])   synth.allOff()
 
+    DAVUL (kick kick2 bass sub snare clap snare2 perc tom1 tom2 rim shaker crash ride oh hat)
+      drums.seq('kick*4, ~ clap ~ clap, hat*8', { cycle: 4 })   drums.stop()
+      drums.hit('crash', { at: 16 })
+      drums.steps('kick', 'x...x...x...x...')   drums.run(true)   drums.clear()
+
     DESEN YAZIMI
       boşluk: adımlar   ~ sus   a3*2 tekrar   [a b] sıkıştır   <a b> sırayla   , katman
 

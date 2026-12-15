@@ -13,7 +13,7 @@ final class StripModel {
     let name: String
     let zone: Zone
     var xfSide: Int
-    var fxAssign = [false, false]
+    var fxAssign = [Bool](repeating: false, count: 4)
 
     @ObservationIgnored let gain: Param
     @ObservationIgnored let hi: Param
@@ -30,8 +30,8 @@ final class StripModel {
         self.index = index
         strip = mixer.strips[index]
         units = mixer.fx
-        name = ["A", "B", "SYNTH", "INPUT"][index]
-        zone = [.deckA, .deckB, .synth, .input][index]
+        name = ["A", "B", "SYNTH", "INPUT", "PAD"][index]
+        zone = [.deckA, .deckB, .synth, .input, .pads][index]
         xfSide = strip.xfSide
         let p = "mixer.\(name.lowercased())"
         let s = strip
@@ -42,20 +42,21 @@ final class StripModel {
         filter = Param("\(p).filter", "FILTER", zone, 0.5, bipolar: true, text: { v in
             abs(v - 0.5) < 0.02 ? "OFF" : (v < 0.5 ? "LP \(Int((0.5 - v) * 200))" : "HP \(Int((v - 0.5) * 200))")
         }) { s.filter = $0 }
-        fader = Param("\(p).fader", "VOL", zone, index < 2 ? 1 : 0.8) { s.fader = $0 }
+        fader = Param("\(p).fader", "VOL", zone, index < 2 ? 1 : (index == 4 ? 0.85 : 0.8)) { s.fader = $0 }
         s.fader = fader.value
         cue = Trigger("\(p).cue", "CUE", zone) { [unowned self] in
             self.strip.cue.toggle()
             self.cue.isOn = self.strip.cue
         }
-        fxButtons = (0..<2).map { u in
-            Trigger("\(p).fx\(u + 1)", "FX\(u + 1)", u == 0 ? .fx1 : .fx2) { [unowned self] in self.setFX(u, !self.fxAssign[u]) }
+        fxButtons = (0..<units.count).map { u in
+            Trigger("\(p).fx\(u + 1)", "FX\(u + 1)", Zone.effects[u]) { [unowned self] in self.setFX(u, !self.fxAssign[u]) }
         }
     }
 
     func setFX(_ unit: Int, _ on: Bool) {
+        guard unit < units.count else { return }
         fxAssign[unit] = on
-        units[unit].assign[index] = on
+        units[unit].setAssigned(index, on)
         fxButtons[unit].isOn = on
         AppModel.shared.saveSoon()
     }
@@ -80,7 +81,7 @@ final class FXSlotModel {
         self.unit = unit
         self.slot = slot
         type = unit.slots[slot].type
-        let zone: Zone = unitIndex == 0 ? .fx1 : .fx2
+        let zone = Zone.effects[unitIndex]
         let p = "fx\(unitIndex + 1).slot\(slot + 1)"
         amount = Param("\(p).amount", "AMOUNT", zone, unit.slots[slot].amount) { [unowned self] v in self.unit.slots[self.slot].amount = v }
         param = Param("\(p).param", "PARAM", zone, 0.5, text: { [unowned self] v in self.type.paramText(v) }) { [unowned self] v in
@@ -112,7 +113,7 @@ final class FXUnitModel {
     init(index: Int, unit: FXUnit) {
         self.index = index
         self.unit = unit
-        zone = index == 0 ? .fx1 : .fx2
+        zone = Zone.effects[index]
         slots = (0..<FXUnit.slotCount).map { FXSlotModel(unit: unit, unitIndex: index, slot: $0) }
         mix = Param("fx\(index + 1).mix", "D/W", zone, 1) { unit.mix = $0 }
         power = Trigger("fx\(index + 1).power", "FX\(index + 1)", zone) { [unowned self] in
@@ -328,6 +329,7 @@ final class AppModel {
     let fx: [FXUnitModel]
     let synth: SynthModel
     let input: InputModel
+    let pads: PadsModel
 
     @ObservationIgnored let crossfader: Param
     @ObservationIgnored let master: Param
@@ -363,10 +365,11 @@ final class AppModel {
         mixer = m
         io = AudioIO(mixer: m)
         decks = [DeckModel(index: 0, deck: m.decks[0]), DeckModel(index: 1, deck: m.decks[1])]
-        strips = (0..<4).map { StripModel(index: $0, mixer: m) }
-        fx = [FXUnitModel(index: 0, unit: m.fx[0]), FXUnitModel(index: 1, unit: m.fx[1])]
+        strips = (0..<Mixer.channelCount).map { StripModel(index: $0, mixer: m) }
+        fx = m.fx.indices.map { FXUnitModel(index: $0, unit: m.fx[$0]) }
         synth = SynthModel(engine: m.synth)
         input = InputModel(strip: m.input)
+        pads = PadsModel(drums: m.drums)
         crossfader = Param("mixer.xfader", "CROSSFADER", .mixer, 0.5, bipolar: true, text: { v in
             abs(v - 0.5) < 0.01 ? "ORTA" : (v < 0.5 ? "A \(Int((0.5 - v) * 200))" : "B \(Int((v - 0.5) * 200))")
         }) { m.crossfader = $0 }
@@ -534,6 +537,10 @@ final class AppModel {
         s.keylock = decks.map(\.keylock)
         s.quantize = decks.map(\.quantize)
         s.xfSides = strips.map(\.xfSide)
+        s.padSamples = pads.samplePaths
+        s.padGrid = pads.grid
+        s.padMode = pads.mode.rawValue
+        s.padRepeat = pads.repeatRate
         store.save(s)
         dirty = false
         lastSave = Date()
@@ -548,7 +555,7 @@ final class AppModel {
         }
         for (id, v) in s.params { Registry.shared.params[id]?.set(v, quiet: true) }
         for (ci, a) in s.fxAssign.enumerated() where ci < strips.count {
-            for (u, on) in a.enumerated() where u < 2 { strips[ci].setFX(u, on) }
+            for (u, on) in a.enumerated() where u < fx.count { strips[ci].setFX(u, on) }
         }
         for (ci, side) in s.xfSides.enumerated() where ci < strips.count { strips[ci].setSide(side) }
         midi.setBindings(s.midi)
@@ -567,6 +574,12 @@ final class AppModel {
         for (i, d) in decks.enumerated() {
             if i < s.keylock.count { d.keylock = s.keylock[i]; d.deck.keylock = d.keylock }
             if i < s.quantize.count { d.quantize = s.quantize[i] }
+        }
+        if s.padGrid.count == DrumMachine.padCount * DrumMachine.stepCount { pads.grid = s.padGrid }
+        pads.mode = PadsModel.Mode(rawValue: s.padMode) ?? .drum
+        pads.setRepeat(rate: min(3, max(0, s.padRepeat)))
+        for (i, path) in s.padSamples.enumerated() where i < DrumMachine.padCount && !path.isEmpty && FileManager.default.fileExists(atPath: path) {
+            pads.load(URL(fileURLWithPath: path), on: i)
         }
         dirty = false
     }

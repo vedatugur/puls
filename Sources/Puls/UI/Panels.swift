@@ -11,16 +11,22 @@ struct StripView: View {
     var body: some View {
         VStack(spacing: 3) {
             Text(strip.name).font(Theme.label(10)).foregroundStyle(strip.zone.color)
-            Knob(param: strip.gain, size: 32)
-            Knob(param: strip.hi, size: 32)
-            Knob(param: strip.mid, size: 32)
-            Knob(param: strip.lo, size: 32)
-            Knob(param: strip.filter, size: 32)
-            HStack(spacing: 3) {
-                Pad(trigger: strip.fxButtons[0], label: "FX1")
-                Pad(trigger: strip.fxButtons[1], label: "FX2")
+            Knob(param: strip.gain, size: 28)
+            Knob(param: strip.hi, size: 28)
+            Knob(param: strip.mid, size: 28)
+            Knob(param: strip.lo, size: 28)
+            Knob(param: strip.filter, size: 28)
+            VStack(spacing: 2) {
+                HStack(spacing: 2) {
+                    Pad(trigger: strip.fxButtons[0], label: "FX1")
+                    Pad(trigger: strip.fxButtons[1], label: "FX2")
+                }
+                HStack(spacing: 2) {
+                    Pad(trigger: strip.fxButtons[2], label: "FX3")
+                    Pad(trigger: strip.fxButtons[3], label: "FX4")
+                }
             }
-            .frame(height: 19)
+            .frame(height: 34)
             Pad(trigger: strip.cue, symbol: "headphones", tint: .white).frame(height: 19)
             HStack(spacing: 5) {
                 VFader(param: strip.fader).frame(width: 26)
@@ -42,7 +48,8 @@ struct MixerView: View {
         Panel("MIXER", .mixer) {
             VStack(spacing: 8) {
                 HStack(alignment: .top, spacing: 6) {
-                    ForEach(app.strips) { StripView(strip: $0) }
+                    // The pads sit between the synth and the input, where they are on the surface below.
+                    ForEach([0, 1, 2, 4, 3], id: \.self) { StripView(strip: app.strips[$0]) }
                     Rectangle().fill(Theme.stroke).frame(width: 1)
                     masterColumn.frame(width: 54)
                 }
@@ -82,10 +89,18 @@ struct MixerView: View {
 // MARK: Effects
 
 struct FXUnitView: View {
-    let unit: FXUnitModel
+    /// The units this panel can show; the header switches between them.
+    let units: [FXUnitModel]
+    @State private var page = 0
+
+    private var unit: FXUnitModel { units[min(page, units.count - 1)] }
 
     var body: some View {
-        Panel("FX \(unit.index + 1)", unit.zone) {
+        Panel("FX \(unit.index + 1)", unit.zone, trailing: AnyView(
+            Segments(options: units.map { "FX \($0.index + 1)" }, selected: page, tint: unit.zone.color) { page = $0 }
+                .frame(height: 17)
+                .help("Bu panelde hangi efekt ünitesi görünsün")
+        )) {
             HStack(spacing: 4) {
                 VStack(spacing: 4) {
                     Pad(trigger: unit.power, label: "AÇIK").frame(width: 40, height: 20)
@@ -97,6 +112,7 @@ struct FXUnitView: View {
                 }
             }
             .frame(maxWidth: .infinity)
+            .id(unit.index)
         }
     }
 
@@ -132,11 +148,11 @@ struct KeyboardView: View {
     let synth: SynthModel
     static let whiteOffsets = [0, 2, 4, 5, 7, 9, 11]
     static let blackAfter: Set<Int> = [0, 1, 3, 4, 5]
-    static let octaves = 3
+    static let octaves = 2
     /// Computer keys for the middle octave of the on-screen keyboard.
     static let letters: [Int: String] = [0: "A", 1: "W", 2: "S", 3: "E", 4: "D", 5: "F", 6: "T", 7: "G", 8: "Y", 9: "H", 10: "U", 11: "J", 12: "K", 13: "O", 14: "L", 15: "P"]
 
-    private var low: Int { 36 + synth.octave * 12 }
+    private var low: Int { 48 + synth.octave * 12 }
     private var whiteCount: Int { KeyboardView.octaves * 7 + 1 }
 
     private func note(at p: CGPoint, _ size: CGSize) -> Int {
@@ -216,32 +232,36 @@ struct SynthView: View {
             Text(title).font(Theme.label(8)).tracking(0.8).foregroundStyle(Theme.faint)
             HStack(spacing: 2) {
                 ForEach(keys, id: \.self) { key in
-                    if let p = synth.knobs[key] { Knob(param: p, size: 34) }
+                    if let p = synth.knobs[key] { Knob(param: p, size: 32) }
                 }
             }
         }
     }
 
     var body: some View {
-        Panel("SYNTH", .synth, trailing: AnyView(presetMenu)) {
-            VStack(spacing: 6) {
-                selectors.frame(height: 20)
-                arpRow.frame(height: 20)
-                HStack(alignment: .top, spacing: 8) {
-                    group("OSİLATÖR", ["mix", "semi", "detune", "pw", "sub", "noise", "unison", "spread"])
-                    Spacer(minLength: 0)
-                    group("FİLTRE", ["cutoff", "reso", "env", "key"])
+        Panel("SYNTH + PAD", .synth, trailing: AnyView(presetMenu)) {
+            HStack(spacing: 10) {
+                VStack(spacing: 6) {
+                    selectors.frame(height: 20)
+                    arpRow.frame(height: 20)
+                    HStack(alignment: .top, spacing: 8) {
+                        group("OSİLATÖR", ["mix", "semi", "detune", "pw", "sub", "noise", "unison", "spread"])
+                        Spacer(minLength: 0)
+                        group("FİLTRE", ["cutoff", "reso", "env", "key"])
+                    }
+                    HStack(alignment: .top, spacing: 8) {
+                        group("FİLTRE ZARFI", ["fa", "fd", "fs", "fr"])
+                        Spacer(minLength: 0)
+                        group("SES ZARFI", ["aa", "ad", "as", "ar"])
+                        Spacer(minLength: 0)
+                        group("LFO", ["lfoRate", "lfoPitch", "lfoCut"])
+                        Spacer(minLength: 0)
+                        group("ÇIKIŞ", ["glide", "volume"])
+                    }
+                    KeyboardView(synth: synth).frame(minHeight: 60, maxHeight: .infinity)
                 }
-                HStack(alignment: .top, spacing: 8) {
-                    group("FİLTRE ZARFI", ["fa", "fd", "fs", "fr"])
-                    Spacer(minLength: 0)
-                    group("SES ZARFI", ["aa", "ad", "as", "ar"])
-                    Spacer(minLength: 0)
-                    group("LFO", ["lfoRate", "lfoPitch", "lfoCut"])
-                    Spacer(minLength: 0)
-                    group("ÇIKIŞ", ["glide", "volume"])
-                }
-                KeyboardView(synth: synth).frame(minHeight: 60, maxHeight: .infinity)
+                Rectangle().fill(Theme.stroke).frame(width: 1)
+                PadsView().frame(width: 248)
             }
         }
     }
@@ -310,11 +330,11 @@ struct InputView: View {
                 }
                 .frame(height: 22)
                 HStack(spacing: 2) {
-                    Knob(param: input.trim, size: 34)
-                    Knob(param: input.gate, size: 34)
-                    Knob(param: input.comp, size: 34)
-                    Knob(param: input.drive, size: 34)
-                    Knob(param: input.tone, size: 34)
+                    Knob(param: input.trim, size: 28)
+                    Knob(param: input.gate, size: 28)
+                    Knob(param: input.comp, size: 28)
+                    Knob(param: input.drive, size: 28)
+                    Knob(param: input.tone, size: 28)
                 }
                 levelRow.frame(height: 10)
                 tuner.frame(maxHeight: .infinity)

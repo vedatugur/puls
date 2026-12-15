@@ -1,0 +1,225 @@
+import Foundation
+import SwiftUI
+import Observation
+
+/// The sixteen pads beside the keyboard. One grid, five jobs: play drums, jump to hot cues,
+/// punch effects in, change scene or snapshot, or program the step sequencer.
+@Observable
+final class PadsModel {
+    enum Mode: Int, CaseIterable {
+        case drum, cue, fx, stage, steps
+
+        var title: String {
+            switch self {
+            case .drum: "DAVUL"
+            case .cue: "CUE"
+            case .fx: "FX"
+            case .stage: "SAHNE"
+            case .steps: "DİZİ"
+            }
+        }
+    }
+
+    static let repeatBeats: [Double] = [1, 0.5, 0.25, 0.125]
+    static let repeatNames = ["1/4", "1/8", "1/16", "1/32"]
+
+    var mode: Mode = .drum
+    /// The drum sound the step sequencer is editing.
+    var selected = 0
+    var running = false
+    var repeatOn = false
+    var repeatRate = 1
+    /// File names of sounds the user dropped on pads; empty = the built-in sound.
+    var custom = [String](repeating: "", count: DrumMachine.padCount)
+    /// Bumped whenever a step changes, so the grid redraws.
+    var gridVersion = 0
+
+    @ObservationIgnored let drums: DrumMachine
+    @ObservationIgnored private(set) var triggers: [Trigger] = []
+    @ObservationIgnored private(set) var run: Trigger!
+    @ObservationIgnored var samplePaths = [String](repeating: "", count: DrumMachine.padCount)
+    @ObservationIgnored private var punched: [Int: [(unit: Int, slot: Int)]] = [:]
+    @ObservationIgnored private var seen = [Int](repeating: 0, count: DrumMachine.padCount)
+    @ObservationIgnored private var struck = [Double](repeating: -10, count: DrumMachine.padCount)
+    @ObservationIgnored private var app: AppModel { AppModel.shared }
+
+    init(drums: DrumMachine) {
+        self.drums = drums
+        triggers = (0..<DrumMachine.padCount).map { i in
+            Trigger("pad.\(i + 1)", "\(i + 1)", .pads, down: { [unowned self] in self.press(i) }, up: { [unowned self] in self.release(i) })
+        }
+        run = Trigger("pad.run", "DİZİ ÇAL", .pads) { [unowned self] in self.setRunning(!self.running) }
+    }
+
+    // MARK: What a pad is, in the current mode
+
+    /// Steps read like text: the top-left pad is step 1.
+    private func stepIndex(_ pad: Int) -> Int { (3 - pad / 4) * 4 + pad % 4 }
+
+    func label(_ pad: Int) -> String {
+        switch mode {
+        case .drum: return custom[pad].isEmpty ? DrumKit.names[pad] : custom[pad]
+        case .cue: return "\(pad < 8 ? "A" : "B") \(pad % 8 + 1)"
+        case .fx:
+            let unit = pad / 4, col = pad % 4
+            guard unit < app.fx.count else { return "" }
+            return col < 3 ? app.fx[unit].slots[col].type.name : "FX\(unit + 1) HEPSİ"
+        case .stage:
+            if pad >= 12 {
+                let scenes = StageRenderer.shared.scenes
+                return pad - 12 < scenes.count ? scenes[pad - 12].name : ""
+            }
+            return pad < app.snapshots.names.count ? app.snapshots.names[pad] : ""
+        case .steps: return "\(stepIndex(pad) + 1)"
+        }
+    }
+
+    func color(_ pad: Int) -> Color {
+        switch mode {
+        case .drum, .steps:
+            let family = DrumKit.family(mode == .steps ? selected : pad)
+            return [Color(hue: 0.02, saturation: 0.85, brightness: 1), Color(hue: 0.13, saturation: 0.85, brightness: 1),
+                    Color(hue: 0.33, saturation: 0.7, brightness: 0.95), Color(hue: 0.55, saturation: 0.75, brightness: 1)][family]
+        case .cue: return pad < 8 ? Zone.deckA.color : Zone.deckB.color
+        case .fx: return pad / 4 < Zone.effects.count ? Zone.effects[pad / 4].color : .gray
+        case .stage: return pad >= 12 ? Zone.stage.color : Color(hue: 0.62, saturation: 0.5, brightness: 1)
+        }
+    }
+
+    /// Whether the pad shows as switched on (as opposed to flashing when hit).
+    func lit(_ pad: Int) -> Bool {
+        switch mode {
+        case .drum: return false
+        case .cue: return app.decks[pad < 8 ? 0 : 1].hotCues[pad % 8] != nil
+        case .fx:
+            let unit = pad / 4, col = pad % 4
+            guard unit < app.fx.count else { return false }
+            if col < 3 { return app.fx[unit].unit.slots[col].on }
+            return (0..<3).allSatisfy { app.fx[unit].unit.slots[$0].on }
+        case .stage:
+            if pad >= 12 { return app.stage.scene == pad - 12 }
+            return pad < app.snapshots.names.count && app.snapshots.names[pad] == app.snapshots.last
+        case .steps: return drums.step(selected, stepIndex(pad)) > 0
+        }
+    }
+
+    /// How brightly a pad is flashing, 0...1: when its drum sounds (sequencer and scripts
+    /// included) and, in the other modes, when it is pressed.
+    func glow(_ pad: Int, now: Double) -> Double {
+        if mode == .drum, drums.hits[pad] != seen[pad] {
+            seen[pad] = drums.hits[pad]
+            struck[pad] = now
+        }
+        return max(0, min(1, exp(-(now - struck[pad]) * 7)))
+    }
+
+    func enabled(_ pad: Int) -> Bool { mode == .drum || mode == .steps || mode == .cue || !label(pad).isEmpty }
+
+    // MARK: Pressing
+
+    private func press(_ pad: Int) {
+        let velocity = triggers[pad].velocity
+        if mode != .drum { struck[pad] = Date().timeIntervalSinceReferenceDate }
+        switch mode {
+        case .drum:
+            drums.hit(pad, velocity: velocity)
+            drums.held[pad] = UInt8(max(1, min(127, velocity * 127)))
+            selected = pad
+        case .cue:
+            app.decks[pad < 8 ? 0 : 1].hotCue(pad % 8)
+        case .fx:
+            // Hold to punch an effect in; whatever was off before goes off again on release.
+            let unit = pad / 4, col = pad % 4
+            guard unit < app.fx.count else { return }
+            var turned: [(unit: Int, slot: Int)] = []
+            for s in (col < 3 ? [col] : [0, 1, 2]) where !app.fx[unit].unit.slots[s].on {
+                app.setSlot(unit, s, on: true)
+                turned.append((unit, s))
+            }
+            punched[pad] = turned
+        case .stage:
+            if pad >= 12 {
+                let i = pad - 12
+                guard i < StageRenderer.shared.scenes.count else { return }
+                if i < app.sceneButtons.count { app.sceneButtons[i].press() } else { app.stage.scene = i }
+            } else if pad < app.snapshots.names.count {
+                app.snapshots.recall(app.snapshots.names[pad])
+            }
+        case .steps:
+            let step = stepIndex(pad)
+            drums.setStep(selected, step, drums.step(selected, step) > 0 ? 0 : UInt8(max(40, min(127, velocity * 127))))
+            gridVersion += 1
+            app.saveSoon()
+        }
+        triggers[pad].velocity = 1
+    }
+
+    private func release(_ pad: Int) {
+        drums.held[pad] = 0
+        if let turned = punched.removeValue(forKey: pad) {
+            for t in turned { app.setSlot(t.unit, t.slot, on: false) }
+        }
+    }
+
+    // MARK: Sequencer and repeat
+
+    func setRunning(_ on: Bool) {
+        running = on
+        drums.running = on
+        run.isOn = on
+    }
+
+    func setRepeat(on: Bool? = nil, rate: Int? = nil) {
+        if let on { repeatOn = on; drums.repeatOn = on }
+        if let rate { repeatRate = rate; drums.repeatBeats = PadsModel.repeatBeats[rate] }
+    }
+
+    func selectSound(_ delta: Int) {
+        selected = (selected + delta + DrumMachine.padCount) % DrumMachine.padCount
+        drums.hit(selected, velocity: 0.7)
+    }
+
+    /// Clears one sound's steps, or with nil the whole pattern.
+    func clear(_ pad: Int?) {
+        for p in 0..<DrumMachine.padCount where pad == nil || pad == p {
+            for s in 0..<DrumMachine.stepCount { drums.setStep(p, s, 0) }
+        }
+        gridVersion += 1
+        app.saveSoon()
+    }
+
+    var grid: [Int] {
+        get { (0..<(DrumMachine.padCount * DrumMachine.stepCount)).map { Int(drums.grid[$0]) } }
+        set {
+            for (i, v) in newValue.enumerated() where i < DrumMachine.padCount * DrumMachine.stepCount { drums.grid[i] = UInt8(max(0, min(127, v))) }
+            gridVersion += 1
+        }
+    }
+
+    // MARK: The user's own sounds
+
+    /// Replaces a pad's sound with an audio file (the first ten seconds of it).
+    func load(_ url: URL, on pad: Int) {
+        let rate = app.mixer.sr
+        DispatchQueue.global(qos: .userInitiated).async {
+            guard let track = try? TrackLoader.load(url: url, sampleRate: rate) else { return }
+            let frames = min(track.frames, Int(rate * 10))
+            let cut = TrackBuffer(frames: frames, sampleRate: rate)
+            memcpy(cut.l, track.l, frames * 4)
+            memcpy(cut.r, track.r, frames * 4)
+            DispatchQueue.main.async {
+                self.drums.setSound(pad, cut)
+                self.samplePaths[pad] = url.path
+                self.custom[pad] = String(url.deletingPathExtension().lastPathComponent.prefix(10)).uppercased()
+                self.app.saveSoon()
+            }
+        }
+    }
+
+    func resetSound(_ pad: Int) {
+        drums.setSound(pad, nil)
+        samplePaths[pad] = ""
+        custom[pad] = ""
+        app.saveSoon()
+    }
+}

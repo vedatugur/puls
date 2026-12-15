@@ -738,6 +738,7 @@ struct Drawn: View {
                 Drawing.shared.place(id, frame: $0[0], size: $0[1].size)
             }
             .onChange(of: paused, initial: true) { _, now in Drawing.shared.setPaused(id, now) }
+            .onChange(of: fps) { Drawing.shared.setPaused(id, paused) }
             .onDisappear { Drawing.shared.remove(id) }
     }
 }

@@ -18,7 +18,9 @@ struct WaveformView: View {
     var body: some View {
         let _ = Debug.changes ? Self._printChanges() : ()
         GeometryReader { geo in
-            Drawn(fps: 60, paused: model.analysis == nil) { ctx, size, _ in Debug.drew(); draw(&ctx, size) }
+            // Sixty times a second while the track moves (playing, or dragged by hand); a stopped deck
+            // only needs to keep up with a jump or a change of zoom.
+            Drawn(fps: model.playing || dragStart != nil ? 60 : 10, paused: model.analysis == nil) { ctx, size, _ in Debug.drew(); draw(&ctx, size) }
             .spot(model.index == 0 ? "deckA.wave" : "deckB.wave")
             .contentShape(Rectangle())
             .gesture(

@@ -1,0 +1,63 @@
+import SwiftUI
+import AppKit
+
+@main
+struct SolenApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+
+    init() {
+        let args = CommandLine.arguments
+        if args.contains("--selftest") { exit(SelfTest.run()) }
+        if let i = args.firstIndex(of: "--shots"), i + 1 < args.count {
+            let dir = URL(fileURLWithPath: args[i + 1])
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            for line in StageRenderer.shared.renderStills(to: dir) { print(line) }
+            exit(0)
+        }
+    }
+
+    var body: some Scene {
+        Window("Şölen", id: "main") {
+            RootView()
+                .environment(AppModel.shared)
+        }
+        .windowStyle(.hiddenTitleBar)
+        .defaultSize(width: 1512, height: 945)
+    }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+        let args = CommandLine.arguments
+        AppModel.shared.io.muted = args.contains("--mute")
+        AppModel.shared.start()
+        if args.contains("--demo") { runDemo() }
+    }
+
+    /// Loads the built-in loops and starts a small performance, to see the app alive at a glance.
+    private func runDemo() {
+        let app = AppModel.shared
+        app.decks.forEach { $0.loadDemo() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+            app.decks[0].play.press()
+            app.decks[1].syncButton.press()
+            app.decks[1].play.press()
+            app.strips[0].setFX(0, true)
+            app.fx[0].slots[1].on.press()
+            app.synth.apply(preset: 3)
+            app.synth.arp.press()
+            app.synth.latch.press()
+            for (i, n) in [57, 60, 64].enumerated() { app.synth.noteDown(key: 900 + i, note: n) }
+            for i in 0..<3 { app.synth.noteUp(key: 900 + i) }
+        }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        AppModel.shared.saveNow()
+        AppModel.shared.io.stop()
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+}

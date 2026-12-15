@@ -301,7 +301,7 @@ final class Mixer {
             vDSP_vadd(sumR, 1, chR, 1, sumR, 1, vDSP_Length(n))
         }
 
-        let mg = master * master * 1.4
+        let mg = master * master * 1.1
         rampGain(sumL, sumR, n, from: lastMaster, to: mg)
         lastMaster = mg
         // Limiter: instant attack, slow release, so the output never clips.

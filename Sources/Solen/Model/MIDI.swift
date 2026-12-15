@@ -1,0 +1,177 @@
+import Foundation
+import CoreMIDI
+import Observation
+
+/// One learned link from a hardware control to a control in the app.
+struct MIDIBinding: Codable, Identifiable, Equatable {
+    enum Kind: String, Codable { case cc, note }
+    /// How a controller reports movement: an absolute position, or relative steps in one of two encodings.
+    enum Mode: String, Codable, CaseIterable {
+        case absolute, relativeTwos, relativeOffset
+
+        var title: String {
+            switch self {
+            case .absolute: "Mutlak"
+            case .relativeTwos: "Göreli (1 / 127)"
+            case .relativeOffset: "Göreli (65 / 63)"
+            }
+        }
+    }
+
+    var kind: Kind
+    var channel: Int
+    var number: Int
+    var target: String
+    var mode: Mode = .absolute
+
+    var id: String { "\(kind.rawValue)-\(channel)-\(number)" }
+    var source: String { "\(kind == .cc ? "CC" : "Nota") \(number) · Kanal \(channel + 1)" }
+}
+
+/// Listens to every MIDI source. Unmapped notes play the synth; mapped controls move
+/// whatever they were taught to move.
+@Observable
+final class MIDIManager {
+    private(set) var sources: [String] = []
+    private(set) var bindings: [MIDIBinding] = []
+    /// Short text of the last message, to show that a controller is alive.
+    private(set) var lastMessage = ""
+    var learning = false { didSet { if !learning { learnTarget = nil } } }
+    var learnTarget: String?
+
+    @ObservationIgnored private var client = MIDIClientRef()
+    @ObservationIgnored private var port = MIDIPortRef()
+    @ObservationIgnored private var lookup: [String: MIDIBinding] = [:]
+    @ObservationIgnored private let lock = NSLock()
+    @ObservationIgnored private var connected = Set<MIDIEndpointRef>()
+    @ObservationIgnored var synth: Synth?
+    @ObservationIgnored var onChange: (() -> Void)?
+    @ObservationIgnored var octaveShift: () -> Int = { 0 }
+
+    func start() {
+        MIDIClientCreateWithBlock("Solen" as CFString, &client) { [weak self] _ in
+            DispatchQueue.main.async { self?.connectAll() }
+        }
+        MIDIInputPortCreateWithProtocol(client, "Solen In" as CFString, ._1_0, &port) { [weak self] list, _ in
+            self?.receive(list)
+        }
+        connectAll()
+    }
+
+    private func connectAll() {
+        var names: [String] = []
+        for i in 0..<MIDIGetNumberOfSources() {
+            let src = MIDIGetSource(i)
+            var cf: Unmanaged<CFString>?
+            MIDIObjectGetStringProperty(src, kMIDIPropertyDisplayName, &cf)
+            names.append((cf?.takeRetainedValue() as String?) ?? "MIDI \(i + 1)")
+            if !connected.contains(src) {
+                MIDIPortConnectSource(port, src, nil)
+                connected.insert(src)
+            }
+        }
+        sources = names
+    }
+
+    func setBindings(_ list: [MIDIBinding]) {
+        bindings = list
+        lock.lock()
+        lookup = Dictionary(list.map { ($0.id, $0) }, uniquingKeysWith: { _, b in b })
+        lock.unlock()
+    }
+
+    func remove(_ b: MIDIBinding) {
+        setBindings(bindings.filter { $0.id != b.id })
+        onChange?()
+    }
+
+    func setMode(_ b: MIDIBinding, _ mode: MIDIBinding.Mode) {
+        setBindings(bindings.map { var c = $0; if c.id == b.id { c.mode = mode }; return c })
+        onChange?()
+    }
+
+    func binding(for target: String) -> MIDIBinding? { bindings.first { $0.target == target } }
+
+    private func receive(_ list: UnsafePointer<MIDIEventList>) {
+        for packet in list.unsafeSequence() {
+            let count = Int(packet.pointee.wordCount)
+            withUnsafeBytes(of: packet.pointee.words) { raw in
+                let words = raw.bindMemory(to: UInt32.self)
+                for i in 0..<min(count, words.count) {
+                    let w = words[i]
+                    guard (w >> 28) & 0xF == 2 else { continue }
+                    handle(status: UInt8((w >> 16) & 0xFF), d1: Int((w >> 8) & 0x7F), d2: Int(w & 0x7F))
+                }
+            }
+        }
+    }
+
+    private func handle(status: UInt8, d1: Int, d2: Int) {
+        let type = status & 0xF0
+        let channel = Int(status & 0x0F)
+        let isNoteOn = type == 0x90 && d2 > 0
+        let isNoteOff = type == 0x80 || (type == 0x90 && d2 == 0)
+        let isCC = type == 0xB0
+
+        if isCC || isNoteOn || isNoteOff {
+            let kind: MIDIBinding.Kind = isCC ? .cc : .note
+            let key = "\(kind.rawValue)-\(channel)-\(d1)"
+            if learning, isCC || isNoteOn {
+                DispatchQueue.main.async { self.learn(kind, channel, d1, d2) }
+                return
+            }
+            lock.lock()
+            let bound = lookup[key]
+            lock.unlock()
+            if let bound {
+                DispatchQueue.main.async { self.fire(bound, value: d2, noteOn: isNoteOn, noteOff: isNoteOff) }
+                return
+            }
+        }
+
+        guard let synth else { return }
+        switch type {
+        case 0x90 where d2 > 0:
+            synth.noteOn(min(127, max(0, d1 + octaveShift() * 12)), velocity: Float(d2) / 127)
+        case 0x80, 0x90:
+            synth.noteOff(min(127, max(0, d1 + octaveShift() * 12)))
+        case 0xB0 where d1 == 1:
+            synth.params.mod = Float(d2) / 127
+        case 0xB0 where d1 == 123:
+            synth.allNotesOff()
+        case 0xE0:
+            synth.params.bend = (Float((d2 << 7) | d1) - 8192) / 8192
+        default: break
+        }
+        if isNoteOn || isCC {
+            let text = isCC ? "CC \(d1) = \(d2)" : "Nota \(d1)"
+            DispatchQueue.main.async { self.lastMessage = text }
+        }
+    }
+
+    private func learn(_ kind: MIDIBinding.Kind, _ channel: Int, _ number: Int, _ value: Int) {
+        lastMessage = kind == .cc ? "CC \(number) = \(value)" : "Nota \(number)"
+        guard let target = learnTarget else { return }
+        var mode = MIDIBinding.Mode.absolute
+        if let p = Registry.shared.params[target], p.onRelative != nil { mode = .relativeTwos }
+        let b = MIDIBinding(kind: kind, channel: channel, number: number, target: target, mode: mode)
+        setBindings(bindings.filter { $0.id != b.id && $0.target != target } + [b])
+        learnTarget = nil
+        onChange?()
+    }
+
+    private func fire(_ b: MIDIBinding, value: Int, noteOn: Bool, noteOff: Bool) {
+        lastMessage = b.source
+        if let p = Registry.shared.params[b.target] {
+            switch b.mode {
+            case .absolute: p.set(Float(value) / 127)
+            case .relativeTwos: p.relative(value < 64 ? value : value - 128)
+            case .relativeOffset: p.relative(value - 64)
+            }
+        } else if let t = Registry.shared.triggers[b.target] {
+            if b.kind == .cc {
+                if value > 0 { t.press() } else { t.release() }
+            } else if noteOn { t.press() } else if noteOff { t.release() }
+        }
+    }
+}

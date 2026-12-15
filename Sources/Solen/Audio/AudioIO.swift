@@ -94,6 +94,8 @@ final class AudioIO {
     var outputUID: String?
     var inputUID: String?
     var wantsInput = false
+    /// Keeps the mix running but sends silence to the speakers (for trying the app quietly).
+    var muted = false
 
     private(set) var running = false
     private(set) var sampleRate: Double = 48000
@@ -144,6 +146,7 @@ final class AudioIO {
                 self.engine.connect(node, to: self.engine.outputNode, format: hw)
             } else {
                 self.engine.connect(node, to: self.engine.mainMixerNode, format: stereo)
+                self.engine.mainMixerNode.outputVolume = self.muted ? 0 : 1
             }
             self.cueAvailable = multi
 

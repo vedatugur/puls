@@ -1,0 +1,219 @@
+import Foundation
+import AVFoundation
+import AppKit
+import Observation
+
+struct LibTrack: Identifiable, Hashable {
+    let id: String
+    let url: URL
+    var title: String
+    var artist: String
+    var duration: Double = 0
+    var bpm: Double = 0
+    var key: String = ""
+}
+
+/// The music folders the user pointed the app at, and the tracks found in them.
+@Observable
+final class Library {
+    enum SortKey: String { case title, artist, bpm, key, duration }
+
+    var folders: [URL] = []
+    var tracks: [LibTrack] = []
+    var query = ""
+    var scanning = false
+    var sortKey: SortKey = .artist
+    var ascending = true
+
+    @ObservationIgnored private var scanToken = 0
+
+    /// "Artist - Title.mp3" → ("Artist", "Title"); otherwise the file name is the title.
+    static func names(for url: URL) -> (artist: String, title: String) {
+        let base = url.deletingPathExtension().lastPathComponent
+        if let r = base.range(of: " - ") {
+            return (String(base[..<r.lowerBound]).trimmingCharacters(in: .whitespaces),
+                    String(base[r.upperBound...]).trimmingCharacters(in: .whitespaces))
+        }
+        return ("", base)
+    }
+
+    var filtered: [LibTrack] {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        let list = q.isEmpty ? tracks : tracks.filter {
+            $0.title.lowercased().contains(q) || $0.artist.lowercased().contains(q) || $0.key.lowercased() == q
+        }
+        let asc = ascending
+        return list.sorted { a, b in
+            let less: Bool
+            switch sortKey {
+            case .title: less = a.title.localizedCaseInsensitiveCompare(b.title) == .orderedAscending
+            case .artist:
+                let c = a.artist.localizedCaseInsensitiveCompare(b.artist)
+                less = c == .orderedSame ? a.title.localizedCaseInsensitiveCompare(b.title) == .orderedAscending : c == .orderedAscending
+            case .bpm: less = a.bpm < b.bpm
+            case .key: less = a.key.localizedStandardCompare(b.key) == .orderedAscending
+            case .duration: less = a.duration < b.duration
+            }
+            return asc ? less : !less
+        }
+    }
+
+    func sort(by key: SortKey) {
+        if sortKey == key { ascending.toggle() } else { sortKey = key; ascending = true }
+    }
+
+    func chooseFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = true
+        panel.prompt = "Ekle"
+        panel.message = "Müzik klasörünü seç"
+        guard panel.runModal() == .OK else { return }
+        for url in panel.urls where !folders.contains(url) { folders.append(url) }
+        rescan()
+        AppModel.shared.saveSoon()
+    }
+
+    func remove(_ folder: URL) {
+        folders.removeAll { $0 == folder }
+        rescan()
+        AppModel.shared.saveSoon()
+    }
+
+    func rescan() {
+        scanToken += 1
+        let token = scanToken
+        let roots = folders
+        let known = AppModel.shared.store.tracks
+        scanning = true
+        DispatchQueue.global(qos: .utility).async {
+            var found: [LibTrack] = []
+            var seen = Set<String>()
+            for root in roots {
+                guard let walker = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey],
+                                                                  options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { continue }
+                for case let url as URL in walker where TrackLoader.extensions.contains(url.pathExtension.lowercased()) {
+                    guard seen.insert(url.path).inserted else { continue }
+                    let (artist, title) = Library.names(for: url)
+                    var t = LibTrack(id: url.path, url: url, title: title, artist: artist)
+                    if let meta = known[url.path] { t.bpm = meta.bpm; t.key = meta.key }
+                    found.append(t)
+                }
+            }
+            DispatchQueue.main.async {
+                guard token == self.scanToken else { return }
+                self.tracks = found
+                self.scanning = false
+                Task { await self.readTags(token: token) }
+            }
+        }
+    }
+
+    /// Fills in tags and durations in the background, a batch at a time.
+    private func readTags(token: Int) async {
+        let list = tracks
+        var batch: [(String, String?, String?, Double)] = []
+        for t in list {
+            if token != scanToken { return }
+            let asset = AVURLAsset(url: t.url)
+            var title: String?, artist: String?
+            var seconds = 0.0
+            if let d = try? await asset.load(.duration) { seconds = d.seconds.isFinite ? d.seconds : 0 }
+            if let items = try? await asset.load(.commonMetadata) {
+                for item in items {
+                    guard let key = item.commonKey, let value = try? await item.load(.stringValue) else { continue }
+                    if key == .commonKeyTitle { title = value } else if key == .commonKeyArtist { artist = value }
+                }
+            }
+            batch.append((t.id, title, artist, seconds))
+            if batch.count >= 40 {
+                let chunk = batch
+                batch.removeAll()
+                await MainActor.run { self.apply(chunk, token: token) }
+            }
+        }
+        let chunk = batch
+        await MainActor.run { self.apply(chunk, token: token) }
+    }
+
+    private func apply(_ chunk: [(String, String?, String?, Double)], token: Int) {
+        guard token == scanToken else { return }
+        var index: [String: Int] = [:]
+        for (i, t) in tracks.enumerated() { index[t.id] = i }
+        for (id, title, artist, seconds) in chunk {
+            guard let i = index[id] else { continue }
+            if let title, !title.isEmpty { tracks[i].title = title }
+            if let artist, !artist.isEmpty { tracks[i].artist = artist }
+            tracks[i].duration = seconds
+        }
+    }
+
+    func noteAnalysis(path: String, bpm: Double, key: String) {
+        guard let i = tracks.firstIndex(where: { $0.id == path }) else { return }
+        tracks[i].bpm = bpm
+        tracks[i].key = key
+    }
+}
+
+struct TrackMeta: Codable {
+    var bpm: Double
+    var grid: Double
+    var cues: [Double?]
+    var cue: Double
+    var edited: Bool
+    var key: String
+}
+
+/// Everything remembered between runs.
+struct Session: Codable {
+    var params: [String: Float] = [:]
+    var midi: [MIDIBinding] = []
+    var folders: [String] = []
+    var buffer = 128
+    var outputUID: String?
+    var inputUID: String?
+    var fxTypes: [[Int]] = []
+    var fxAssign: [[Bool]] = []
+    var inputKind = 0
+    var inputSource = 0
+    var scene = 0
+    var mods: [[ModSlot]] = []
+    var waves: [Int] = [0, 0]
+    var preset = 0
+    var keylock: [Bool] = [true, true]
+    var quantize: [Bool] = [true, true]
+    var xfSides: [Int] = [-1, 1, 0, 0]
+}
+
+final class Store {
+    var tracks: [String: TrackMeta] = [:]
+    var tracksDirty = false
+    private let dir: URL
+
+    init() {
+        dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Solen", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        if let data = try? Data(contentsOf: dir.appendingPathComponent("tracks.json")),
+           let decoded = try? JSONDecoder().decode([String: TrackMeta].self, from: data) {
+            tracks = decoded
+        }
+    }
+
+    var scenesFolder: URL { dir.appendingPathComponent("Scenes", isDirectory: true) }
+
+    func loadSession() -> Session? {
+        guard let data = try? Data(contentsOf: dir.appendingPathComponent("session.json")) else { return nil }
+        return try? JSONDecoder().decode(Session.self, from: data)
+    }
+
+    func save(_ session: Session) {
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+        if let data = try? enc.encode(session) { try? data.write(to: dir.appendingPathComponent("session.json"), options: .atomic) }
+        if tracksDirty, let data = try? JSONEncoder().encode(tracks) {
+            try? data.write(to: dir.appendingPathComponent("tracks.json"), options: .atomic)
+            tracksDirty = false
+        }
+    }
+}

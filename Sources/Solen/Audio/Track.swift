@@ -316,6 +316,8 @@ enum TrackLoader {
         let period = t.sampleRate * 60 / bpm
         var offset = (phase * period + onsetLead).truncatingRemainder(dividingBy: period)
         if offset < 0 { offset += period }
+        // A beat that lands a hair before the start of the file is the first beat.
+        if period - offset < t.sampleRate * 0.004 { offset = 0 }
         // Pick the beat of the bar that carries the most bass as the downbeat.
         var sums = [Float](repeating: 0, count: 4)
         var k = 0

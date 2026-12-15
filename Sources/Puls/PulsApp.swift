@@ -25,6 +25,9 @@ struct PulsApp: App {
             if !app.assistant.failed { print("----\n" + app.scripts.text) }
             exit(app.assistant.failed ? 1 : 0)
         }
+        if let i = args.firstIndex(of: "--link-probe") {
+            exit(LinkModel.probe(setTempo: i + 1 < args.count ? Double(args[i + 1]) : nil))
+        }
         if let i = args.firstIndex(of: "--suggest") {
             // Asks Claude for its three options from the command line and says what came back.
             let app = AppModel.shared
@@ -93,6 +96,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 AppModel.shared.tab = .code
             }
         }
+        if args.contains("--link") { AppModel.shared.link.enabled = true }
+        if let i = args.firstIndex(of: "--bpm"), i + 1 < args.count, let bpm = Double(args[i + 1]) { AppModel.shared.setManualBPM(bpm) }
         if args.contains("--seq") {
             // Opens the sequencer with something in it, to look at the screen.
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {

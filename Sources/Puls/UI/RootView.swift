@@ -273,6 +273,11 @@ struct TopBar: View {
                 }
             } }
             .frame(width: 232, height: 26)
+            Chip(text: app.link.enabled ? "LINK \(app.link.peers)" : "LINK", on: app.link.enabled, tint: Color(hue: 0.5, saturation: 0.7, brightness: 1)) {
+                app.link.enabled.toggle()
+            }
+            .frame(width: 50, height: 22)
+            .help("Ableton Link: aynı ağdaki Link uygulamalarıyla (Ableton Live, Traktor, başka bir Puls) tempo ve ölçü paylaşır. Sayı bağlı uygulama sayısıdır. Deck çalarken tempoyu Puls verir, deck çalmıyorken Puls ortak tempoyu izler.")
             if !app.decks[0].playing && !app.decks[1].playing {
                 HStack(spacing: 3) {
                     Chip(text: "−") { app.setManualBPM(app.manualBPM - 1) }

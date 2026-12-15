@@ -175,6 +175,11 @@ final class Mixer {
     private(set) var limiting: Float = 0
     private(set) var clock = BeatClock()
     private(set) var masterDeck = -1
+    /// Set by Link while no deck is playing: how far the transport is from the shared bar, in beats.
+    /// The audio thread walks the transport onto it a little every block.
+    var linkOffset: Double = 0
+    /// True while Puls follows a Link session rather than setting its beat.
+    var linkFollowing = false
     /// A beat counter that only ever moves forward at the current tempo, kept in step with
     /// the master deck's beat. Scripts and scheduled notes are timed against it.
     private(set) var transport: Double = 0
@@ -300,6 +305,18 @@ final class Mixer {
             var e = (c.beat - c.beat.rounded(.down)) - (transport - transport.rounded(.down))
             if e > 0.5 { e -= 1 } else if e < -0.5 { e += 1 }
             transport += e * 0.15
+        } else if linkOffset != 0 {
+            // Free of any deck: walk toward the bar the Link session is on. A large gap (just joined)
+            // is taken quickly, a small one gently so notes already scheduled stay in place.
+            let step = abs(linkOffset) > 0.25 ? linkOffset * 0.25 : linkOffset * 0.06
+            transport += step
+            linkOffset -= step
+        }
+        if linkFollowing, masterDeck < 0 {
+            // The beat the lights, the arpeggiator and the synced effects count is kept on the same bar.
+            var e = (transport - freeBeat).truncatingRemainder(dividingBy: 4)
+            if e > 2 { e -= 4 } else if e < -2 { e += 4 }
+            freeBeat += e * 0.2
         }
         c.transport = transport
         transport += Double(n) * c.beatsPerSample

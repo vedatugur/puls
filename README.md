@@ -56,6 +56,46 @@ Gerekenler: macOS 15 ya da üstü, Xcode komut satırı araçları. Dışarıdan
 
 Düğmelerde: sürükle, `Shift` ile ince ayar, çift tıkla varsayılana dön.
 
+## Öğretici
+
+Üst çubuktaki **▶ ÖĞRETİCİ** dört dakikalık bir parçayı kendi kendine çalar ve ne yaptığını
+ekranda yazar; o anda oynayan kontrol sarı çerçeveyle gösterilir. Uygulamayı ilk kez gören
+biri için en hızlı yol budur. KOD'daki **ANLAT** kapalıyken dosyalar yalnızca çalar.
+
+## Dizi (sequencer)
+
+Üst çubuktaki **DİZİ**, alt panellerin yerine sequencer'ı açar: üstte davul satırları, altta
+synth'in nota ızgarası, ikisi aynı ölçü cetvelinde.
+
+- Bir hücreye tıkla: vuruş ya da nota koyar; yine tıkla: kaldırır. Notayı sağa sürükle: uzar.
+- **KAYIT** açıkken dizi dönerken pad'lerden, klavyeden ya da MIDI'den çaldığın en yakın 1/16'ya yazılır.
+- Dört desen (A, B, C, D), her biri 1, 2 ya da 4 ölçü. Çalarken başka bir desene basarsan, çalan
+  desenin sonunda ona geçer.
+- **GERİ AL** son değişikliği ya da son kayıt turunu geri alır.
+
+## Kod ve Claude
+
+**KOD** sekmesindeki her dosya bir performanstır (JavaScript). Listedeki ▶ dosyayı bir sonraki
+ölçüde katman olarak başlatır; birkaç dosya aynı anda çalabilir. **?** yazılabileceklerin listesidir.
+
+✨ kutusu bu Mac'te kurulu Claude Code'u kullanır (uygulama anahtar tutmaz, Claude'a araç verilmez):
+
+- **YAZDIR**: yazdığın isteği yapan bir dosya yazar; dosya editörde açılır, sen başlatana kadar çalmaz.
+- **ÖNER**: masanın o anki hâline bakıp üç farklı seçenek sunar (ses ayarı, pad ve davul, klavye).
+  Her birini 🎧 ile yayına vermeden dinler, ▶ ile çalar, DOSYA ile saklarsın.
+
+## Ableton Link
+
+Tempo göstergesinin yanındaki **LINK**, aynı ağdaki Link uygulamalarıyla (Ableton Live, Traktor,
+başka bir Puls) tempo ve ölçü paylaşır. Deck çalarken tempoyu Puls verir; deck çalmıyorken
+(synth, pad, dizi) Puls ortak tempoyu ve ölçüyü izler. Kaynak `Vendor/link` altındadır (GPL v2+).
+
+## Kontroller
+
+Düğme ve fader'ları sürükle ya da üstlerinde iki parmakla kaydır (Shift: ince ayar, çift tık:
+varsayılan). Elinle tuttuğun bir kontrolü çalan dosya geri çekmez. Bir yazı alanındayken **Esc**
+ya da dışarıya tık, klavyeyi synth'e geri verir. **REC** çıkan sesi `Müzik/Puls` altına kaydeder.
+
 ## Kendi sahneni yazmak
 
 **SAHNE › SAHNE KLASÖRÜ** bir klasör açar ve içine `ornek.metal` koyar. Oradaki her `.metal`
@@ -82,6 +122,21 @@ key lock'un perdeyi koruması, sync fazı, loop, synth, arpej, on efekt, giriş 
 ```
 
 Gösteriyi hoparlörsüz çalıp dosyaya yazar; iki ölçüde bir ses seviyesini ve kanalların dengesini basar.
+Sonuna `--tutorial` eklenirse öğreticiyi çizer.
+
+```bash
+.build/release/Puls --mute --uitest
+```
+
+Gerçek kontrolleri fare olaylarıyla oynatır (düğme, fader, PLAY, kaydırma, dizi ızgarası) ve her
+birinin cevap verdiğini denetler. Pencere açar ama öne gelmez.
+
+```bash
+.build/release/Puls --link-probe 131
+```
+
+Başka bir Link uygulaması gibi ağa katılır, gördüğü tempoyu yazar ve tempoyu 131 yapar; `--link`
+ile açılmış bir Puls'un bunu izlediğini görmek içindir.
 
 ```bash
 swift test

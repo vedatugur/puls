@@ -330,6 +330,7 @@ final class AppModel {
     let assistant = Assistant()
     let preview = Preview()
     let seq = Sequencer()
+    let link = LinkModel()
     /// The code panel can open large, over the decks, for writing.
     var codeExpanded = false
     /// The computer keyboard is writing into a text field instead of playing the synth.
@@ -404,6 +405,7 @@ final class AppModel {
         midi.onChange = { [unowned self] in self.saveSoon() }
         restore()
         midi.start()
+        link.start()
         io.onChange = { [unowned self] in self.refreshAudio() }
         startAudio()
         library.rescan()
@@ -424,6 +426,7 @@ final class AppModel {
         tutor.tick()
         preview.tick()
         seq.tick()
+        link.tick()
         snapshots.tick(transport: mixer.transport)
         frames += 1
         if frames % 45 == 0 { scripts.watch() }

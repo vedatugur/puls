@@ -35,6 +35,12 @@ struct TrackAnalysis {
     var mid: [Float] = []
     var high: [Float] = []
     var overview: [Float] = []
+    /// What each band is multiplied by before the three are compared: one over its average level in
+    /// this track. A slice is then coloured by how it differs from the track's usual sound, so a kick,
+    /// a hat and a bass note stand apart even in a track that is mostly bass.
+    var balance: (low: Float, mid: Float, high: Float) = (1, 1, 1)
+    /// Which mixture of bass, middle and top each point of the overview is (see `Spectrum` in the deck view).
+    var overviewMix: [UInt8] = []
 }
 
 final class FFT {
@@ -143,6 +149,10 @@ enum TrackLoader {
         return a
     }
 
+    /// Set by the screen's side: how three band levels become one of the waveform's colours. Kept as a
+    /// hook so the audio code does not need to know about colours.
+    static var mixture: (Float, Float, Float) -> Int = { _, _, _ in 0 }
+
     private static func waveform(_ t: TrackBuffer, _ a: inout TrackAnalysis) {
         let sr = Float(t.sampleRate)
         let bin = max(32, Int((t.sampleRate / 375).rounded()))
@@ -173,18 +183,33 @@ enum TrackLoader {
         let inv = 1 / top
         for b in 0..<count { low[b] *= inv; mid[b] *= inv; high[b] *= inv }
         a.low = low; a.mid = mid; a.high = high
+        // The usual level of each band, over the parts of the track where something sounds.
+        var sums: (Float, Float, Float) = (0, 0, 0), sounding: Float = 0
+        for b in 0..<count where max(low[b], mid[b], high[b]) > 0.03 {
+            sums.0 += low[b]; sums.1 += mid[b]; sums.2 += high[b]; sounding += 1
+        }
+        if sounding > 0 {
+            a.balance = (min(40, sounding / max(1e-4, sums.0)), min(40, sounding / max(1e-4, sums.1)), min(40, sounding / max(1e-4, sums.2)))
+        }
+        let balance = a.balance
 
         let points = 1200
         var ov = [Float](repeating: 0, count: points)
+        var mix = [UInt8](repeating: 0, count: points)
         if count > 0 {
             for p in 0..<points {
                 let s = p * count / points, e = max(s + 1, (p + 1) * count / points)
-                var m: Float = 0
-                for b in s..<min(e, count) { m = max(m, low[b], mid[b] * 0.9, high[b] * 0.8) }
+                var m: Float = 0, l: Float = 0, mi: Float = 0, hi: Float = 0
+                for b in s..<min(e, count) {
+                    m = max(m, low[b], mid[b] * 0.9, high[b] * 0.8)
+                    l = max(l, low[b]); mi = max(mi, mid[b]); hi = max(hi, high[b])
+                }
                 ov[p] = m
+                mix[p] = UInt8(TrackLoader.mixture(l * balance.low, mi * balance.mid, hi * balance.high))
             }
         }
         a.overview = ov
+        a.overviewMix = mix
     }
 
     /// Samples between the start of an analysis frame and the onset that frame reports.

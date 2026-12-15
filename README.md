@@ -198,6 +198,13 @@ onu çalar. Altındaki satırlar her kanalın ve master'ın sesinin geçeceği e
 EQ'sundan ve FX ünitelerinden önce). **PENCERE** eklentinin kendi ayar ekranını açar; seçimler ve
 eklentilerin ayarları oturumla birlikte saklanır. VST3 henüz yok.
 
+## Dalga formunun renkleri
+
+Dalga formu içeriğine göre renklenir: bas ağırlıklı dilimler kırmızı-turuncu, orta frekanslar yeşil,
+tizler mavi, karışımlar aradaki renkler. Renk, parçanın kendi ortalamasına göre seçilir; böylece çoğu
+bas olan bir parçada bile kick, hat ve bas notası birbirinden ayrılır. Yükseklik ses düzeyidir. Alttaki
+genel bakış şeridi aynı renkleri kullanır, çalınmış kısmı kararır.
+
 ## Kısa notlar
 
 - **V** tuşu ve SAHNE sekmesindeki düğme, kontrollerin arkasındaki görseli açıp kapatır.

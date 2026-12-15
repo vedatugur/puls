@@ -68,6 +68,7 @@ struct PulsApp: App {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
+        TrackLoader.mixture = Spectrum.bucket
         let args = CommandLine.arguments
         NSApp.setActivationPolicy(.regular)
         // The control test works on its own window from the back: it must not take the screen.

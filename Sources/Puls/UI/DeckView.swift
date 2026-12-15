@@ -1,5 +1,43 @@
 import SwiftUI
 
+/// The colours of a waveform. Each slice of a track is coloured by what it is made of: bass is
+/// warm red, the middle is green, the top is blue, and mixtures fall in between (a kick with a hat
+/// on it turns violet, a full chord yellow-white). Heights show loudness, colours show content.
+enum Spectrum {
+    /// The shares of bass, middle and top are rounded to sixths, which gives this many mixtures.
+    static let levels = 6
+    static let count = (levels + 1) * (levels + 2) / 2
+
+    /// The mixture a slice belongs to, from its three band levels, each already measured against the
+    /// track's usual level for that band (1 = as usual).
+    static func bucket(_ low: Float, _ mid: Float, _ high: Float) -> Int {
+        // Raised to a power so that the band that stands out wins clearly.
+        let l = powf(low, 2), m = powf(mid, 2), h = powf(high, 2)
+        let sum = l + m + h
+        guard sum > 1e-6 else { return index(levels, 0) }
+        let a = Int((l / sum * Float(levels)).rounded()), b = min(levels - a, Int((m / sum * Float(levels)).rounded()))
+        return index(a, b)
+    }
+
+    /// `a` sixths of bass and `b` sixths of middle (the rest is top) as a place in the list.
+    private static func index(_ a: Int, _ b: Int) -> Int { a * (levels + 1) - a * (a - 1) / 2 + b }
+
+    static let colors: [Color] = {
+        var out: [Color] = []
+        for a in 0...levels {
+            for b in 0...(levels - a) {
+                let l = Double(a) / Double(levels), m = Double(b) / Double(levels), h = 1 - l - m
+                var r = l * 1.0 + m * 0.30 + h * 0.25, g = l * 0.24 + m * 0.95 + h * 0.62, bl = l * 0.14 + m * 0.34 + h * 1.0
+                // Kept vivid: the strongest of the three is always full.
+                let top = max(r, g, bl)
+                r /= top; g /= top; bl /= top
+                out.append(Color(red: r, green: g, blue: bl))
+            }
+        }
+        return out
+    }()
+}
+
 enum CueColors {
     static let all: [Color] = [
         Color(hue: 0.00, saturation: 0.8, brightness: 1), Color(hue: 0.08, saturation: 0.85, brightness: 1),
@@ -74,32 +112,49 @@ struct WaveformView: View {
         let count = an.low.count
         let hue = model.zone.hue
 
-        // Columns are anchored to the track, not the screen, so the shape does not shimmer as it scrolls.
+        // Slices are anchored to the track, not the screen, so the shape does not shimmer as it scrolls.
+        // Each is drawn as a strip joining its height to the next one's, which gives a smooth outline
+        // instead of steps, and is filled in the colour of what it is made of.
         let group = max(1, Int((framesPerPx * 1.5 / binF).rounded()))
         let colW = CGFloat(Double(group) * binF / framesPerPx)
-        var low = Path(), midP = Path(), high = Path()
+        var strips = [Path](repeating: Path(), count: Spectrum.count)
+        var cores = Path()
         var col = Int((start / binF / Double(group)).rounded(.down))
         let lastCol = Int(((start + span) / binF / Double(group)).rounded(.up))
-        while col <= lastCol {
-            let b0 = col * group
-            if b0 + group > 0 && b0 < count {
-                var l: Float = 0, m: Float = 0, hi: Float = 0
-                for b in max(0, b0)..<min(count, b0 + group) {
-                    if an.low[b] > l { l = an.low[b] }
-                    if an.mid[b] > m { m = an.mid[b] }
-                    if an.high[b] > hi { hi = an.high[b] }
-                }
-                let x = CGFloat((Double(b0) * binF - start) / framesPerPx)
-                let hl = CGFloat(sqrtf(l)) * mid * 0.96, hm = CGFloat(sqrtf(m)) * mid * 0.8, hh = CGFloat(sqrtf(hi)) * mid * 0.6
-                low.addRect(CGRect(x: x, y: mid - hl, width: colW + 0.3, height: hl * 2))
-                midP.addRect(CGRect(x: x, y: mid - hm, width: colW + 0.3, height: hm * 2))
-                high.addRect(CGRect(x: x, y: mid - hh, width: colW + 0.3, height: hh * 2))
+        // The loudness and mixture of a slice; nothing outside the track.
+        func slice(_ c: Int) -> (height: CGFloat, bucket: Int) {
+            let b0 = c * group
+            guard b0 + group > 0, b0 < count else { return (0, 0) }
+            var l: Float = 0, m: Float = 0, hi: Float = 0
+            for b in max(0, b0)..<min(count, b0 + group) {
+                if an.low[b] > l { l = an.low[b] }
+                if an.mid[b] > m { m = an.mid[b] }
+                if an.high[b] > hi { hi = an.high[b] }
             }
+            return (CGFloat(sqrtf(max(l, m * 0.95, hi * 0.9))) * mid * 0.96, Spectrum.bucket(l * an.balance.low, m * an.balance.mid, hi * an.balance.high))
+        }
+        var here = slice(col)
+        while col <= lastCol {
+            let next = slice(col + 1)
+            if here.height > 0.3 || next.height > 0.3 {
+                let x0 = CGFloat((Double(col * group) * binF - start) / framesPerPx), x1 = x0 + colW + 0.3
+                var p = Path()
+                p.move(to: CGPoint(x: x0, y: mid - here.height))
+                p.addLine(to: CGPoint(x: x1, y: mid - next.height))
+                p.addLine(to: CGPoint(x: x1, y: mid + next.height))
+                p.addLine(to: CGPoint(x: x0, y: mid + here.height))
+                p.closeSubpath()
+                strips[here.bucket].addPath(p)
+                // A brighter core through the middle gives the shape some depth.
+                cores.addRect(CGRect(x: x0, y: mid - here.height * 0.32, width: colW + 0.3, height: here.height * 0.64))
+            }
+            here = next
             col += 1
         }
-        ctx.fill(low, with: .color(Color(hue: hue + 0.09, saturation: 0.9, brightness: 0.62)))
-        ctx.fill(midP, with: .color(Color(hue: hue, saturation: 0.75, brightness: 0.95)))
-        ctx.fill(high, with: .color(Color(hue: hue - 0.04 < 0 ? hue : hue - 0.04, saturation: 0.15, brightness: 1)))
+        for (i, strip) in strips.enumerated() where !strip.isEmpty { ctx.fill(strip, with: .color(Spectrum.colors[i])) }
+        ctx.fill(cores, with: .color(.white.opacity(0.16)))
+        // A hair of the deck's own colour along the middle keeps the two decks told apart.
+        ctx.fill(Path(CGRect(x: 0, y: mid - 0.5, width: w, height: 1)), with: .color(Color(hue: hue, saturation: 0.8, brightness: 1).opacity(0.55)))
 
         func x(_ frame: Double) -> CGFloat { CGFloat((frame - start) / framesPerPx) }
 
@@ -171,15 +226,16 @@ struct OverviewView: View {
                     let w = size.width, h = size.height
                     let n = an.overview.count
                     let frac = CGFloat(model.deck.position / Double(model.deck.frames))
-                    var played = Path(), ahead = Path()
+                    // The whole track in the same colours as the waveform above; what has been played is dimmed.
+                    var strips = [Path](repeating: Path(), count: Spectrum.count)
+                    let mixtures = an.overviewMix
                     for i in 0..<n {
                         let x = CGFloat(i) / CGFloat(n) * w
                         let amp = CGFloat(sqrtf(an.overview[i])) * h * 0.5
-                        let rect = CGRect(x: x, y: h / 2 - amp, width: w / CGFloat(n) + 0.3, height: max(1, amp * 2))
-                        if x / w < frac { played.addRect(rect) } else { ahead.addRect(rect) }
+                        strips[i < mixtures.count ? Int(mixtures[i]) : 0].addRect(CGRect(x: x, y: h / 2 - amp, width: w / CGFloat(n) + 0.3, height: max(1, amp * 2)))
                     }
-                    ctx.fill(played, with: .color(model.zone.color.opacity(0.3)))
-                    ctx.fill(ahead, with: .color(model.zone.color.opacity(0.85)))
+                    for (i, strip) in strips.enumerated() where !strip.isEmpty { ctx.fill(strip, with: .color(Spectrum.colors[i])) }
+                    ctx.fill(Path(CGRect(x: 0, y: 0, width: frac * w, height: h)), with: .color(.black.opacity(0.62)))
                     let total = Double(model.deck.frames)
                     if model.deck.loopActive {
                         let r = CGRect(x: CGFloat(model.deck.loopStart / total) * w, y: 0,

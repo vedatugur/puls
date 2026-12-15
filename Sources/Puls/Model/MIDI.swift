@@ -1,3 +1,4 @@
+import QuartzCore
 import Foundation
 import CoreMIDI
 import Observation
@@ -165,9 +166,9 @@ final class MIDIManager {
         lastMessage = b.source
         if let p = Registry.shared.params[b.target] {
             switch b.mode {
-            case .absolute: p.set(Float(value) / 127)
-            case .relativeTwos: p.relative(value < 64 ? value : value - 128)
-            case .relativeOffset: p.relative(value - 64)
+            case .absolute: p.handAt = CACurrentMediaTime(); p.set(Float(value) / 127)
+            case .relativeTwos: p.handAt = CACurrentMediaTime(); p.relative(value < 64 ? value : value - 128)
+            case .relativeOffset: p.handAt = CACurrentMediaTime(); p.relative(value - 64)
             }
         } else if let t = Registry.shared.triggers[b.target] {
             if b.kind == .cc {

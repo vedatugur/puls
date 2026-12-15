@@ -92,8 +92,64 @@ final class Keys {
     func install() {
         guard monitor == nil else { return }
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [unowned self] e in
-            self.handle(e) ? nil : e
+            let taken = self.handle(e)
+            self.noteTyping()
+            return taken ? nil : e
         }
+        // Two fingers on the trackpad (or the wheel) over a knob or fader turn it.
+        scrollMonitor = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel]) { [unowned self] e in
+            self.scroll(e) ? nil : e
+        }
+        // A click anywhere outside a text field gives the keyboard back to the synth.
+        clickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown]) { [unowned self] e in
+            if let window = e.window, let editor = window.firstResponder as? NSTextView,
+               let hit = window.contentView?.superview?.hitTest(e.locationInWindow) ?? window.contentView?.hitTest(e.locationInWindow),
+               !(hit === editor || hit.isDescendant(of: editor) || hit is NSTextField || hit is NSTextView) {
+                window.makeFirstResponder(nil)
+            }
+            self.noteTyping()
+            return e
+        }
+    }
+
+    /// Turns the knob or fader at a point of the window by a scroll; answers which one it was.
+    @discardableResult
+    static func turn(at point: CGPoint, dx: CGFloat, dy: CGFloat, precise: Bool, natural: Bool, fine: Bool) -> Param? {
+        var found: Param?
+        for p in Registry.shared.params.values where p.frame.width > 0 && p.frame.insetBy(dx: -2, dy: -2).contains(point) {
+            if found == nil || p.frame.width * p.frame.height < found!.frame.width * found!.frame.height { found = p }
+        }
+        guard let p = found else { return nil }
+        let wide = p.frame.width > p.frame.height * 2
+        var d = wide ? dx : dy
+        // Fingers (or the wheel) going up or to the right always mean more, whatever the system's scroll direction.
+        if wide { d = natural ? d : -d } else { d = natural ? -d : d }
+        let step = precise ? d / 320 : d * 0.03
+        p.handAt = CACurrentMediaTime()
+        p.set(p.value + Float(step * (fine ? 0.2 : 1)))
+        return p
+    }
+
+    private var scrollMonitor: Any?
+    private var clickMonitor: Any?
+
+    private func noteTyping() {
+        DispatchQueue.main.async {
+            let typing = NSApp.keyWindow?.firstResponder is NSTextView
+            if AppModel.shared.typing != typing { AppModel.shared.typing = typing }
+        }
+    }
+
+    /// The knob or fader under the pointer, if any. Frames are kept in window points from the top-left.
+    private func scroll(_ e: NSEvent) -> Bool {
+        guard let window = e.window, let content = window.contentView, AppModel.shared.stage.uiVisible,
+              !(content.hitTest(e.locationInWindow) is NSTextView) else { return false }
+        let point = CGPoint(x: e.locationInWindow.x, y: content.bounds.height - e.locationInWindow.y)
+        let fine = e.modifierFlags.contains(.shift)
+        guard Keys.turn(at: point, dx: e.scrollingDeltaX, dy: e.scrollingDeltaY, precise: e.hasPreciseScrollingDeltas,
+                        natural: e.isDirectionInvertedFromDevice, fine: fine) != nil else { return false }
+        AppModel.shared.saveSoon()
+        return true
     }
 
     private func handle(_ e: NSEvent) -> Bool {
@@ -103,7 +159,11 @@ final class Keys {
             if e.keyCode == 1 { CodePanel.save(AppModel.shared); return true }
             if e.keyCode == 36 { AppModel.shared.scripts.run(); return true }
         }
-        if let responder = NSApp.keyWindow?.firstResponder, responder is NSTextView { return false }
+        if let window = NSApp.keyWindow, window.firstResponder is NSTextView {
+            // Esc leaves the text field: the keys play the synth again.
+            if e.type == .keyDown, e.keyCode == 53 { window.makeFirstResponder(nil); return true }
+            return false
+        }
         if !e.modifierFlags.intersection([.command, .control, .option]).isEmpty { return false }
         let app = AppModel.shared
         let down = e.type == .keyDown

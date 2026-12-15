@@ -329,6 +329,8 @@ final class AppModel {
     let preview = Preview()
     /// The code panel can open large, over the decks, for writing.
     var codeExpanded = false
+    /// The computer keyboard is writing into a text field instead of playing the synth.
+    var typing = false
     let decks: [DeckModel]
     let strips: [StripModel]
     let fx: [FXUnitModel]
@@ -498,9 +500,11 @@ final class AppModel {
         if mixer.recorder.recording {
             mixer.recorder.stop()
             recording = false
+            tutor.show("Kayıt bitti: Müzik › Puls › " + (recordPath as NSString).lastPathComponent, target: "master.rec", seconds: 6)
         } else if let url = try? mixer.recorder.start(sampleRate: io.sampleRate) {
             recordPath = url.path
             recording = true
+            tutor.show("Kayıt başladı: çıkan her ses kaydediliyor. Bitirmek için yine REC.", target: "master.rec", seconds: 4)
         }
         record.isOn = recording
     }

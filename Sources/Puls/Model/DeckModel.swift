@@ -243,7 +243,12 @@ final class DeckModel {
         if deck.playing {
             deck.playing = false
         } else {
-            if deck.ended { deck.seek(cuePoint) }
+            // At the end (or within half a second of it) PLAY starts the track again from the cue point,
+            // or from the top when the cue point itself is at the end.
+            let left = Double(deck.frames) - deck.position
+            if deck.ended || left < deck.sr * 0.5 {
+                deck.seek(Double(deck.frames) - cuePoint < deck.sr ? 0 : cuePoint)
+            }
             if deck.sync { deck.phaseSyncRequest = true }
             deck.playing = true
         }

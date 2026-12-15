@@ -118,6 +118,25 @@ enum SelfTest {
         check("script error", !engine.isRunning("bozuk") && (engine.console.last ?? "").contains("satır 3"), engine.console.last ?? "")
         engine.stopAll()
 
+        // The hand wins: a ramp lets go of a knob the performer is holding, and stays off it afterwards.
+        do {
+            let knob = Registry.shared.params["synth.reso"]!
+            knob.set(0.2, quiet: true)
+            engine.stopAll()
+            engine.run("ramp('synth.reso', 0, 8, 0.2, 0.9); at(8, () => done())", name: "el-testi", onTheBar: false)
+            advance(beats: 2)
+            let moving = knob.value
+            knob.held = true
+            knob.set(0.33, quiet: true)
+            advance(beats: 2)
+            let whileHeld = knob.value
+            knob.held = false
+            advance(beats: 2)
+            check("hand wins over a ramp", moving > 0.25 && whileHeld == 0.33 && knob.value == 0.33,
+                  String(format: "ramp %.2f, elde %.2f, bırakınca %.2f", moving, whileHeld, knob.value))
+            engine.stopAll()
+        }
+
         // Pre-listen: a second copy of the app, given the state and a file, hands back the sound.
         if let exe = Bundle.main.executablePath {
             var state = PreviewState()

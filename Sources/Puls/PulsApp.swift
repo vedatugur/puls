@@ -51,9 +51,14 @@ struct PulsApp: App {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
-        NSApp.setActivationPolicy(.regular)
-        NSApp.activate(ignoringOtherApps: true)
         let args = CommandLine.arguments
+        NSApp.setActivationPolicy(.regular)
+        // The control test works on its own window from the back: it must not take the screen.
+        if args.contains("--uitest") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { UITest.run() }
+        } else {
+            NSApp.activate(ignoringOtherApps: true)
+        }
         AppModel.shared.io.muted = args.contains("--mute")
         AppModel.shared.start()
         if args.contains("--demo") { runDemo() }

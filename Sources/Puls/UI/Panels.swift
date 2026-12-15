@@ -246,7 +246,7 @@ struct SynthView: View {
 
     var body: some View {
         let _ = Debug.changes ? Self._printChanges() : ()
-        Panel("SYNTH + PAD", .synth, trailing: AnyView(presetMenu)) {
+        Panel("SYNTH + PAD", .synth, trailing: AnyView(HStack(spacing: 8) { KeyboardOwner(); presetMenu })) {
             HStack(spacing: 10) {
                 VStack(spacing: 6) {
                     selectors.frame(height: 20)
@@ -390,5 +390,19 @@ struct InputView: View {
                 }
             }
         } }
+    }
+}
+
+/// Says where the computer keyboard goes right now: to the synth, or into a text field.
+struct KeyboardOwner: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        Text(app.typing ? "KLAVYE: YAZI · Esc ile synth'e dön" : "KLAVYE: SYNTH")
+            .font(Theme.label(8.5))
+            .foregroundStyle(app.typing ? Color.orange : Zone.synth.color.opacity(0.8))
+            .lineLimit(1)
+            .fixedSize()
+            .help("A S D F G H J K L beyaz tuşlar, W E T Y U O P siyah tuşlar, Z ve X oktav. Bir yazı alanındayken Esc ya da dışarı tık klavyeyi synth'e geri verir.")
     }
 }

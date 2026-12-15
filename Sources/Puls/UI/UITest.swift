@@ -1,0 +1,127 @@
+import AppKit
+
+/// Moves the real controls with real mouse events, from inside the app, and says whether each
+/// one answered. Run with `Puls --mute --uitest`. It exists because a control can draw
+/// perfectly and still not take the hand, and nothing else in the self-test would notice.
+enum UITest {
+    private static var steps: [() -> Void] = []
+    private static var failed = 0
+    private static var number = 0
+
+    static func run() {
+        guard let window = NSApp.windows.first(where: { $0.contentView != nil && $0.frame.width > 600 }) else {
+            print("FAIL  pencere yok"); exit(1)
+        }
+        let app = AppModel.shared
+        let height = window.contentView!.bounds.height
+
+        func location(_ p: CGPoint) -> NSPoint { NSPoint(x: p.x, y: height - p.y) }
+        func send(_ type: NSEvent.EventType, _ p: CGPoint, clicks: Int = 1) {
+            number += 1
+            guard let e = NSEvent.mouseEvent(with: type, location: location(p), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                             windowNumber: window.windowNumber, context: nil, eventNumber: number, clickCount: clicks, pressure: type == .leftMouseUp ? 0 : 1) else { return }
+            window.sendEvent(e)
+        }
+        func check(_ name: String, _ ok: Bool, _ detail: String) {
+            print("\(ok ? "PASS" : "FAIL")  \(name): \(detail)")
+            if !ok { failed += 1 }
+        }
+        func click(_ p: CGPoint, then: @escaping () -> Void) {
+            steps.append { send(.leftMouseDown, p) }
+            steps.append { send(.leftMouseUp, p) }
+            steps.append(then)
+        }
+        /// Presses at `from`, moves to `to` in small steps, lets go; every event gets its own turn of the run loop.
+        func drag(from: CGPoint, to: CGPoint, then: @escaping () -> Void) {
+            steps.append { send(.leftMouseDown, from) }
+            for i in 1...10 {
+                let t = CGFloat(i) / 10
+                steps.append { send(.leftMouseDragged, CGPoint(x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t)) }
+            }
+            steps.append { send(.leftMouseUp, to) }
+            steps.append(then)
+        }
+        let scale = min(1, window.contentView!.bounds.width / RootView.designWidth)
+        // Knobs, by the middle and by the corner of the area meant to take the hand: 51 points up is +0.30.
+        for (id, corner) in [("synth.cutoff", false), ("synth.cutoff", true), ("mixer.a.gain", false), ("fx1.slot1.amount", false), ("master.volume", false), ("input.tone", false)] {
+            guard let p = Registry.shared.params[id], p.frame.width > 0 else { check("düğme \(id)", false, "ekranda yeri yok"); continue }
+            steps.append { p.set(0.3, quiet: true) }
+            let from = corner ? CGPoint(x: p.frame.minX + 3, y: p.frame.maxY - 3) : CGPoint(x: p.frame.midX, y: p.frame.midY)
+            drag(from: from, to: CGPoint(x: from.x, y: from.y - 51 * scale)) {
+                check("düğme \(id)\(corner ? ", köşesinden" : "")", abs(p.value - 0.6) < 0.02 && !p.held, String(format: "0.30 → %.2f (beklenen 0.60)", p.value))
+            }
+        }
+        // Faders: a quarter of their length.
+        for id in ["mixer.a.fader", "mixer.xfader", "deckA.tempo"] {
+            guard let p = Registry.shared.params[id], p.frame.width > 0 else { check("fader \(id)", false, "ekranda yeri yok"); continue }
+            steps.append { p.set(0.5, quiet: true) }
+            let f = p.frame, wide = f.width > f.height
+            let from = CGPoint(x: f.midX, y: f.midY)
+            drag(from: from, to: wide ? CGPoint(x: from.x + f.width * 0.25, y: from.y) : CGPoint(x: from.x, y: from.y - f.height * 0.25)) {
+                // A quarter of the length is a little more than a quarter of the travel, by the size of the cap.
+                let moved = abs(p.value - 0.5)
+                check("fader \(id)", moved > 0.24 && moved < 0.40 && !p.held, String(format: "0.50 → %.2f", p.value))
+            }
+        }
+        // A double click puts a knob back where it rests.
+        if let p = Registry.shared.params["synth.cutoff"], p.frame.width > 0 {
+            let at = CGPoint(x: p.frame.midX, y: p.frame.midY)
+            steps.append { p.set(0.9, quiet: true); send(.leftMouseDown, at); send(.leftMouseUp, at) }
+            steps.append { send(.leftMouseDown, at, clicks: 2); send(.leftMouseUp, at, clicks: 2) }
+            steps.append { check("çift tık varsayılana döner", p.value == p.def, String(format: "%.2f (varsayılan %.2f)", p.value, p.def)) }
+        }
+
+        // Scrolling over a knob or fader turns the one under the pointer, and only that one.
+        for id in ["synth.cutoff", "mixer.a.gain", "mixer.a.fader", "fx1.slot1.amount", "master.volume", "input.tone", "mixer.xfader", "deckA.tempo"] {
+            guard let p = Registry.shared.params[id], p.frame.width > 0 else { check("kaydırma \(id)", false, "ekranda yeri yok"); continue }
+            steps.append {
+                p.handAt = 0
+                p.set(0.4, quiet: true)
+                let hit = Keys.turn(at: CGPoint(x: p.frame.midX, y: p.frame.midY), dx: 32, dy: -32, precise: true, natural: true, fine: false)
+                check("kaydırma \(id)", hit === p && abs(p.value - 0.5) < 0.01, "\(hit?.id ?? "hiçbiri") → " + String(format: "%.2f", p.value))
+                p.handAt = 0
+            }
+        }
+        steps.append {
+            let none = Keys.turn(at: CGPoint(x: 4, y: 4), dx: 0, dy: 30, precise: true, natural: true, fine: false)
+            check("kaydırma boş yerde", none == nil, none?.id ?? "hiçbiri")
+        }
+
+        // The player: load the built-in loop, press PLAY, and see the needle move.
+        let deck = app.decks[0]
+        steps.append { deck.loadDemo() }
+        for _ in 0..<25 { steps.append {} }
+        var startPosition = 0.0
+        steps.append { startPosition = deck.deck.position }
+        if deck.play.frame.width > 0 {
+            click(CGPoint(x: deck.play.frame.midX, y: deck.play.frame.midY)) {}
+            for _ in 0..<12 { steps.append {} }
+            steps.append {
+                check("PLAY", deck.playing && deck.deck.position > startPosition + 1000,
+                      "çalıyor: \(deck.playing), iğne \(Int(startPosition)) → \(Int(deck.deck.position))")
+            }
+            click(CGPoint(x: deck.play.frame.midX, y: deck.play.frame.midY)) {
+                check("PLAY ikinci basış durdurur", !deck.playing, "çalıyor: \(deck.playing)")
+            }
+        } else { check("PLAY", false, "ekranda yeri yok") }
+
+        // PLAY at the very end of a track starts it again instead of doing nothing.
+        steps.append { deck.deck.seek(Double(deck.deck.frames) - 2000) }
+        for _ in 0..<3 { steps.append {} }
+        click(CGPoint(x: deck.play.frame.midX, y: deck.play.frame.midY)) {}
+        for _ in 0..<12 { steps.append {} }
+        steps.append {
+            check("PLAY parça sonunda", deck.playing && deck.deck.position < Double(deck.deck.frames) / 2,
+                  "çalıyor: \(deck.playing), iğne \(Int(deck.deck.position)) / \(deck.deck.frames)")
+        }
+
+        steps.append {
+            print(failed == 0 ? "ALL PASS" : "FAILED: \(failed)")
+            exit(failed == 0 ? 0 : 1)
+        }
+        Timer.scheduledTimer(withTimeInterval: 0.04, repeats: true) { _ in
+            guard !steps.isEmpty else { return }
+            steps.removeFirst()()
+        }
+    }
+}

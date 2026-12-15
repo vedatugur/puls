@@ -183,9 +183,13 @@ final class ScriptEngine {
         let layer = run.name
 
         put("_log", { [weak self] (m: String) in self?.say("\(layer): \(m)") } as @convention(block) (String) -> Void)
-        put("_set", { [weak self] (id: String, v: Double) in
-            if let p = params()[id] { p.set(Float(v)) } else { self?.say("? \(layer): bilinmeyen kontrol \(id)") }
-        } as @convention(block) (String, Double) -> Void)
+        put("_set", { [weak self] (id: String, v: Double) -> Bool in
+            guard let p = params()[id] else { self?.say("? \(layer): bilinmeyen kontrol \(id)"); return true }
+            // The performer's hand is on it: leave it alone and say so, so a ramp can let go.
+            if p.inHand { return false }
+            p.set(Float(v))
+            return true
+        } as @convention(block) (String, Double) -> Bool)
         put("_get", { (id: String) in Double(params()[id]?.value ?? 0) } as @convention(block) (String) -> Double)
         put("_reset", { (id: String) in params()[id]?.reset() } as @convention(block) (String) -> Void)
         put("_press", { [weak self] (id: String) in
@@ -577,10 +581,11 @@ enum ScriptPrelude {
       for (const r of __ramps) {
         if (t >= r.from && __last < r.to) {
           const k = Math.min(1, Math.max(0, (t - r.from) / (r.to - r.from)));
-          _set(r.id, r.v0 + (r.v1 - r.v0) * k);
+          // A knob the performer took hold of stays theirs: this ramp lets go of it for good.
+          if (_set(r.id, r.v0 + (r.v1 - r.v0) * k) === false) r.dropped = true;
         }
       }
-      __ramps = __ramps.filter(r => r.to > t);
+      __ramps = __ramps.filter(r => r.to > t && !r.dropped);
       if (__due.length) {
         const ready = __due.filter(e => e.beat <= t).sort((a, b) => a.beat - b.beat || a.order - b.order);
         if (ready.length) {

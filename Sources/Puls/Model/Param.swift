@@ -1,3 +1,4 @@
+import QuartzCore
 import SwiftUI
 import Observation
 
@@ -47,6 +48,12 @@ final class Param: Identifiable {
     @ObservationIgnored var text: (Float) -> String
     /// Where the control sits in the window, top-left origin.
     @ObservationIgnored var frame: CGRect = .zero
+    /// True while a finger or the mouse is on the control.
+    @ObservationIgnored var held = false
+    /// When the hand last moved it by scrolling or from a controller.
+    @ObservationIgnored var handAt: Double = 0
+    /// The performer is moving this control right now: a script keeps its hands off.
+    var inHand: Bool { held || CACurrentMediaTime() - handAt < 0.7 }
     /// Handles a relative encoder or jog wheel; defaults to stepping the value.
     @ObservationIgnored var onRelative: ((Int) -> Void)?
     /// Not written to the saved session (tempo of a track that is no longer loaded, for example).

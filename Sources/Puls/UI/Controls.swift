@@ -72,11 +72,67 @@ final class IslandView<Content: View>: NSView {
     override var needsUpdateConstraints: Bool { get { false } set {} }
     // The host inside follows this view's size through its resizing mask, so no layout pass is ever needed here.
     override var needsLayout: Bool { get { false } set {} }
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    /// Set for a control that is moved by hand; display-only islands leave it empty and let clicks through.
+    var hand: Hand?
+    private var origin: NSPoint = .zero
+    /// The value the control had when the press began; kept here because the hand is replaced on every redraw.
+    private var from: Float?
+
+    override func hitTest(_ point: NSPoint) -> NSView? { hand != nil && frame.contains(point) ? self : nil }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let hand else { return }
+        origin = event.locationInWindow
+        from = hand.press(event.clickCount)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let from, let hand else { return }
+        // The surface may be drawn scaled to fit the window: hand over the move in the control's own points.
+        let shown = convert(bounds, to: nil)
+        let k = shown.width > 0 ? bounds.width / shown.width : 1
+        hand.move(from, CGSize(width: (event.locationInWindow.x - origin.x) * k, height: -(event.locationInWindow.y - origin.y) * k))
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard from != nil else { return }
+        from = nil
+        hand?.release()
+    }
 
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
         host.frame = bounds
+    }
+}
+
+/// How a knob or fader takes the mouse. The island hands these over straight from the window,
+/// so a drag never waits on the layout of the views around it.
+struct Hand {
+    /// A press with its click count; answers the value the drag starts from, or nothing when no drag starts.
+    let press: (Int) -> Float?
+    /// The starting value, and how far the pointer is from where it went down (the control's own points, y downward).
+    let move: (Float, CGSize) -> Void
+    let release: () -> Void
+
+    /// The usual hand of a control bound to a value: double click resets, a click while MIDI learn is on picks it.
+    static func on(_ param: Param, began: @escaping () -> Void = {}, ended: @escaping () -> Void = {}, value: @escaping (Float, CGSize) -> Float) -> Hand {
+        Hand(
+            press: { clicks in
+                if AppModel.shared.midi.learning { AppModel.shared.midi.learnTarget = param.id; return nil }
+                if clicks == 2 { param.reset(); AppModel.shared.saveSoon(); return nil }
+                param.held = true
+                began()
+                return param.value
+            },
+            move: { from, t in param.set(value(from, t)) },
+            release: {
+                param.held = false
+                ended()
+                AppModel.shared.saveSoon()
+            })
     }
 }
 
@@ -87,13 +143,24 @@ final class IslandView<Content: View>: NSView {
 /// island the redraw stays inside; the main window sees a still rectangle. An island only
 /// shows things: presses pass through it to the gestures attached around it.
 struct Island<Content: View>: NSViewRepresentable {
+    let hand: Hand?
     let content: Content
 
-    init(@ViewBuilder _ content: () -> Content) { self.content = content() }
+    init(hand: Hand? = nil, @ViewBuilder _ content: () -> Content) {
+        self.hand = hand
+        self.content = content()
+    }
 
-    func makeNSView(context: Context) -> IslandView<Content> { IslandView(content) }
+    func makeNSView(context: Context) -> IslandView<Content> {
+        let v = IslandView(content)
+        v.hand = hand
+        return v
+    }
 
-    func updateNSView(_ nsView: IslandView<Content>, context: Context) { nsView.host.rootView = content }
+    func updateNSView(_ nsView: IslandView<Content>, context: Context) {
+        nsView.host.rootView = content
+        nsView.hand = hand
+    }
 
     /// The island takes the space it is offered; SwiftUI never has to ask the view inside.
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: IslandView<Content>, context: Context) -> CGSize? {
@@ -210,27 +277,16 @@ struct Knob: View {
     var body: some View {
         let _ = Debug.changes ? Self._printChanges() : ()
         // This shell never reads the value: it only takes the hand. The face redraws on its own.
-        Island { KnobFace(param: param, size: size, label: label, showValue: start != nil || hover) }
+        Island(hand: Hand.on(param, began: { start = param.value }, ended: { start = nil }) { from, t in
+            let fine = NSEvent.modifierFlags.contains(.shift)
+            return from + Float(-t.height + t.width * 0.4) / (fine ? 900 : 170)
+        }) { KnobFace(param: param, size: size, label: label, showValue: start != nil || hover) }
             .frame(width: size + 6, height: size + 12)
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 1)
-                    .onChanged { g in
-                        if start == nil { start = param.value }
-                        let fine = NSEvent.modifierFlags.contains(.shift)
-                        let d = Float(-g.translation.height + g.translation.width * 0.4) / (fine ? 900 : 170)
-                        param.set((start ?? 0) + d)
-                    }
-                    .onEnded { _ in
-                        start = nil
-                        AppModel.shared.saveSoon()
-                    }
-            )
-            .simultaneousGesture(TapGesture(count: 2).onEnded { param.reset() })
             .onHover { hover = $0 }
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { param.frame = $0 }
+            .onDisappear { param.frame = .zero; param.held = false }
             .modifier(Learnable(id: param.id))
-            .help("\(param.name): sürükle. Shift ince ayar, çift tık varsayılan.")
+            .help("\(param.name): sürükle ya da üstünde iki parmakla kaydır. Shift ince ayar, çift tık varsayılan.")
     }
 }
 
@@ -282,20 +338,13 @@ struct VFader: View {
         let _ = Debug.changes ? Self._printChanges() : ()
         GeometryReader { geo in
             let travel = max(1, geo.size.height - cap)
-            Island { VFaderFace(param: param, cap: cap, inverted: inverted) }
-                .contentShape(Rectangle())
-                .gesture(
-                    DragGesture(minimumDistance: 0)
-                        .onChanged { g in
-                            if start == nil { start = param.value }
-                            let fine = NSEvent.modifierFlags.contains(.shift) ? 0.2 : 1.0
-                            param.set((start ?? 0) + (inverted ? 1 : -1) * Float(g.translation.height / travel * fine))
-                        }
-                        .onEnded { _ in start = nil; AppModel.shared.saveSoon() }
-                )
-                .simultaneousGesture(TapGesture(count: 2).onEnded { param.reset() })
+            Island(hand: Hand.on(param) { from, t in
+                let fine: CGFloat = NSEvent.modifierFlags.contains(.shift) ? 0.2 : 1
+                return from + (inverted ? 1 : -1) * Float(t.height / travel * fine)
+            }) { VFaderFace(param: param, cap: cap, inverted: inverted) }
         }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { param.frame = $0 }
+            .onDisappear { param.frame = .zero; param.held = false }
         .modifier(Learnable(id: param.id))
     }
 }
@@ -333,19 +382,10 @@ struct HFader: View {
         let _ = Debug.changes ? Self._printChanges() : ()
         GeometryReader { geo in
             let travel = max(1, geo.size.width - cap)
-            Island { HFaderFace(param: param, cap: cap) }
-                .contentShape(Rectangle())
-                .gesture(
-                    DragGesture(minimumDistance: 0)
-                        .onChanged { g in
-                            if start == nil { start = param.value }
-                            param.set((start ?? 0) + Float(g.translation.width / travel))
-                        }
-                        .onEnded { _ in start = nil }
-                )
-                .simultaneousGesture(TapGesture(count: 2).onEnded { param.reset() })
+            Island(hand: Hand.on(param) { from, t in from + Float(t.width / travel) }) { HFaderFace(param: param, cap: cap) }
         }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { param.frame = $0 }
+            .onDisappear { param.frame = .zero; param.held = false }
         .modifier(Learnable(id: param.id))
     }
 }

@@ -283,6 +283,17 @@ final class ScriptEngine {
         put("_drumRun", { [weak self] (on: Bool) in self?.app.pads.setRunning(on) } as @convention(block) (Bool) -> Void)
         put("_drumClear", { [weak self] (pad: Double) in self?.app.pads.clear(pad < 0 ? nil : Int(pad)) } as @convention(block) (Double) -> Void)
         put("_drumNames", { () -> [String: Int] in DrumKit.aliases } as @convention(block) () -> [String: Int])
+        // Kits and characters by name, in any letter case: drums.kit('Sert'), drums.sound('hat', 'Metalik').
+        put("_drumKit", { [weak self] (name: String) in
+            guard let self else { return }
+            if let i = DrumKit.kits.firstIndex(where: { $0.name.lowercased() == name.lowercased() }) { self.app.pads.setKit(i) }
+            else { self.say("? \(layer): böyle bir davul kiti yok: \(name)") }
+        } as @convention(block) (String) -> Void)
+        put("_drumSound", { [weak self] (pad: Double, name: String) in
+            guard let self, pad >= 0, pad < 16 else { return }
+            if let v = DrumKit.variants.firstIndex(where: { $0.lowercased() == name.lowercased() }) { self.app.pads.setVariant(Int(pad), v, audition: false) }
+            else { self.say("? \(layer): böyle bir ses karakteri yok: \(name)") }
+        } as @convention(block) (Double, String) -> Void)
         put("_padMode", { [weak self] (mode: String) in
             // Which face the pads show is the performer's screen: a file only changes it while it is allowed to guide.
             guard let self, self.app.tutor.guiding else { return }
@@ -569,6 +580,9 @@ enum ScriptPrelude {
         for (let i = 0; i < n; i++) _drumStep(p, i, i < s.length && s[i] !== '.' && s[i] !== '-' ? (s[i] === 'X' ? 127 : 100) : 0, n);
       },
       run: on => _drumRun(on !== false),
+      /// A ready-made kit, or another character for one sound: drums.kit('Sert'), drums.sound('hat', 'Metalik').
+      kit: name => _drumKit(String(name)),
+      sound: (name, character) => _drumSound(__pad(name), String(character)),
       clear: name => _drumClear(name === undefined ? -1 : __pad(name)),
       /// What the pads on screen do: 'drum', 'cue', 'fx', 'stage' or 'steps'.
       mode: m => _padMode(String(m)),

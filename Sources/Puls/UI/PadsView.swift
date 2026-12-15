@@ -14,8 +14,22 @@ struct PadsView: View {
                 app.saveSoon()
             }
             .frame(height: 20)
-            Text(pads.mode.hint).font(.system(size: 9.5, weight: .medium)).foregroundStyle(Theme.dim).lineLimit(1).minimumScaleFactor(0.75)
-                .frame(maxWidth: .infinity, alignment: .leading).frame(height: 12)
+            let _ = pads.kitVersion
+            HStack(spacing: 6) {
+                Text(pads.mode.hint).font(.system(size: 9.5, weight: .medium)).foregroundStyle(Theme.dim).lineLimit(1).minimumScaleFactor(0.7)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if pads.mode == .drum {
+                    // The whole kit at once; a single pad is changed from its own menu.
+                    Menu {
+                        ForEach(DrumKit.kits.indices, id: \.self) { i in
+                            Button((pads.kit == i ? "✓ " : "   ") + DrumKit.kits[i].name + "  —  " + DrumKit.kits[i].hint) { pads.setKit(i) }
+                        }
+                    } label: { MenuChip(text: "KİT: " + pads.kitName.uppercased()) }
+                        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                        .help("Bütün davul seslerini hazır bir kitle değiştir. Kendi yüklediğin sesler yerinde kalır.")
+                }
+            }
+            .frame(height: 16)
             controls.boxed().frame(height: 22)
             // The pads are drawn in one canvas: redrawing it costs no layout. The hit areas
             // on top never change, so the thirty redraws a second stay cheap.
@@ -82,6 +96,11 @@ struct PadsView: View {
                         ctx.draw(ctx.resolve(Text("FX \(pad / 4 + 1)").font(Theme.mono(8.5, .bold)).foregroundStyle(ink.opacity(0.75))),
                                  at: CGPoint(x: rect.minX + 6, y: rect.minY + 5), anchor: .topLeading)
                     }
+                    // A sound that is not the plain one says which character it has.
+                    if pads.mode == .drum, pads.custom[pad].isEmpty, drums.variants[pad] != 0 {
+                        ctx.draw(ctx.resolve(Text(DrumKit.variants[drums.variants[pad]]).font(Theme.label(8)).foregroundStyle(ink.opacity(0.7))),
+                                 at: CGPoint(x: rect.minX + 6, y: rect.minY + 5), anchor: .topLeading)
+                    }
                     // In drum mode the sound the step view edits wears a ring.
                     if pads.mode == .drum, pad == pads.selected {
                         ctx.stroke(Path(roundedRect: rect.insetBy(dx: 3, dy: 3), cornerRadius: 7, style: .continuous), with: .color(.white.opacity(0.55)), lineWidth: 1)
@@ -119,10 +138,20 @@ struct PadsView: View {
                 .help("Diziyi döndür ya da durdur; tempoyu çalan deck'ten alır")
             if pads.mode == .steps {
                 Chip(text: "◀") { pads.selectSound(-1) }.frame(width: 22).help("Önceki ses")
-                Text(DrumKit.names[pads.selected]).font(.system(size: 11, weight: .heavy, design: .rounded)).foregroundStyle(.black).lineLimit(1)
-                    .minimumScaleFactor(0.7).frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(RoundedRectangle(cornerRadius: 6).fill(pads.color(0)))
-                    .help("Adımları gösterilen ses")
+                // The sound whose steps are shown; press it to give that sound another character.
+                Menu {
+                    ForEach(DrumKit.variants.indices, id: \.self) { v in
+                        Button((pads.variants[pads.selected] == v ? "✓ " : "   ") + DrumKit.variants[v]) { pads.setVariant(pads.selected, v) }
+                    }
+                } label: {
+                    Text(DrumKit.names[pads.selected] + (pads.variants[pads.selected] == 0 ? "" : " · " + DrumKit.variants[pads.variants[pads.selected]]) + " ▾")
+                        .font(.system(size: 10.5, weight: .heavy, design: .rounded)).foregroundStyle(.black).lineLimit(1)
+                        .minimumScaleFactor(0.6).frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(pads.color(0)))
+                        .contentShape(Rectangle())
+                }
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+                .help("Adımları gösterilen ses. Tıkla: bu sesin karakterini seç (Klasik, Derin, Parlak, Sert, Kısa, Metalik)")
                 Chip(text: "▶") { pads.selectSound(1) }.frame(width: 22).help("Sonraki ses")
                 Chip(text: "SİL") { pads.clear(pads.selected) }.fixedSize().help("Bu sesin adımlarını temizle")
                 Chip(text: "BÜYÜK ↗", tint: Zone.pads.color) { app.seq.open = true }.fixedSize()
@@ -173,8 +202,15 @@ struct PadCell: View {
                 return true
             }
             .contextMenu {
-                if pads.mode == .drum, !pads.custom[pad].isEmpty {
-                    Button("Kendi sesimi kaldır, hazır sese dön") { pads.resetSound(pad) }
+                if pads.mode == .drum {
+                    if pads.custom[pad].isEmpty {
+                        Text(DrumKit.names[pad] + " sesinin karakteri")
+                        ForEach(DrumKit.variants.indices, id: \.self) { v in
+                            Button((pads.variants[pad] == v ? "✓ " : "   ") + DrumKit.variants[v]) { pads.setVariant(pad, v) }
+                        }
+                    } else {
+                        Button("Kendi sesimi kaldır, hazır sese dön") { pads.resetSound(pad) }
+                    }
                 }
             }
             .accessibilityElement()

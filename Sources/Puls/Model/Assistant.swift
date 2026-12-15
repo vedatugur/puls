@@ -284,7 +284,7 @@ final class Assistant {
             let row = (0..<DrumMachine.stepCount).map { mixer.drums.step(pad, $0) > 0 ? "x" : "." }.joined()
             if row.contains("x") { steps[DrumKit.names[pad].lowercased().replacingOccurrences(of: " ", with: "")] = row }
         }
-        s["pads"] = ["sequencerRunning": app.pads.running, "steps": steps]
+        s["pads"] = ["sequencerRunning": app.pads.running, "steps": steps, "kit": app.pads.kitName]
         let names = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
         s["sequencer"] = ["pattern": Sequencer.patternNames[app.seq.edit], "bars": app.seq.steps(app.seq.edit) / 16,
                           "synthNotes": app.seq.notes[app.seq.edit].sorted { $0.step < $1.step }.prefix(48).map {

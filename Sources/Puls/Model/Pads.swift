@@ -17,7 +17,7 @@ final class PadsModel {
         var hint: String {
             switch self {
             case .steps: "Seçili sesin 16 adımı: yanan adım çalar, her satır bir vuruş"
-            case .drum: "Her pad bir ses. Pad'in altına vurdukça sert çalar"
+            case .drum: "Her pad bir ses. Sağ tık: sesin karakterini değiştir"
             case .fx: "Her satır bir efekt ünitesi: bas, efekt açılır ya da kapanır"
             case .stage: "Üst sıra sahneler; altındakiler kayıtlı anlar: bas, masa o hâle geçer"
             case .cue: ""
@@ -257,6 +257,40 @@ final class PadsModel {
         drums.setSound(pad, nil)
         samplePaths[pad] = ""
         custom[pad] = ""
+        app.saveSoon()
+    }
+
+    // MARK: Kits and characters
+
+    /// Bumped whenever a pad's character changes, so the screen shows the new names.
+    var kitVersion = 0
+
+    /// The character of each pad's built-in sound.
+    var variants: [Int] {
+        get { drums.variants }
+        set {
+            for (pad, v) in newValue.enumerated() where pad < DrumMachine.padCount { drums.setVariant(pad, v, install: samplePaths[pad].isEmpty) }
+            kitVersion += 1
+        }
+    }
+
+    /// The kit the pads make up right now, or nil when the performer mixed their own.
+    var kit: Int? { DrumKit.kits.firstIndex { $0.pads == drums.variants } }
+    var kitName: String { kit.map { DrumKit.kits[$0].name } ?? "Kendi karışımın" }
+
+    /// Changes every pad to a ready-made kit. Pads that carry the performer's own sound keep it.
+    func setKit(_ index: Int) {
+        guard index >= 0, index < DrumKit.kits.count else { return }
+        variants = DrumKit.kits[index].pads
+        app.saveSoon()
+    }
+
+    /// Gives one pad another character and plays it once.
+    func setVariant(_ pad: Int, _ variant: Int, audition: Bool = true) {
+        guard pad >= 0, pad < DrumMachine.padCount else { return }
+        drums.setVariant(pad, variant, install: samplePaths[pad].isEmpty)
+        kitVersion += 1
+        if audition { drums.hit(pad, velocity: 0.8) }
         app.saveSoon()
     }
 }

@@ -104,6 +104,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let wanted = ["kitaplik": AppModel.Tab.library, "sahne": .stage, "kod": .code, "midi": .midi, "ayar": .settings]
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { if let t = wanted[name] { AppModel.shared.tab = t } }
         }
+        if let path = value("--library") {
+            // Opens with a folder in the library, to look at the list with something in it.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                let lib = AppModel.shared.library
+                lib.folders = [URL(fileURLWithPath: path)]
+                lib.rescan()
+                AppModel.shared.tab = .library
+            }
+        }
+        if let name = value("--kit") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                if let i = DrumKit.kits.firstIndex(where: { $0.name.lowercased() == name.lowercased() }) { AppModel.shared.pads.setKit(i) }
+            }
+        }
         if args.contains("--learn") { DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { AppModel.shared.midi.learning = true } }
         if args.contains("--codewin") { DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { AppModel.shared.codeExpanded = true } }
         if args.contains("--allpads") { DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { AppModel.shared.seq.allPads = true } }
@@ -112,7 +126,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { if let m = wanted[name] { AppModel.shared.pads.mode = m } }
         }
         if let i = args.firstIndex(of: "--bpm"), i + 1 < args.count, let bpm = Double(args[i + 1]) { AppModel.shared.setManualBPM(bpm) }
-        if let i = args.firstIndex(of: "--width"), i + 1 < args.count, let width = Double(args[i + 1]) {
+        if let text = args.first(where: { $0.hasPrefix("--width=") })?.dropFirst(8), let width = Double(text) {
             // A narrower window, to look at the surface when it is drawn scaled down.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
                 guard let w = NSApp.windows.first(where: { $0.frame.width > 600 }) else { return }

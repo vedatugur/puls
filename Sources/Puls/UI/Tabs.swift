@@ -21,7 +21,9 @@ struct BrowserView: View {
                 .frame(height: 24)
                 .background(RoundedRectangle(cornerRadius: 6).fill(Theme.well))
                 if lib.scanning { ProgressView().controlSize(.small) }
-                Text("\(lib.filtered.count) parça").font(Theme.mono(9)).foregroundStyle(Theme.faint).fixedSize()
+                Text(lib.analysing > 0 ? "\(lib.filtered.count) parça · \(lib.analysing) analizde" : "\(lib.filtered.count) parça")
+                    .font(Theme.mono(9)).foregroundStyle(Theme.faint).fixedSize()
+                    .help(lib.analysing > 0 ? "Tempo ve key arka planda bulunuyor; bir deck çalarken bekler" : "Listedeki parça sayısı")
                 Chip(text: "KLASÖR EKLE") { lib.chooseFolder() }.frame(height: 24)
             }
             if lib.folders.isEmpty {
@@ -33,10 +35,12 @@ struct BrowserView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 header
-                ScrollView {
-                    LazyVStack(spacing: 0) {
-                        ForEach(lib.filtered) { t in row(t) }
-                    }
+                if lib.filtered.isEmpty {
+                    Text(lib.scanning ? "Klasör taranıyor…" : (lib.query.isEmpty ? "Bu klasörlerde çalınabilir parça bulunamadı." : "“\(lib.query)” için sonuç yok."))
+                        .font(Theme.label(10.5)).foregroundStyle(Theme.faint)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    RowList(items: lib.filtered, id: \.id, rowHeight: 24) { t in row(t) }
                 }
                 HStack(spacing: 4) {
                     ForEach(lib.folders, id: \.self) { f in
@@ -93,8 +97,8 @@ struct BrowserView: View {
             Text(t.duration > 0 ? String(format: "%d:%02d", Int(t.duration) / 60, Int(t.duration) % 60) : "")
                 .font(Theme.mono(10)).foregroundStyle(Theme.faint).frame(width: 40, alignment: .trailing)
             HStack(spacing: 2) {
-                Chip(text: "A", tint: Zone.deckA.color) { app.load(t.url, deck: 0) }
-                Chip(text: "B", tint: Zone.deckB.color) { app.load(t.url, deck: 1) }
+                Chip(text: "A", tint: Zone.deckA.color) { app.load(t.url, deck: 0) }.help("Deck A'ya yükle")
+                Chip(text: "B", tint: Zone.deckB.color) { app.load(t.url, deck: 1) }.help("Deck B'ye yükle")
             }
             .frame(width: 44, height: 18)
         }
@@ -105,6 +109,7 @@ struct BrowserView: View {
         .onTapGesture(count: 2) { app.load(t.url) }
         .simultaneousGesture(TapGesture().onEnded { selected = t.id })
         .draggable(t.url)
+        .help("Çift tık: boş deck'e yükler. Bir deck'in üstüne de sürükleyebilirsin.")
     }
 }
 
@@ -299,9 +304,7 @@ struct MidiPanel: View {
                 Text("Henüz bağlantı yok.").font(Theme.label(10)).foregroundStyle(Theme.faint)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ScrollView {
-                    LazyVStack(spacing: 2) {
-                        ForEach(midi.bindings) { b in
+                RowList(items: midi.bindings, id: \.id, rowHeight: 22, spacing: 2) { b in
                             HStack(spacing: 8) {
                                 Text(b.source).font(Theme.mono(9.5)).foregroundStyle(Theme.dim).frame(width: 130, alignment: .leading)
                                 Image(systemName: "arrow.right").font(.system(size: 8)).foregroundStyle(Theme.faint)
@@ -321,8 +324,6 @@ struct MidiPanel: View {
                             }
                             .padding(.horizontal, 6).frame(height: 22)
                             .background(RoundedRectangle(cornerRadius: 5).fill(Color.white.opacity(0.04)))
-                        }
-                    }
                 }
             }
         }

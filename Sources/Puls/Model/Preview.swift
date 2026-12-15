@@ -26,6 +26,7 @@ struct PreviewState: Codable {
     var seq: SeqState?
     var padRunning = false
     var padSamples: [String] = []
+    var padVariants: [Int] = []
     var layers: [[String]] = []
     var script = ""
     var name = ""
@@ -106,6 +107,7 @@ final class Preview {
         s.seq = app.seq.state
         s.padRunning = app.pads.running
         s.padSamples = app.pads.samplePaths
+        s.padVariants = app.pads.variants
         let name = other?.name ?? app.scripts.current
         s.layers = app.engine.layers.filter { $0 != name }.compactMap { layer in
             app.scripts.source(of: layer).map { [layer, $0] }
@@ -182,6 +184,7 @@ final class Preview {
         }
         if let saved = state.seq { app.seq.state = saved }
         else if state.padGrid.count == DrumMachine.padCount * DrumMachine.stepCount { app.pads.grid = state.padGrid }
+        if state.padVariants.count == DrumMachine.padCount { app.pads.variants = state.padVariants }
         for (i, path) in state.padSamples.enumerated() where i < DrumMachine.padCount && !path.isEmpty {
             if let t = try? TrackLoader.load(url: URL(fileURLWithPath: path), sampleRate: sr) { mixer.drums.setSound(i, t) }
         }

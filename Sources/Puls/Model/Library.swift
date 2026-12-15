@@ -135,6 +135,41 @@ final class Library {
         }
         let chunk = batch
         await MainActor.run { self.apply(chunk, token: token) }
+        analyzeMissing(token: token)
+    }
+
+    /// How many tracks still wait for their tempo and key; shown beside the count.
+    private(set) var analysing = 0
+
+    /// Works out tempo and key for the tracks that have none yet, one at a time and quietly:
+    /// in the background, and never while a deck is playing. What it finds is kept, so each
+    /// track is only ever analysed once and loads faster on a deck afterwards.
+    private func analyzeMissing(token: Int) {
+        let waiting = tracks.filter { $0.bpm <= 0 }.map(\.url)
+        analysing = waiting.count
+        guard !waiting.isEmpty else { return }
+        DispatchQueue.global(qos: .utility).async {
+            for url in waiting {
+                while DispatchQueue.main.sync(execute: { AppModel.shared.decks.contains { $0.playing } }) { Thread.sleep(forTimeInterval: 2) }
+                if DispatchQueue.main.sync(execute: { token != self.scanToken }) { return }
+                var found: (bpm: Double, grid: Double, key: String)?
+                if let track = try? TrackLoader.load(url: url, sampleRate: 44_100) {
+                    let a = TrackLoader.analyze(track)
+                    if a.bpm > 0 { found = (a.bpm, a.gridOffset, a.key) }
+                }
+                DispatchQueue.main.async {
+                    guard token == self.scanToken else { return }
+                    self.analysing = max(0, self.analysing - 1)
+                    guard let found else { return }
+                    self.noteAnalysis(path: url.path, bpm: found.bpm, key: found.key)
+                    let store = AppModel.shared.store
+                    if store.tracks[url.path] == nil {
+                        store.tracks[url.path] = TrackMeta(bpm: found.bpm, grid: found.grid, cues: [Double?](repeating: nil, count: 8), cue: 0, edited: false, key: found.key)
+                        store.tracksDirty = true
+                    }
+                }
+            }
+        }
     }
 
     private func apply(_ chunk: [(String, String?, String?, Double)], token: Int) {
@@ -185,6 +220,7 @@ struct Session: Codable {
     var quantize: [Bool] = [true, true]
     var xfSides: [Int] = [-1, 1, 0, 0, 0]
     var padSamples: [String] = []
+    var padVariants: [Int] = []
     var padGrid: [Int] = []
     var seq: SeqState?
     var padMode = 0
@@ -214,6 +250,7 @@ struct Session: Codable {
         quantize = get(.quantize, quantize)
         xfSides = get(.xfSides, xfSides)
         padSamples = get(.padSamples, padSamples)
+        padVariants = get(.padVariants, padVariants)
         padGrid = get(.padGrid, padGrid)
         seq = try? c.decodeIfPresent(SeqState.self, forKey: .seq)
         padMode = get(.padMode, padMode)
@@ -227,7 +264,11 @@ final class Store {
     private let dir: URL
 
     init() {
-        dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Puls", isDirectory: true)
+        // Test runs and screenshots keep their own data: they must never write over the performer's
+        // session, patterns or files. `--uitest` and `--sandbox` use a folder beside the real one.
+        let args = CommandLine.arguments
+        let name = args.contains("--sandbox") || args.contains("--uitest") ? "Puls-Deneme" : "Puls"
+        dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent(name, isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         if let data = try? Data(contentsOf: dir.appendingPathComponent("tracks.json")),
            let decoded = try? JSONDecoder().decode([String: TrackMeta].self, from: data) {

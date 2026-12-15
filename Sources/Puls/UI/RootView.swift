@@ -179,6 +179,7 @@ final class Keys {
         guard let window = e.window, window.title == "Puls", let content = window.contentView, AppModel.shared.stage.uiVisible,
               !(content.hitTest(e.locationInWindow) is NSTextView) else { return false }
         let point = CGPoint(x: e.locationInWindow.x, y: content.bounds.height - e.locationInWindow.y)
+        if ScrollAreas.shared.scroll(at: point, by: e.hasPreciseScrollingDeltas ? e.scrollingDeltaY : e.scrollingDeltaY * 24) { return true }
         // Over the sequencer's notes, scrolling moves the roll up and down the keyboard.
         let seq = AppModel.shared.seq
         if seq.open, seq.canvasFrame.contains(point) {

@@ -15,71 +15,137 @@ enum DrumKit {
     /// 0 low drums, 1 snares and claps, 2 toms and small percussion, 3 cymbals.
     static func family(_ pad: Int) -> Int { pad / 4 }
 
-    static func render(_ pad: Int, sampleRate: Double) -> TrackBuffer {
+    /// The characters every sound comes in. A kit is a choice of one for each pad.
+    static let variants = ["Klasik", "Derin", "Parlak", "Sert", "Kısa", "Metalik"]
+
+    /// How a character bends a sound: pitch, how long it rings, how hard it is driven, how much
+    /// noise it carries, how bright it is, and how much metallic ring is mixed in.
+    private struct Tweak {
+        var pitch: Float = 1, decay: Float = 1, drive: Float = 1, noise: Float = 1, bright: Float = 1, metal: Float = 0
+    }
+
+    private static let tweaks: [Tweak] = [
+        Tweak(),
+        Tweak(pitch: 0.82, decay: 1.45, drive: 1, noise: 0.8, bright: 0.72),
+        Tweak(pitch: 1.18, decay: 0.9, drive: 1, noise: 1.25, bright: 1.5),
+        Tweak(pitch: 1, decay: 0.85, drive: 2.2, noise: 1.7, bright: 1.15),
+        Tweak(pitch: 1.05, decay: 0.5, drive: 1.1, noise: 1, bright: 1.1),
+        Tweak(pitch: 1, decay: 1.1, drive: 1.2, noise: 0.7, bright: 1.2, metal: 0.8),
+    ]
+
+    /// Ready-made kits: a name and the character of each of the sixteen pads.
+    static let kits: [(name: String, hint: String, pads: [Int])] = [
+        ("Klasik", "Dengeli, her işe uyan", [Int](repeating: 0, count: 16)),
+        ("Derin", "Alçak ve uzun: deep house", [1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 0, 1, 0, 1, 1, 1]),
+        ("Sert", "Basılmış ve gürültülü: techno", [3, 3, 3, 0, 3, 3, 3, 3, 3, 3, 3, 2, 5, 5, 5, 5]),
+        ("Minimal", "Kısa ve kuru", [Int](repeating: 4, count: 16)),
+        ("Parlak", "Tiz ve canlı: electro", [0, 2, 0, 0, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2]),
+        ("Metalik", "Çınlayan ziller ve perküsyon", [0, 3, 0, 0, 2, 0, 5, 5, 5, 5, 5, 2, 5, 5, 5, 5]),
+    ]
+
+    static func render(_ pad: Int, sampleRate: Double) -> TrackBuffer { render(pad, variant: 0, sampleRate: sampleRate) }
+
+    static func render(_ pad: Int, variant: Int, sampleRate: Double) -> TrackBuffer {
         let sr = Float(sampleRate)
+        let k = tweaks[min(tweaks.count - 1, max(0, variant))]
         let seconds: [Double] = [0.45, 0.3, 0.7, 1.3, 0.25, 0.25, 0.14, 0.2, 0.42, 0.34, 0.05, 0.07, 1.7, 0.6, 0.32, 0.06]
-        let t = TrackBuffer(frames: Int(seconds[pad] * sampleRate), sampleRate: sampleRate)
+        let t = TrackBuffer(frames: Int(seconds[pad] * Double(min(2.2, max(0.55, k.decay))) * sampleRate), sampleRate: sampleRate)
         var noise = Noise()
         noise.s = 0x9E37_79B9 &+ UInt32(pad) &* 0x85EB_CA6B
         var ph: Float = 0, ph2: Float = 0, h1: Float = 0, h2: Float = 0
-        var hp = SVF(), lp = SVF()
-        func bright() -> Float { let x = noise.next(); let y = x - h1; h1 = x; let z = y - h2; h2 = y; return z }
+        var hp = SVF(), lp = SVF(), tone = SVF(), ring = SVF()
+        // Decay rates are divided by this: a larger value rings longer.
+        let d = k.decay
+        let cymbal = pad >= 11
+        if cymbal {
+            if k.bright < 1 { tone.set(8500 * k.bright, q: 0.6, sr: sr) } else if k.bright > 1 { tone.set(2600 * k.bright, q: 0.6, sr: sr) }
+            ring.set(min(sr * 0.4, 5200 * k.pitch), q: 0.7, sr: sr)
+        }
+        // Drive, for the sounds that had none: the plain character passes through untouched, so
+        // the kit people already know sounds exactly as it did.
+        func sat(_ x: Float) -> Float { k.drive == 1 ? x : fastTanh(x * k.drive) / max(1, sqrtf(k.drive)) }
+        // The bright noise cymbals are made of, shaped by the character.
+        func bright() -> Float {
+            let x = noise.next(); let y = x - h1; h1 = x; var z = y - h2; h2 = y
+            if k.bright < 1 { z = tone.lowpass(z) * 1.6 } else if k.bright > 1 { z = tone.highpass(z) }
+            return z * k.noise
+        }
+        // Six square waves at awkward ratios, as in the old drum machines' cymbals.
+        var squares = [Float](repeating: 0, count: 6)
+        let ratios: [Float] = [205.3, 304.4, 369.6, 522.7, 540, 800]
+        func metal() -> Float {
+            guard k.metal > 0 else { return 0 }
+            var sum: Float = 0
+            for i in 0..<6 {
+                squares[i] += ratios[i] * (cymbal ? 8.2 : 1.9) * k.pitch / sr
+                if squares[i] >= 1 { squares[i] -= 1 }
+                sum += squares[i] < 0.5 ? 1 : -1
+            }
+            return (cymbal ? ring.highpass(sum) : sum) * 0.09 * k.metal
+        }
 
         for i in 0..<t.frames {
             let time = Float(i) / sr
             var l: Float = 0, r: Float = 0
             switch pad {
             case 0: // kick
-                ph += (47 + 190 * expf(-time * 60) + 35 * expf(-time * 14)) / sr
-                let amp = min(1, time / 0.003) * expf(-max(0, time - 0.07) * 10)
-                l = fastTanh(sinf(2 * .pi * ph) * 1.9 * amp) * 0.85 + noise.next() * expf(-time * 900) * 0.12; r = l
+                ph += (47 + 190 * expf(-time * 60) + 35 * expf(-time * 14)) * k.pitch / sr
+                let amp = min(1, time / 0.003) * expf(-max(0, time - 0.07) * 10 / d)
+                l = fastTanh(sinf(2 * .pi * ph) * 1.9 * k.drive * amp) * 0.85 + noise.next() * expf(-time * 900) * 0.12 * k.noise
+                l += metal() * expf(-time * 30 / d); r = l
             case 1: // kick 2: shorter and harder
-                ph += (55 + 260 * expf(-time * 90)) / sr
-                let amp = min(1, time / 0.002) * expf(-max(0, time - 0.04) * 16)
-                l = fastTanh(sinf(2 * .pi * ph) * 2.8 * amp) * 0.8 + noise.next() * expf(-time * 700) * 0.2; r = l
-            case 2: // bass: a tuned 808-style note on A
+                ph += (55 + 260 * expf(-time * 90)) * k.pitch / sr
+                let amp = min(1, time / 0.002) * expf(-max(0, time - 0.04) * 16 / d)
+                l = fastTanh(sinf(2 * .pi * ph) * 2.8 * k.drive * amp) * 0.8 + noise.next() * expf(-time * 700) * 0.2 * k.noise
+                l += metal() * expf(-time * 40 / d); r = l
+            case 2: // bass: a tuned 808-style note on A (its pitch is left alone so it stays in key)
                 ph += (55 + 55 * expf(-time * 40)) / sr
-                l = fastTanh(sinf(2 * .pi * ph) * 2.2 * min(1, time / 0.004) * expf(-time * 4.5)) * 0.8; r = l
-            case 3: // sub: a long low boom
+                l = fastTanh(sinf(2 * .pi * ph) * 2.2 * k.drive * min(1, time / 0.004) * expf(-time * 4.5 / d)) * 0.8
+                l += metal() * expf(-time * 12 / d) * 0.5; r = l
+            case 3: // sub: a long low boom, also kept on its note
                 ph += (41.2 + 30 * expf(-time * 25)) / sr
-                l = sinf(2 * .pi * ph) * min(1, time / 0.006) * expf(-time * 2.6) * 0.9; r = l
+                l = sat(sinf(2 * .pi * ph) * min(1, time / 0.006) * expf(-time * 2.6 / d)) * 0.9; r = l
             case 4, 6: // snares: a short tone under filtered noise
                 let tight = pad == 6
-                if i == 0 { hp.set(tight ? 1800 : 900, q: 0.7, sr: sr) }
-                ph += (tight ? 240 : 185) / sr; ph2 += (tight ? 410 : 330) / sr
-                let tone = (sinf(2 * .pi * ph) + sinf(2 * .pi * ph2) * 0.5) * expf(-time * (tight ? 38 : 24))
-                let n = hp.highpass(noise.next()) * expf(-time * (tight ? 34 : 17))
-                l = (tone * 0.5 + n * 0.75) * 0.8; r = l * 0.95
+                if i == 0 { hp.set((tight ? 1800 : 900) * k.bright, q: 0.7, sr: sr) }
+                ph += (tight ? 240 : 185) * k.pitch / sr; ph2 += (tight ? 410 : 330) * k.pitch / sr
+                let body = (sinf(2 * .pi * ph) + sinf(2 * .pi * ph2) * 0.5) * expf(-time * (tight ? 38 : 24) / d)
+                let n = hp.highpass(noise.next()) * expf(-time * (tight ? 34 : 17) / d) * k.noise
+                l = sat(body * 0.5 + n * 0.75) * 0.8 + metal() * expf(-time * 30 / d); r = l * 0.95
             case 5: // clap: three quick bursts and a tail
-                if i == 0 { hp.set(900, q: 0.8, sr: sr); lp.set(3600, q: 0.8, sr: sr) }
-                var env = expf(-time * 24) * 0.55
-                for k in 0..<3 { let d = time - Float(k) * 0.011; if d >= 0 { env += expf(-d * 320) } }
-                l = lp.lowpass(hp.highpass(noise.next())) * env * 0.5; r = l * 0.9
+                if i == 0 { hp.set(900 * k.bright, q: 0.8, sr: sr); lp.set(min(sr * 0.4, 3600 * k.bright), q: 0.8, sr: sr) }
+                var env = expf(-time * 24 / d) * 0.55
+                for burst in 0..<3 { let dt = time - Float(burst) * 0.011; if dt >= 0 { env += expf(-dt * 320) } }
+                l = sat(lp.lowpass(hp.highpass(noise.next())) * env * 0.5 * k.noise) + metal() * expf(-time * 40 / d)
+                r = l * 0.9
             case 7: // perc: a conga-like hit
-                ph += (310 + 60 * expf(-time * 50)) / sr
-                l = sinf(2 * .pi * ph) * expf(-time * 22) * 0.8 + noise.next() * expf(-time * 500) * 0.15; r = l * 0.8
+                ph += (310 + 60 * expf(-time * 50)) * k.pitch / sr
+                l = sat(sinf(2 * .pi * ph) * expf(-time * 22 / d)) * 0.8
+                l += noise.next() * expf(-time * 500) * 0.15 * k.noise + metal() * expf(-time * 25 / d); r = l * 0.8
             case 8, 9: // toms
                 let hi = pad == 9
-                ph += ((hi ? 115 : 72) + (hi ? 60 : 40) * expf(-time * 22)) / sr
-                l = fastTanh(sinf(2 * .pi * ph) * 1.6 * expf(-time * (hi ? 10 : 8))) * 0.8 + noise.next() * expf(-time * 300) * 0.08
+                ph += ((hi ? 115 : 72) + (hi ? 60 : 40) * expf(-time * 22)) * k.pitch / sr
+                l = fastTanh(sinf(2 * .pi * ph) * 1.6 * k.drive * expf(-time * (hi ? 10 : 8) / d)) * 0.8 + noise.next() * expf(-time * 300) * 0.08 * k.noise
+                l += metal() * expf(-time * 18 / d)
                 r = l * (hi ? 0.7 : 1); l *= hi ? 1 : 0.7
             case 10: // rim
-                ph += 1750 / sr; ph2 += 2630 / sr
-                l = (sinf(2 * .pi * ph) * 0.6 + sinf(2 * .pi * ph2) * 0.3 + noise.next() * 0.3) * expf(-time * 150) * 0.8; r = l
+                ph += 1750 * k.pitch / sr; ph2 += 2630 * k.pitch / sr
+                l = (sinf(2 * .pi * ph) * 0.6 + sinf(2 * .pi * ph2) * 0.3 + noise.next() * 0.3 * k.noise) * expf(-time * 150 / d) * 0.8
+                l = sat(l) + metal() * expf(-time * 120 / d); r = l
             case 11: // shaker
-                l = bright() * min(1, time / 0.008) * expf(-time * 60) * 0.22; r = l * 0.6
+                l = (bright() + metal() * 2) * min(1, time / 0.008) * expf(-time * 60 / d) * 0.22; r = l * 0.6
             case 12: // crash
-                ph += 4120 / sr; ph2 += 6270 / sr
-                let metal = sinf(2 * .pi * ph) * sinf(2 * .pi * ph2)
-                l = (bright() * 0.16 + metal * 0.2) * min(1, time / 0.002) * expf(-time * 2.6); r = l * 0.85
+                ph += 4120 * k.pitch / sr; ph2 += 6270 * k.pitch / sr
+                let shimmer = sinf(2 * .pi * ph) * sinf(2 * .pi * ph2)
+                l = (bright() * 0.16 + shimmer * 0.2 + metal() * 1.6) * min(1, time / 0.002) * expf(-time * 2.6 / d); r = l * 0.85
             case 13: // ride
-                ph += 5130 / sr; ph2 += 7460 / sr
+                ph += 5130 * k.pitch / sr; ph2 += 7460 * k.pitch / sr
                 let x = noise.next(); let y = x - h1; h1 = x
-                l = (sinf(2 * .pi * ph) * sinf(2 * .pi * ph2) * 0.6 + y * 0.25) * expf(-time * 9) * 0.5; r = l * 0.7
+                l = (sinf(2 * .pi * ph) * sinf(2 * .pi * ph2) * 0.6 + y * 0.25 * k.noise + metal() * 2.2) * expf(-time * 9 / d) * 0.5; r = l * 0.7
             case 14: // open hat
-                l = bright() * expf(-time * 16) * 0.2; r = l * 0.85
+                l = (bright() + metal() * 9) * expf(-time * 16 / d) * 0.2; r = l * 0.85
             default: // closed hat
-                l = bright() * expf(-time * 110) * 0.22; r = l * 0.85
+                l = (bright() + metal() * 9) * expf(-time * 110 / d) * 0.22; r = l * 0.85
             }
             t.l[i] = l; t.r[i] = r
         }
@@ -89,7 +155,34 @@ enum DrumKit {
             let g = Float(i) / Float(fade)
             t.l[t.frames - 1 - i] *= g; t.r[t.frames - 1 - i] *= g
         }
+        // Every character is brought to the level of the pad's plain sound, so changing a kit
+        // never changes the balance of the drums against each other or against the rest.
+        if variant != 0 {
+            let mine = peak(t), target = plainPeak(pad, sampleRate: sampleRate)
+            if mine > 0.0001 {
+                let gain = min(8, max(0.2, target / mine))
+                for i in 0..<t.frames { t.l[i] *= gain; t.r[i] *= gain }
+            }
+        }
         return t
+    }
+
+    private static func peak(_ t: TrackBuffer) -> Float {
+        var p: Float = 0
+        for i in 0..<t.frames { p = max(p, abs(t.l[i]), abs(t.r[i])) }
+        return p
+    }
+
+    private static var plainPeaks: [Int: Float] = [:]
+    private static let peakLock = NSLock()
+
+    /// The peak of a pad's plain sound, worked out once.
+    private static func plainPeak(_ pad: Int, sampleRate: Double) -> Float {
+        peakLock.lock(); defer { peakLock.unlock() }
+        if let known = plainPeaks[pad] { return known }
+        let p = peak(render(pad, variant: 0, sampleRate: sampleRate))
+        plainPeaks[pad] = p
+        return p
     }
 }
 
@@ -156,6 +249,8 @@ final class DrumMachine {
     private var sr: Double
     private var lock = os_unfair_lock_s()
     private var sounds: [TrackBuffer]
+    /// The character each pad's built-in sound has (see `DrumKit.variants`).
+    private(set) var variants = [Int](repeating: 0, count: DrumMachine.padCount)
     private let voices: UnsafeMutablePointer<Voice>
     private let immediate: UnsafeMutablePointer<Timed>
     private var immediateCount = 0
@@ -194,7 +289,7 @@ final class DrumMachine {
 
     func setSampleRate(_ v: Double) {
         guard v != sr else { return }
-        let fresh = (0..<DrumMachine.padCount).map { DrumKit.render($0, sampleRate: v) }
+        let fresh = (0..<DrumMachine.padCount).map { DrumKit.render($0, variant: variants[$0], sampleRate: v) }
         os_unfair_lock_lock(&lock)
         sr = v
         let old = sounds
@@ -206,13 +301,20 @@ final class DrumMachine {
 
     /// Replaces a pad's sound; nil puts the built-in sound back.
     func setSound(_ pad: Int, _ buffer: TrackBuffer?) {
-        let fresh = buffer ?? DrumKit.render(pad, sampleRate: sr)
+        let fresh = buffer ?? DrumKit.render(pad, variant: variants[pad], sampleRate: sr)
         os_unfair_lock_lock(&lock)
         let old = sounds[pad]
         sounds[pad] = fresh
         for i in 0..<DrumMachine.voiceCount where voices[i].pad == pad { voices[i].active = false }
         os_unfair_lock_unlock(&lock)
         _ = old
+    }
+
+    /// Gives a pad's built-in sound another character. Answers the new sound, for the caller to
+    /// install unless the pad carries a sound of the performer's own.
+    func setVariant(_ pad: Int, _ variant: Int, install: Bool) {
+        variants[pad] = min(DrumKit.variants.count - 1, max(0, variant))
+        if install { setSound(pad, nil) }
     }
 
     /// Plays a pad now.

@@ -122,6 +122,8 @@ struct CodePanel: View {
       drums.hit('crash', { at: 16 })
       drums.steps('kick', 'x...x...x...x...')   drums.run(true)   drums.clear()
       drums.mode('steps')     pad'lerin ekrandaki modu: drum, fx, stage, steps
+      drums.kit('Sert')       kitler: Klasik Derin Sert Minimal Parlak Metalik
+      drums.sound('hat', 'Metalik')   tek bir sesin karakteri: Klasik Derin Parlak Sert Kısa Metalik
 
     DİZİ (A B C D desenleri; her birinde davul satırları ve synth notaları; 1, 2 ya da 4 ölçü)
       seq.pattern('B')   seq.bars(2)   seq.run(true)   seq.show(true)
@@ -262,17 +264,14 @@ struct CodePanel: View {
         let files = app.scripts
         let engine = app.engine
         return VStack(spacing: 4) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 1) {
-                    ForEach(files.groups, id: \.folder) { group in
-                        if !group.folder.isEmpty {
-                            Text(group.folder.uppercased()).font(Theme.label(8)).tracking(0.8).foregroundStyle(Theme.faint)
-                                .padding(.top, 5).padding(.leading, 4)
-                        }
-                        ForEach(group.files, id: \.self) { name in
-                            fileRow(name, running: engine.isRunning(name), queued: engine.isQueued(name), open: files.current == name)
-                        }
-                    }
+            // Folder headings and files are rows of one list: "#name" is a heading.
+            let rows: [String] = files.groups.flatMap { group in (group.folder.isEmpty ? [] : ["#" + group.folder]) + group.files }
+            RowList(items: rows, id: \.self, rowHeight: 22, spacing: 1) { name in
+                if name.hasPrefix("#") {
+                    Text(name.dropFirst().uppercased()).font(Theme.label(8)).tracking(0.8).foregroundStyle(Theme.faint)
+                        .padding(.leading, 4).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                } else {
+                    fileRow(name, running: engine.isRunning(name), queued: engine.isQueued(name), open: files.current == name)
                 }
             }
             .padding(3)

@@ -178,6 +178,47 @@ enum SelfTest {
             advance(beats: 1)
         }
 
+        // Drum kits: every character of every pad is a real, different, well-behaved sound, and a
+        // script can change the kit and a single sound by name.
+        do {
+            var silent = 0, loud = 0, same = 0, broken = 0
+            var quietest: Float = 10, loudest: Float = 0
+            for pad in 0..<DrumMachine.padCount {
+                let plain = DrumKit.render(pad, variant: 0, sampleRate: 48_000)
+                var plainPeak: Float = 0
+                for i in 0..<plain.frames { plainPeak = max(plainPeak, abs(plain.l[i]), abs(plain.r[i])) }
+                for v in 0..<DrumKit.variants.count {
+                    let t = DrumKit.render(pad, variant: v, sampleRate: 48_000)
+                    defer {
+                        var p: Float = 0
+                        for i in 0..<t.frames { p = max(p, abs(t.l[i]), abs(t.r[i])) }
+                        quietest = min(quietest, p / plainPeak); loudest = max(loudest, p / plainPeak)
+                        if ProcessInfo.processInfo.environment["PULS_KITS"] != nil { print(String(format: "%@ %@ %.2f", DrumKit.names[pad], DrumKit.variants[v], p / plainPeak)) }
+                    }
+                    var peak: Float = 0, differs = false
+                    for i in 0..<t.frames {
+                        if !t.l[i].isFinite || !t.r[i].isFinite { broken += 1; break }
+                        peak = max(peak, abs(t.l[i]), abs(t.r[i]))
+                        if v > 0, i < plain.frames, abs(t.l[i] - plain.l[i]) > 0.01 { differs = true }
+                    }
+                    if peak < 0.05 { silent += 1 }
+                    if peak > 1.2 { loud += 1 }
+                    if v > 0, !differs, t.frames == plain.frames { same += 1 }
+                }
+            }
+            // No character may be much quieter or louder than the plain sound of its pad.
+            check("drum characters", silent == 0 && loud == 0 && same == 0 && broken == 0 && quietest > 0.45 && loudest < 2.2,
+                  "\(DrumMachine.padCount * DrumKit.variants.count) ses: \(silent) sessiz, \(loud) fazla yüksek, \(same) düz sesle aynı, \(broken) bozuk; düz sese göre tepe "
+                  + String(format: "%.2f-%.2f kat", quietest, loudest))
+            engine.stopAll()
+            engine.run("drums.kit('sert'); drums.sound('hat', 'Derin'); done()", name: "kit-testi", onTheBar: false)
+            advance(beats: 0.5)
+            check("drum kit from a script", drums.variants[0] == 3 && drums.variants[15] == 1 && app.pads.kit == nil,
+                  "kick \(DrumKit.variants[drums.variants[0]]), hat \(DrumKit.variants[drums.variants[15]])")
+            app.pads.setKit(0)
+            check("drum kit back to plain", app.pads.kit == 0 && drums.variants.allSatisfy { $0 == 0 }, app.pads.kitName)
+        }
+
         // The hand wins: a ramp lets go of a knob the performer is holding, and stays off it afterwards.
         do {
             let knob = Registry.shared.params["synth.reso"]!

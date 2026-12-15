@@ -130,7 +130,8 @@ Sonuna `--tutorial` eklenirse öğreticiyi çizer.
 .build/release/Puls --mute --uitest
 ```
 
-Gerçek kontrolleri fare olaylarıyla oynatır (düğme, fader, PLAY, kaydırma, dizi ızgarası) ve her
+Kendi veri klasörünü kullanır (`Puls-Deneme`), senin oturumuna dokunmaz; ekran görüntüsü için açılan
+kopyalara da `--sandbox` verilir. Gerçek kontrolleri fare olaylarıyla oynatır (düğme, fader, PLAY, kaydırma, dizi ızgarası) ve her
 birinin cevap verdiğini denetler. Pencere açar ama öne gelmez.
 
 ```bash
@@ -150,6 +151,20 @@ Dört yüz: **DİZİ** (seçili sesin 16 adımı; her adımın altındaki noktal
 gösterir, **BÜYÜK ↗** sequencer ekranını açar), **DAVUL** (her pad bir ses), **FX** (efekt üniteleri),
 **SAHNE** (sahneler ve kayıtlı anlar). Hot cue'lar pad'lerde değil, her deck'in kendi 1-8 düğmelerindedir: boş numara bulunduğun yeri
 kaydeder, dolu numara oraya atlar ve deck duruyorsa oradan çalmaya başlar.
+
+### Davul kitleri
+
+DAVUL yüzündeki **KİT** menüsü on altı sesi birden değiştirir: Klasik, Derin, Sert, Minimal, Parlak,
+Metalik. Tek bir sesi değiştirmek için pad'e sağ tıkla (ya da DİZİ yüzünde ses adına bas) ve
+karakterini seç: Klasik, Derin, Parlak, Sert, Kısa, Metalik. Her karakter pad'in düz sesiyle aynı
+düzeye getirilir, yani kit değiştirmek dengeyi bozmaz. Kendi yüklediğin sesler yerinde kalır.
+Script'ten: `drums.kit('Sert')`, `drums.sound('hat', 'Metalik')`.
+
+## Kitaplık
+
+**KLASÖR EKLE** ile müzik klasörünü ekle. Parçaların temposu ve key'i arka planda bulunur (bir deck
+çalarken bekler) ve bir kez bulunduktan sonra saklanır. Bir satıra çift tık boş deck'e yükler; A ve B
+düğmeleri deck'i seçer; satırı deck'in üstüne de sürükleyebilirsin.
 
 ## Hareketli parçalar nasıl çizilir
 

@@ -777,3 +777,69 @@ struct MenuChip: View {
             .contentShape(Rectangle())
     }
 }
+
+/// Where the scroll wheel goes when it is over one of the app's own lists.
+final class ScrollAreas {
+    static let shared = ScrollAreas()
+    var areas: [UUID: (frame: CGRect, scroll: (CGFloat) -> Void)] = [:]
+
+    /// Scrolls the list under a point of the window; answers whether there was one.
+    func scroll(at point: CGPoint, by delta: CGFloat) -> Bool {
+        guard let area = areas.values.first(where: { $0.frame.contains(point) }) else { return false }
+        area.scroll(delta)
+        return true
+    }
+}
+
+/// A list of rows of one height that scrolls on its own, without the system's scroll view.
+/// The control surface is drawn scaled down when the window is narrower than it was designed
+/// for, and the system's scroll view does not follow that: its contents turn into a blank slab.
+/// Only the rows in view are built, and the list moves a whole row at a time, so no row is
+/// ever half outside the list where it could take a click meant for something else.
+struct RowList<Item, ID: Hashable, Row: View>: View {
+    let items: [Item]
+    let id: KeyPath<Item, ID>
+    var rowHeight: CGFloat = 24
+    var spacing: CGFloat = 0
+    @ViewBuilder let row: (Item) -> Row
+    @State private var first = 0
+    @State private var pending: CGFloat = 0
+    @State private var area = UUID()
+
+    var body: some View {
+        GeometryReader { geo in
+            let step = rowHeight + spacing
+            let fits = max(1, Int((geo.size.height + spacing) / step))
+            let last = max(0, items.count - fits)
+            let start = min(last, max(0, first))
+            let shown = Array(items[min(start, items.count)..<min(items.count, start + fits)])
+            ZStack(alignment: .topLeading) {
+                VStack(spacing: spacing) {
+                    ForEach(shown, id: id) { item in row(item).frame(height: rowHeight) }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                if items.count > fits {
+                    // Where the view is in the list.
+                    let track = geo.size.height
+                    let thumb = max(18, track * CGFloat(fits) / CGFloat(items.count))
+                    Capsule().fill(Color.white.opacity(0.28))
+                        .frame(width: 3, height: thumb)
+                        .offset(x: geo.size.width - 4, y: (track - thumb) * CGFloat(start) / CGFloat(max(1, last)))
+                        .allowsHitTesting(false)
+                }
+            }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                ScrollAreas.shared.areas[area] = (frame, { delta in
+                    // Fingers moving up bring later rows in; a row is passed for every row's height of travel.
+                    pending -= delta
+                    let rows = Int(pending / step)
+                    guard rows != 0 else { return }
+                    pending -= CGFloat(rows) * step
+                    first = min(max(0, items.count - fits), max(0, first + rows))
+                })
+            }
+            .onChange(of: items.count) { first = min(max(0, items.count - fits), first) }
+        }
+        .onDisappear { ScrollAreas.shared.areas[area] = nil }
+    }
+}

@@ -564,6 +564,7 @@ final class AppModel {
         s.quantize = decks.map(\.quantize)
         s.xfSides = strips.map(\.xfSide)
         s.padSamples = pads.samplePaths
+        s.padVariants = pads.variants
         s.padGrid = pads.grid
         s.seq = seq.state
         s.padMode = pads.mode.rawValue
@@ -608,6 +609,7 @@ final class AppModel {
         pads.mode = PadsModel.Mode(rawValue: s.padMode) ?? .drum
         if pads.mode == .cue { pads.mode = .drum }
         pads.setRepeat(rate: min(3, max(0, s.padRepeat)))
+        if s.padVariants.count == DrumMachine.padCount { pads.variants = s.padVariants }
         for (i, path) in s.padSamples.enumerated() where i < DrumMachine.padCount && !path.isEmpty && FileManager.default.fileExists(atPath: path) {
             pads.load(URL(fileURLWithPath: path), on: i)
         }

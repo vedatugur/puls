@@ -49,7 +49,7 @@ final class StageWindow: NSObject, NSWindowDelegate {
             // One display: open a movable window, ready to drag to a projector when one is plugged in.
             w = NSWindow(contentRect: NSRect(x: 120, y: 120, width: 960, height: 540),
                          styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
-            w.title = "Şölen — Sahne"
+            w.title = "Puls — Sahne"
         }
         w.isReleasedWhenClosed = false
         w.backgroundColor = .black
@@ -134,7 +134,7 @@ struct TopBar: View {
     var body: some View {
         HStack(spacing: 10) {
             Color.clear.frame(width: 70)
-            Text("ŞÖLEN").font(.system(size: 15, weight: .heavy, design: .rounded)).tracking(4).foregroundStyle(Theme.text)
+            Text("PULS").font(.system(size: 15, weight: .heavy, design: .rounded)).tracking(4).foregroundStyle(Theme.text)
             tempo
             Spacer(minLength: 8)
             HStack(spacing: 4) {

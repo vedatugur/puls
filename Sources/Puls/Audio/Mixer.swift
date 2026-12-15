@@ -78,7 +78,7 @@ final class Recorder {
     private var read = 0
     private var file: AVAudioFile?
     private var timer: DispatchSourceTimer?
-    private let queue = DispatchQueue(label: "solen.recorder")
+    private let queue = DispatchQueue(label: "puls.recorder")
     private(set) var recording = false
     private(set) var url: URL?
     private(set) var seconds: Double = 0
@@ -91,7 +91,7 @@ final class Recorder {
     }
 
     func start(sampleRate: Double) throws -> URL {
-        let dir = FileManager.default.urls(for: .musicDirectory, in: .userDomainMask)[0].appendingPathComponent("Solen", isDirectory: true)
+        let dir = FileManager.default.urls(for: .musicDirectory, in: .userDomainMask)[0].appendingPathComponent("Puls", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let fmt = DateFormatter()
         fmt.dateFormat = "yyyy-MM-dd HH.mm.ss"

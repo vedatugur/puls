@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 
 @main
-struct SolenApp: App {
+struct PulsApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
     init() {
@@ -23,7 +23,7 @@ struct SolenApp: App {
     }
 
     var body: some Scene {
-        Window("Şölen", id: "main") {
+        Window("Puls", id: "main") {
             RootView()
                 .environment(AppModel.shared)
         }

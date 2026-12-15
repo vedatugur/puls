@@ -160,7 +160,7 @@ final class DeckModel {
             let an = TrackLoader.analyze(demo.track)
             DispatchQueue.main.async {
                 guard token == self.loadToken else { return }
-                self.install(demo.track, an, url: nil, title: demo.title, artist: "Şölen")
+                self.install(demo.track, an, url: nil, title: demo.title, artist: "Puls")
             }
         }
     }

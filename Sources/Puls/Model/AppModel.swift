@@ -437,7 +437,7 @@ final class AppModel {
                 }
             }
         default:
-            input.message = "Sistem Ayarları › Gizlilik › Mikrofon'dan Şölen'e izin ver"
+            input.message = "Sistem Ayarları › Gizlilik › Mikrofon'dan Puls'a izin ver"
         }
     }
 

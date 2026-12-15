@@ -217,7 +217,7 @@ final class Store {
     private let dir: URL
 
     init() {
-        dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Solen", isDirectory: true)
+        dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Puls", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         if let data = try? Data(contentsOf: dir.appendingPathComponent("tracks.json")),
            let decoded = try? JSONDecoder().decode([String: TrackMeta].self, from: data) {

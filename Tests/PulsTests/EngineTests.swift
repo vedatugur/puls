@@ -1,5 +1,5 @@
 import XCTest
-@testable import Solen
+@testable import Puls
 
 /// Runs the offline engine check: analysis, decks, key lock, sync, synth, effects and input.
 final class EngineTests: XCTestCase {

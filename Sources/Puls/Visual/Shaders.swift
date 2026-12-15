@@ -305,7 +305,7 @@ enum Shaders {
 
     /// A starting point written into the user's Scenes folder.
     static let template = #"""
-    // Kendi sahnen. Bu dosyayı düzenle, Şölen'de SAHNE sekmesinden "Yeniden yükle"ye bas.
+    // Kendi sahnen. Bu dosyayı düzenle, Puls'ta SAHNE sekmesinden "Yeniden yükle"ye bas.
     //
     // Elindekiler:
     //   uv            ekrandaki konum, 0..1, sol üst köşeden

@@ -1,4 +1,4 @@
-# Şölen
+# Puls
 
 Performans için bir Mac uygulaması: iki DJ deck'i, bir synth, canlı enstrüman girişi ve efektler.
 Ekranın kendisi sahnedir: her düğme, tuş ve ses, arkadaki görsele ışık olarak yansır.
@@ -10,14 +10,14 @@ Ekranın kendisi sahnedir: her düğme, tuş ve ses, arkadaki görsele ışık o
 ```
 
 ```bash
-open build/Solen.app
+open build/Puls.app
 ```
 
 Müzik dosyası olmadan denemek için deck başlığındaki **DEMO PARÇA**'ya bas, ya da uygulamayı
 kendi kendine çalan küçük bir gösteriyle aç:
 
 ```bash
-open build/Solen.app --args --demo
+open build/Puls.app --args --demo
 ```
 
 Gerekenler: macOS 15 ya da üstü, Xcode komut satırı araçları. Dışarıdan hiçbir kütüphane yok.
@@ -27,7 +27,7 @@ Gerekenler: macOS 15 ya da üstü, Xcode komut satırı araçları. Dışarıdan
 | Bölüm | İçinde |
 | --- | --- |
 | Deck A / B | Kayan dalga formu, BPM ve anahtar analizi, sync, tempo fader'ı (±8 / 16 / 50), key lock, 8 hot cue, loop (1/8–32 vuruş), beat jump, quantize, dalga formunu sürükleyerek scratch, vuruş ızgarası düzeltme |
-| Mixer | 4 kanal (A, B, synth, giriş): gain, 3 bant EQ (tam kısınca bandı siler), filtre, fader, crossfader tarafı, kulaklık ön dinleme, master limiter, set kaydı (`~/Music/Solen`) |
+| Mixer | 4 kanal (A, B, synth, giriş): gain, 3 bant EQ (tam kısınca bandı siler), filtre, fader, crossfader tarafı, kulaklık ön dinleme, master limiter, set kaydı (`~/Music/Puls`) |
 | FX 1 / FX 2 | Her birinde 3 efekt: filter, delay, reverb, flanger, phaser, chorus, gater, crush, repeat, drive. Tempoya kilitli olanlar master deck'i izler |
 | Synth | 8 sesli analog tarzı polysynth: 2 osilatör + sub + noise, unison, rezonanslı filtre, iki zarf, LFO, glide, arpej, hazır sesler |
 | Enstrüman girişi | Gitar/bas, vokal ya da line: trim, gate, kompresör, amfi drive, ton, akort göstergesi |
@@ -62,14 +62,14 @@ kontroller ve çalınan notalar hazır gelir. **YENİDEN YÜKLE** ile uygulamay�
 ## Doğrulama
 
 ```bash
-.build/release/Solen --selftest
+.build/release/Puls --selftest
 ```
 
 Ses çekirdeğini hoparlörsüz dener: tempo ve ızgara bulma, deck'in dosyayı bire bir çalması,
 key lock'un perdeyi koruması, sync fazı, loop, synth, arpej, on efekt, giriş kanalı, işlemci yükü.
 
 ```bash
-.build/release/Solen --shots build/shots
+.build/release/Puls --shots build/shots
 ```
 
 Üç sahneyi pencere açmadan PNG olarak çizer.
@@ -81,11 +81,11 @@ swift test
 ## Kod
 
 ```
-Sources/Solen/DSP      filtreler, efektler, synth, giriş kanalı
-Sources/Solen/Audio    parça yükleme ve analiz, deck, mixer, ses donanımı
-Sources/Solen/Model    kontroller, deck mantığı, MIDI, kitaplık, oturum
-Sources/Solen/Visual   sahne veri yolu, shader'lar, Metal çizici
-Sources/Solen/UI       SwiftUI arayüzü
+Sources/Puls/DSP      filtreler, efektler, synth, giriş kanalı
+Sources/Puls/Audio    parça yükleme ve analiz, deck, mixer, ses donanımı
+Sources/Puls/Model    kontroller, deck mantığı, MIDI, kitaplık, oturum
+Sources/Puls/Visual   sahne veri yolu, shader'lar, Metal çizici
+Sources/Puls/UI       SwiftUI arayüzü
 ```
 
 Her kontrol tek bir yoldan (`Param.set`, `Trigger.press`) geçer: fare, klavye ve MIDI aynı yere

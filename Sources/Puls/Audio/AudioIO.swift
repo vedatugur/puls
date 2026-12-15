@@ -129,7 +129,7 @@ final class AudioIO {
         outputName = outDevice?.name ?? "?"
 
         var failure: String?
-        let err = SolenTry {
+        let err = PulsTry {
             if self.outputUID != nil { self.setDevice(self.engine.outputNode.audioUnit, outID) }
             AudioDevices.setBufferSize(outID, frames: self.bufferFrames)
             let hw = self.engine.outputNode.outputFormat(forBus: 0)

@@ -49,10 +49,10 @@ final class MIDIManager {
     @ObservationIgnored var octaveShift: () -> Int = { 0 }
 
     func start() {
-        MIDIClientCreateWithBlock("Solen" as CFString, &client) { [weak self] _ in
+        MIDIClientCreateWithBlock("Puls" as CFString, &client) { [weak self] _ in
             DispatchQueue.main.async { self?.connectAll() }
         }
-        MIDIInputPortCreateWithProtocol(client, "Solen In" as CFString, ._1_0, &port) { [weak self] list, _ in
+        MIDIInputPortCreateWithProtocol(client, "Puls In" as CFString, ._1_0, &port) { [weak self] list, _ in
             self?.receive(list)
         }
         connectAll()

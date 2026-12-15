@@ -2,7 +2,7 @@ import Foundation
 import AVFoundation
 
 /// Renders the audio core offline and checks the numbers, so the engine can be verified
-/// without speakers. Run with `Solen --selftest`.
+/// without speakers. Run with `Puls --selftest`.
 enum SelfTest {
     private static var failures = 0
 
@@ -37,7 +37,7 @@ enum SelfTest {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         for variant in 0..<2 {
             let demo = DemoTrack.make(variant: variant, sampleRate: 44100)
-            let url = dir.appendingPathComponent(variant == 0 ? "Solen - Demo A.wav" : "Solen - Demo B.wav")
+            let url = dir.appendingPathComponent(variant == 0 ? "Puls - Demo A.wav" : "Puls - Demo B.wav")
             let settings: [String: Any] = [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 44100, AVNumberOfChannelsKey: 2,
                                            AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false]
             guard let file = try? AVAudioFile(forWriting: url, settings: settings),

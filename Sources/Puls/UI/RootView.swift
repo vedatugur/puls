@@ -285,11 +285,7 @@ struct TopBar: View {
     private var tempo: some View {
         HStack(spacing: 8) {
             // Drawn in a canvas so the changing numbers never ask the window to lay itself out again.
-            Island { TimelineView(.animation(minimumInterval: 1.0 / 20)) { timeline in
-                Canvas { ctx, size in
-                    // Reading the time is what makes this drawing new each tick: without it the system takes
-                    // the canvas for unchanged and never draws it again.
-                    _ = timeline.date
+            Drawn(fps: 30) { ctx, size, _ in
                     let clock = app.mixer.clock
                     let master = app.mixer.masterDeck
                     let beatInBar = Int(clock.beat.rounded(.down)) & 3
@@ -306,8 +302,7 @@ struct TopBar: View {
                     let color = master == 0 ? Zone.deckA.color : (master == 1 ? Zone.deckB.color : Theme.faint)
                     ctx.draw(ctx.resolve(Text(label).font(Theme.label(8.5)).foregroundStyle(color)),
                              at: CGPoint(x: 174, y: size.height / 2 + 1), anchor: .leading)
-                }
-            } }
+            }
             .frame(width: 232, height: 26)
             Chip(text: app.link.enabled ? "LINK \(app.link.peers)" : "LINK", on: app.link.enabled, tint: Color(hue: 0.5, saturation: 0.7, brightness: 1)) {
                 app.link.enabled.toggle()
@@ -368,6 +363,7 @@ struct RootView: View {
                 host.sizingOptions = []
                 host.safeAreaRegions = []
                 layer.setTop(host)
+                layer.installBoards()
             }
         }
     }

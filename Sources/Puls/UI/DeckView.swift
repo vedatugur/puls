@@ -18,12 +18,7 @@ struct WaveformView: View {
     var body: some View {
         let _ = Debug.changes ? Self._printChanges() : ()
         GeometryReader { geo in
-            Island {
-                TimelineView(.animation(minimumInterval: 1.0 / 60, paused: model.analysis == nil)) { timeline in
-                    // Reading the time is what makes this drawing new each tick (see the other canvases).
-                    Canvas { ctx, size in _ = timeline.date; Debug.drew(); draw(&ctx, size) }
-                }
-            }
+            Drawn(fps: 60, paused: model.analysis == nil) { ctx, size, _ in Debug.drew(); draw(&ctx, size) }
             .spot(model.index == 0 ? "deckA.wave" : "deckB.wave")
             .contentShape(Rectangle())
             .gesture(
@@ -150,11 +145,7 @@ struct OverviewView: View {
     var body: some View {
         let _ = Debug.changes ? Self._printChanges() : ()
         GeometryReader { geo in
-            Island { TimelineView(.animation(minimumInterval: 1.0 / 20)) { timeline in
-                Canvas { ctx, size in
-                    // Reading the time is what makes this drawing new each tick: without it the system takes
-                    // the canvas for unchanged and never draws it again.
-                    _ = timeline.date
+            Drawn(fps: 30) { ctx, size, _ in
                     guard let an = model.analysis, !an.overview.isEmpty, model.deck.frames > 0 else { return }
                     let w = size.width, h = size.height
                     let n = an.overview.count
@@ -179,8 +170,7 @@ struct OverviewView: View {
                         ctx.fill(Path(CGRect(x: CGFloat(cue / total) * w - 1, y: 0, width: 2, height: h)), with: .color(CueColors.all[i]))
                     }
                     ctx.fill(Path(CGRect(x: frac * w - 1, y: 0, width: 2, height: h)), with: .color(.white))
-                }
-            } }
+            }
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0).onChanged { g in
                 guard model.loaded else { return }
@@ -243,11 +233,7 @@ struct DeckView: View {
                     .padding(.horizontal, 6).padding(.vertical, 2)
                     .background(RoundedRectangle(cornerRadius: 4).fill(Theme.well))
             }
-            Island { TimelineView(.animation(minimumInterval: 0.1)) { timeline in
-                Canvas { ctx, size in
-                    // Reading the time is what makes this drawing new each tick: without it the system takes
-                    // the canvas for unchanged and never draws it again.
-                    _ = timeline.date
+            Drawn(fps: 10) { ctx, size, _ in
                     let deck = model.deck
                     let remain = max(0, (Double(deck.frames) - deck.position) / deck.sr / max(0.01, deck.tempo))
                     let bpm = Text(deck.bpm > 0 ? String(format: "%.2f", deck.effectiveBPM) : "—")
@@ -255,8 +241,7 @@ struct DeckView: View {
                     ctx.draw(ctx.resolve(bpm), at: CGPoint(x: size.width, y: size.height / 2), anchor: .trailing)
                     let time = Text(String(format: "-%d:%02d", Int(remain) / 60, Int(remain) % 60)).font(Theme.mono(12)).foregroundStyle(Theme.dim)
                     ctx.draw(ctx.resolve(time), at: CGPoint(x: size.width - 92, y: size.height / 2 + 2), anchor: .trailing)
-                }
-            } }
+            }
             .frame(width: 140, height: 24)
         }
     }

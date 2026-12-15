@@ -72,16 +72,11 @@ struct MixerView: View {
                 Meter(level: { app.mixer.masterPeakR }, color: .green).frame(width: 9)
             }
             .frame(maxHeight: .infinity)
-            Island { TimelineView(.animation(minimumInterval: 0.1)) { timeline in
-                Canvas { ctx, size in
-                    // Reading the time is what makes this drawing new each tick: without it the system takes
-                    // the canvas for unchanged and never draws it again.
-                    _ = timeline.date
+            Drawn(fps: 10) { ctx, size, _ in
                     let on = app.mixer.limiting > 0.02
                     ctx.draw(ctx.resolve(Text("LIMIT").font(Theme.label(8)).foregroundStyle(on ? Color.red : Theme.faint)),
                              at: CGPoint(x: size.width / 2, y: size.height / 2))
-                }
-            } }
+            }
             .frame(height: 12)
             Group {
                 Knob(param: app.cueMix, size: 30)
@@ -180,11 +175,7 @@ struct KeyboardView: View {
     var body: some View {
         let _ = Debug.changes ? Self._printChanges() : ()
         GeometryReader { geo in
-            Island { TimelineView(.animation(minimumInterval: 1.0 / 30)) { timeline in
-                Canvas { ctx, size in
-                    // Reading the time is what makes this drawing new each tick: without it the system takes
-                    // the canvas for unchanged and never draws it again.
-                    _ = timeline.date
+            Drawn(fps: 30) { ctx, size, _ in
                     let ww = size.width / CGFloat(whiteCount)
                     let accent = Zone.synth.color
                     let typingBase = 48 + synth.octave * 12
@@ -212,8 +203,7 @@ struct KeyboardView: View {
                                      at: CGPoint(x: r.midX, y: r.maxY - 9))
                         }
                     }
-                }
-            } }
+            }
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 0)
@@ -360,11 +350,7 @@ struct InputView: View {
     }
 
     private var levelRow: some View {
-        Island { TimelineView(.animation(minimumInterval: 1.0 / 30)) { timeline in
-            Canvas { ctx, size in
-                // Reading the time is what makes this drawing new each tick: without it the system takes
-                // the canvas for unchanged and never draws it again.
-                _ = timeline.date
+        Drawn(fps: 30) { ctx, size, _ in
                 let db = linToDb(app.input.strip.level)
                 let v = CGFloat(min(1, max(0, (db + 54) / 54)))
                 ctx.fill(Path(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 3), with: .color(Theme.well))
@@ -374,17 +360,12 @@ struct InputView: View {
                 if gr > 0.01 {
                     ctx.fill(Path(CGRect(x: size.width * (1 - gr), y: size.height - 3, width: size.width * gr, height: 3)), with: .color(.yellow))
                 }
-            }
-        } }
+        }
     }
 
     /// The tuner listens only while the input is open, and draws in a canvas.
     private var tuner: some View {
-        Island { TimelineView(.periodic(from: .now, by: app.input.enabled ? 0.1 : 2)) { timeline in
-            Canvas { ctx, size in
-                // Reading the time is what makes this drawing new each tick: without it the system takes
-                // the canvas for unchanged and never draws it again.
-                _ = timeline.date
+        Drawn(fps: 10) { ctx, size, _ in
                 let reading = app.input.enabled ? PitchDetector.detect(ring: app.input.strip.tunerRing, sr: Float(app.mixer.sr)) : nil
                 let inTune = reading.map { abs($0.cents) < 5 } ?? false
                 let midY = size.height / 2
@@ -400,8 +381,7 @@ struct InputView: View {
                     let x = (CGFloat(min(50, max(-50, r.cents))) / 100 + 0.5) * (size.width - 10)
                     ctx.fill(Path(ellipseIn: CGRect(x: x, y: bar.minY, width: 10, height: 10)), with: .color(inTune ? Color.green : Zone.input.color))
                 }
-            }
-        } }
+        }
     }
 }
 

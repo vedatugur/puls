@@ -20,11 +20,7 @@ struct PadsView: View {
             // The pads are drawn in one canvas: redrawing it costs no layout. The hit areas
             // on top never change, so the thirty redraws a second stay cheap.
             ZStack {
-                Island {
-                    TimelineView(.animation(minimumInterval: 1.0 / 30)) { timeline in
-                        Canvas { ctx, size in PadsView.draw(&ctx, size, pads, timeline.date.timeIntervalSinceReferenceDate) }
-                    }
-                }
+                Drawn(fps: 30) { ctx, size, now in PadsView.draw(&ctx, size, pads, now.timeIntervalSinceReferenceDate) }
                 VStack(spacing: PadsView.gap) {
                     ForEach(0..<4, id: \.self) { row in
                         HStack(spacing: PadsView.gap) {

@@ -8,15 +8,18 @@ enum Debug {
     /// How many times the deck waveforms were brought up to date since launch. A test reads it to
     /// make sure they keep moving; PULS_FPS=1 also prints the rate once a second.
     private(set) static var updates = 0
+    static var moved = 0
     private static let fps = ProcessInfo.processInfo.environment["PULS_FPS"] != nil
     private static var counted = 0
     private static var last = 0.0
-    static func drew() {
-        updates += 1
+    static func drew() { updates += 1 }
+    /// Called once a frame.
+    static func tick() {
         guard fps else { return }
         let now = CACurrentMediaTime()
         if now - last >= 1 {
-            if last > 0 { print("dalga formu yenileme/sn \(updates - counted)"); fflush(stdout) }
+            if last > 0 { print("dalga formu yenileme/sn \(updates - counted), ada taşıma \(moved)"); fflush(stdout) }
+            moved = 0
             counted = updates; last = now
         }
     }
@@ -78,6 +81,7 @@ final class IslandView<Content: View>: NSView {
     /// Clips the island to what is visible of the placeholder, inside a scrolling list for example.
     private let holder = NSView()
     private weak var layerView: IslandLayer?
+    private var placed = (onScreen: CGRect.null, visible: CGRect.null, size: CGSize(width: -1, height: -1))
 
     init(_ content: Content) {
         host = DisplayHost(rootView: content)
@@ -105,6 +109,7 @@ final class IslandView<Content: View>: NSView {
             IslandPump.shared.remove(self)
             holder.removeFromSuperview()
             layerView = nil
+            placed = (.null, .null, CGSize(width: -1, height: -1))
         }
     }
 
@@ -119,9 +124,12 @@ final class IslandView<Content: View>: NSView {
         // The surface may be drawn scaled to fit the window: the island keeps its own size
         // (bounds) and is shown at the placeholder's size on screen (frame).
         let onScreen = layerView.convert(convert(visible, to: nil), from: nil)
-        if holder.frame != onScreen { holder.frame = onScreen }
-        if holder.bounds != visible { holder.bounds = visible }
-        if host.frame != bounds { host.frame = bounds }
+        // Compared with what was asked for last time, not with what the view now reports: the
+        // system rounds a frame to whole pixels, so the reported one never equals the computed
+        // one and every island would be moved, and laid out again, on every frame.
+        if placed.onScreen != onScreen { holder.frame = onScreen; placed.onScreen = onScreen; Debug.moved += 1 }
+        if placed.visible != visible { holder.bounds = visible; placed.visible = visible; Debug.moved += 1 }
+        if placed.size != bounds.size { host.frame = bounds; placed.size = bounds.size; Debug.moved += 1 }
     }
 
     /// Set for a control that is moved by hand; display-only islands leave it empty and let clicks through.
@@ -187,12 +195,32 @@ final class IslandLayer: NSView {
     /// the window has its size, and resizing masks scale from that first size, which may be nothing.
     func fit() {
         guard let content = window?.contentView else { return }
-        if frame != content.frame { frame = content.frame }
-        if let top, top.frame != bounds { top.frame = bounds }
+        guard fitted != content.frame else { return }
+        fitted = content.frame
+        frame = content.frame
+        top?.frame = bounds
+        for board in boards { board.frame = bounds }
     }
 
     func add(_ island: NSView) {
         if let top { addSubview(island, positioned: .below, relativeTo: top) } else { addSubview(island) }
+    }
+
+    private var boards: [NSView] = []
+    private var fitted = CGRect.null
+
+    /// The shared drawing boards, one per rate, each over the whole window.
+    func installBoards() {
+        guard boards.isEmpty else { return }
+        for fps in Drawing.rates {
+            let host = DisplayHost(rootView: DrawingBoard(fps: fps))
+            host.sizingOptions = []
+            host.safeAreaRegions = []
+            host.frame = bounds
+            add(host)
+            boards.append(host)
+        }
+        fitted = .null
     }
 
     /// Keeps a view over the whole layer, above every island.
@@ -201,6 +229,7 @@ final class IslandLayer: NSView {
         top = view
         view.frame = bounds
         addSubview(view)
+        fitted = .null
     }
 }
 
@@ -217,6 +246,7 @@ final class IslandPump {
     func remove(_ island: NSView) { follows[ObjectIdentifier(island)] = nil }
 
     func run() {
+        Debug.tick()
         for layer in layers.allObjects { layer.fit() }
         // A copy: following can add or remove islands.
         for follow in Array(follows.values) { follow() }
@@ -603,27 +633,17 @@ struct Meter: View {
     var color: Color = .green
 
     var body: some View {
-        let _ = Debug.changes ? Self._printChanges() : ()
-        Island { drawing }
-    }
-
-    private var drawing: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30)) { timeline in
-            Canvas { ctx, size in
-                // Reading the time is what makes this drawing new each tick: without it the system takes
-                // the canvas for unchanged and never draws it again.
-                _ = timeline.date
-                let db = linToDb(level())
-                let v = CGFloat(min(1, max(0, (db + 48) / 51)))
-                let segs = max(6, Int(size.height / 4))
-                let lit = Int(v * CGFloat(segs))
-                for i in 0..<segs {
-                    let y = size.height - CGFloat(i + 1) * (size.height / CGFloat(segs))
-                    let rect = CGRect(x: 0, y: y + 0.5, width: size.width, height: size.height / CGFloat(segs) - 1)
-                    let frac = Double(i) / Double(segs)
-                    let c: Color = frac > 0.92 ? .red : (frac > 0.78 ? .yellow : color)
-                    ctx.fill(Path(rect), with: .color(i < lit ? c : Color.white.opacity(0.08)))
-                }
+        Drawn(fps: 30) { ctx, size, _ in
+            let db = linToDb(level())
+            let v = CGFloat(min(1, max(0, (db + 48) / 51)))
+            let segs = max(6, Int(size.height / 4))
+            let lit = Int(v * CGFloat(segs))
+            for i in 0..<segs {
+                let y = size.height - CGFloat(i + 1) * (size.height / CGFloat(segs))
+                let rect = CGRect(x: 0, y: y + 0.5, width: size.width, height: size.height / CGFloat(segs) - 1)
+                let frac = Double(i) / Double(segs)
+                let c: Color = frac > 0.92 ? .red : (frac > 0.78 ? .yellow : color)
+                ctx.fill(Path(rect), with: .color(i < lit ? c : Color.white.opacity(0.08)))
             }
         }
     }
@@ -651,5 +671,96 @@ extension View {
     func spot(_ name: String) -> some View {
         onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { Spots.shared.frames[name] = $0 }
             .onDisappear { Spots.shared.frames[name] = nil }
+    }
+}
+
+/// Everything that is drawn again and again (waveforms, meters, the keyboard, the pads) is drawn
+/// on three shared boards, one per rate: 60, 30 and 10 times a second. A board is one canvas over
+/// the whole window, in the island layer. Before this each such piece had a SwiftUI world of its
+/// own, and several hundred small updates a second cost far more than the drawing itself.
+@Observable
+final class Drawing {
+    static let shared = Drawing()
+    static let rates = [60, 30, 10]
+
+    struct Item {
+        var fps: Int
+        var paused = true
+        /// Where it is in the window, and its own size before any scaling of the surface.
+        var frame: CGRect = .zero
+        var size: CGSize = .zero
+        var draw: (inout GraphicsContext, CGSize, Date) -> Void
+    }
+
+    @ObservationIgnored private(set) var items: [UUID: Item] = [:]
+    /// How many pieces each board has to draw; a board with none stops its clock.
+    private(set) var live: [Int: Int] = [:]
+
+    /// Called while a view is being built: only the plain storage is touched.
+    func set(_ id: UUID, fps: Int, draw: @escaping (inout GraphicsContext, CGSize, Date) -> Void) {
+        if items[id] != nil { items[id]!.draw = draw; items[id]!.fps = fps } else { items[id] = Item(fps: fps, draw: draw) }
+    }
+
+    func place(_ id: UUID, frame: CGRect, size: CGSize) {
+        items[id]?.frame = frame
+        items[id]?.size = size
+    }
+
+    func setPaused(_ id: UUID, _ paused: Bool) {
+        items[id]?.paused = paused
+        count()
+    }
+
+    func remove(_ id: UUID) {
+        items[id] = nil
+        count()
+    }
+
+    private func count() {
+        var now: [Int: Int] = [:]
+        for item in items.values where !item.paused { now[item.fps, default: 0] += 1 }
+        if now != live { live = now }
+    }
+}
+
+/// The place of one drawn piece in the control surface. It draws nothing itself: it says where
+/// the piece is and hands its drawing to the board of its rate.
+struct Drawn: View {
+    var fps = 30
+    var paused = false
+    let draw: (inout GraphicsContext, CGSize, Date) -> Void
+    @State private var id = UUID()
+
+    var body: some View {
+        let _ = Drawing.shared.set(id, fps: fps, draw: draw)
+        Color.clear
+            .onGeometryChange(for: [CGRect].self) { [$0.frame(in: .global), CGRect(origin: .zero, size: $0.size)] } action: {
+                Drawing.shared.place(id, frame: $0[0], size: $0[1].size)
+            }
+            .onChange(of: paused, initial: true) { _, now in Drawing.shared.setPaused(id, now) }
+            .onDisappear { Drawing.shared.remove(id) }
+    }
+}
+
+/// One of the shared boards.
+struct DrawingBoard: View {
+    let fps: Int
+
+    var body: some View {
+        let drawing = Drawing.shared
+        TimelineView(.animation(minimumInterval: 1.0 / Double(fps), paused: (drawing.live[fps] ?? 0) == 0)) { timeline in
+            Canvas { ctx, _ in
+                // Reading the time is what makes this drawing new each tick: without it the system
+                // takes the canvas for unchanged and never draws it again.
+                let now = timeline.date
+                for item in drawing.items.values where item.fps == fps && !item.paused && item.frame.width > 0 && item.size.width > 0 {
+                    var piece = ctx
+                    piece.clip(to: Path(item.frame))
+                    piece.translateBy(x: item.frame.minX, y: item.frame.minY)
+                    piece.scaleBy(x: item.frame.width / item.size.width, y: item.frame.height / item.size.height)
+                    item.draw(&piece, item.size, now)
+                }
+            }
+        }
     }
 }

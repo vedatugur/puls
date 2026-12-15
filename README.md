@@ -154,7 +154,10 @@ gösterir, **BÜYÜK ↗** sequencer ekranını açar), **DAVUL** (her pad bir s
 
 Dalga formu, metre, düğme yüzü gibi sık yenilenen her parça bir "ada"dır: arayüzdeki yeri yalnızca bir
 yer tutucudur, kendi SwiftUI dünyası pencerenin ayrı bir katmanında (`IslandLayer`) durur. Böylece
-saniyede 60 kez yenilenen bir dalga formu arayüzün geri kalanına yerleşim hesabı yaptırmaz. Zamanla
+saniyede 60 kez yenilenen bir dalga formu arayüzün geri kalanına yerleşim hesabı yaptırmaz. Sürekli
+çizilen parçalar (dalga formu, metre, klavye, pad'ler) ayrıca üç ortak yüzeyde toplanır (`Drawn`,
+`DrawingBoard`: saniyede 60, 30 ve 10 kare); her birinin kendi SwiftUI dünyası olması, çizimin kendisinden
+çok daha pahalıydı. `PULS_FPS=1` saniyedeki dalga formu çizimini ve yerinden oynatılan ada sayısını yazar. Zamanla
 yenilenen her `Canvas`, çizim kapanışının içinde `timeline.date`'i okumak zorundadır; okumazsa sistem
 çizimi değişmemiş sayar ve görüntü donar. `--uitest` bunu "dalga formu akıyor" satırıyla denetler.
 

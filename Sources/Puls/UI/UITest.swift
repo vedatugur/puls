@@ -205,16 +205,16 @@ enum UITest {
         }
         steps.append { check("dizi: yine tıkla, vuruş kalkar", seq.drum(0, 4) == 0, "kick adım 5: \(seq.drum(0, 4))") }
         steps.append {
-            // A note on A2 at step 2, dragged out to four steps.
-            guard let from = grid.noteRect(SeqNote(step: 2, length: 1, note: 45)), let to = grid.noteRect(SeqNote(step: 5, length: 1, note: 45)) else { return }
+            // A note on E2 at step 2, dragged out to four steps.
+            guard let from = grid.noteRect(SeqNote(step: 2, length: 1, note: 40)), let to = grid.noteRect(SeqNote(step: 5, length: 1, note: 40)) else { return }
             send(.leftMouseDown, at(from)); send(.leftMouseDragged, at(to)); send(.leftMouseUp, at(to))
         }
         steps.append {
             let n = seq.notes[0].first
-            check("dizi: nota koy ve uzat", seq.notes[0].count == 1 && n?.note == 45 && n?.step == 2 && n?.length == 4, "nota \(n?.note ?? -1) adım \(n?.step ?? -1) uzunluk \(n?.length ?? -1)")
+            check("dizi: nota koy ve uzat", seq.notes[0].count == 1 && n?.note == 40 && n?.step == 2 && n?.length == 4, "nota \(n?.note ?? -1) adım \(n?.step ?? -1) uzunluk \(n?.length ?? -1)")
         }
         steps.append {
-            guard let r = grid.noteRect(SeqNote(step: 3, length: 1, note: 45)) else { return }
+            guard let r = grid.noteRect(SeqNote(step: 3, length: 1, note: 40)) else { return }
             send(.leftMouseDown, at(r)); send(.leftMouseUp, at(r))
         }
         steps.append { check("dizi: notaya tıkla, kalkar", seq.notes[0].isEmpty, "\(seq.notes[0].count) nota") }

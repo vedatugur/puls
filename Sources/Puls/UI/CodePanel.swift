@@ -26,12 +26,14 @@ struct CodeEditor: NSViewRepresentable {
         tv.textContainerInset = NSSize(width: 6, height: 6)
         tv.delegate = context.coordinator
         tv.string = text
+        CodeColors.apply(to: tv)
         return scroll
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         guard let tv = scroll.documentView as? NSTextView, tv.string != text else { return }
         tv.string = text
+        CodeColors.apply(to: tv)
     }
 
     final class Coordinator: NSObject, NSTextViewDelegate {
@@ -40,7 +42,44 @@ struct CodeEditor: NSViewRepresentable {
         func textDidChange(_ notification: Notification) {
             guard let tv = notification.object as? NSTextView else { return }
             parent.text = tv.string
+            CodeColors.apply(to: tv)
         }
+    }
+}
+
+/// Colours for the code editor: comments step back, and the words that do things (times,
+/// control names, the instruments) stand out, so a performance file can be read at a glance.
+enum CodeColors {
+    private static let plain = NSColor(white: 0.93, alpha: 1)
+    private static let rules: [(NSRegularExpression, NSColor)] = {
+        func rx(_ pattern: String) -> NSRegularExpression { try! NSRegularExpression(pattern: pattern, options: [.anchorsMatchLines]) }
+        return [
+            // numbers
+            (rx(#"\b\d+(\.\d+)?\b"#), NSColor(calibratedRed: 0.55, green: 0.85, blue: 1.0, alpha: 1)),
+            // the language's own words
+            (rx(#"\b(const|let|var|function|return|if|else|for|of|in|while|true|false|null|undefined|new)\b"#), NSColor(calibratedRed: 1.0, green: 0.55, blue: 0.75, alpha: 1)),
+            // what Puls adds: time, controls, instruments
+            (rx(#"\b(at|ramp|every|now|bpm|done|onStop|set|get|reset|tap|press|release|want|scene|recall|snapshot|say|title|layer|tab|synth|drums|seq|deck|fx|mixer|clock|pattern|log)\b"#), NSColor(calibratedRed: 0.45, green: 1.0, blue: 0.75, alpha: 1)),
+            // strings: control names, notes, patterns
+            (rx(#"'[^'\n]*'|\"[^\"\n]*\"|`[^`]*`"#), NSColor(calibratedRed: 1.0, green: 0.82, blue: 0.45, alpha: 1)),
+            // comments last, over everything inside them
+            (rx(#"//[^\n]*"#), NSColor(white: 0.55, alpha: 1)),
+        ]
+    }()
+
+    static func apply(to view: NSTextView) {
+        guard let storage = view.textStorage else { return }
+        let all = NSRange(location: 0, length: storage.length)
+        // Colours only: the text, the selection and undo are left alone.
+        storage.beginEditing()
+        storage.addAttribute(.foregroundColor, value: plain, range: all)
+        let text = storage.string
+        for (rule, color) in rules {
+            rule.enumerateMatches(in: text, options: [], range: all) { match, _, _ in
+                if let r = match?.range { storage.addAttribute(.foregroundColor, value: color, range: r) }
+            }
+        }
+        storage.endEditing()
     }
 }
 
@@ -313,8 +352,8 @@ struct CodePanel: View {
                 .help("Ön dinle: bu dosyanın şu anki masada nasıl duyulacağını yayına vermeden dinle. 4 çıkışlı kart varsa kulaklıktan, yoksa ana çıkıştan çalar.")
             // The small panel keeps only what a performance needs; the rest appears when it is opened large.
             if app.codeExpanded {
-                if files.hasDefault { Chip(text: "↺") { files.restoreDefault() }.help("Bu dosyayı ilk hâline döndür") }
-                Chip(text: "?", on: showHelp) { showHelp.toggle() }
+                if files.hasDefault { Chip(text: "↺ İLK HÂLİ") { files.restoreDefault() }.fixedSize().help("Bu hazır dosyayı uygulamayla gelen ilk hâline döndür") }
+                Chip(text: "? YARDIM", on: showHelp) { showHelp.toggle() }.fixedSize()
                     .help("Yazabileceklerinin listesi")
                     .popover(isPresented: $showHelp, arrowEdge: .bottom) {
                         ScrollView { Text(CodePanel.help).font(Theme.mono(11)).textSelection(.enabled).padding(14) }

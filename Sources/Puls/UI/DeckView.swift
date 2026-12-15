@@ -241,6 +241,8 @@ struct DeckView: View {
             }
             Drawn(fps: 10) { ctx, size, _ in
                     let deck = model.deck
+                    // Nothing loaded: no time left and no tempo to show.
+                    guard model.loaded else { return }
                     let remain = max(0, (Double(deck.frames) - deck.position) / deck.sr / max(0.01, deck.tempo))
                     let bpm = Text(deck.bpm > 0 ? String(format: "%.2f", deck.effectiveBPM) : "—")
                         .font(Theme.mono(19, .bold)).foregroundStyle(model.zone.color)

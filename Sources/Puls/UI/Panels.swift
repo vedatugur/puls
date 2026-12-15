@@ -366,7 +366,14 @@ struct InputView: View {
     /// The tuner listens only while the input is open, and draws in a canvas.
     private var tuner: some View {
         Drawn(fps: 10) { ctx, size, _ in
-                let reading = app.input.enabled ? PitchDetector.detect(ring: app.input.strip.tunerRing, sr: Float(app.mixer.sr)) : nil
+                guard app.input.enabled else {
+                    // Closed: say what opening it does, instead of an empty tuner.
+                    let hint = Text("GİRİŞİ AÇ'a bas: gitarın, mikrofonun ya da hat girişin bu efektlerden geçip mixer'daki INPUT kanalına gelir. Açıkken burada akort göstergesi durur.")
+                        .font(.system(size: 10, weight: .medium)).foregroundStyle(Theme.faint)
+                    ctx.draw(ctx.resolve(hint), in: CGRect(x: 4, y: 6, width: size.width - 8, height: size.height - 12))
+                    return
+                }
+                let reading = PitchDetector.detect(ring: app.input.strip.tunerRing, sr: Float(app.mixer.sr))
                 let inTune = reading.map { abs($0.cents) < 5 } ?? false
                 let midY = size.height / 2
                 let note = Text(reading?.note ?? "—").font(.system(size: 26, weight: .bold, design: .rounded))

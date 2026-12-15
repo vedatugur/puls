@@ -367,9 +367,9 @@ struct Learnable: ViewModifier {
                 let selected = app.midi.learnTarget == id
                 let bound = app.midi.binding(for: id) != nil
                 RoundedRectangle(cornerRadius: 6)
-                    .strokeBorder(selected ? Color.yellow : (bound ? Color.green : Color.white.opacity(0.45)),
-                                  style: StrokeStyle(lineWidth: selected ? 2 : 1, dash: selected || bound ? [] : [3, 3]))
-                    .background(RoundedRectangle(cornerRadius: 6).fill(selected ? Color.yellow.opacity(0.18) : Color.black.opacity(0.01)))
+                    .strokeBorder(selected ? Color.yellow : (bound ? Color.green : Color.white.opacity(0.7)),
+                                  style: StrokeStyle(lineWidth: selected ? 2.5 : (bound ? 1.5 : 1), dash: selected || bound ? [] : [3, 3]))
+                    .background(RoundedRectangle(cornerRadius: 6).fill(selected ? Color.yellow.opacity(0.28) : (bound ? Color.green.opacity(0.12) : Color.black.opacity(0.01))))
                     .contentShape(Rectangle())
                     .onTapGesture { app.midi.learnTarget = id }
             }

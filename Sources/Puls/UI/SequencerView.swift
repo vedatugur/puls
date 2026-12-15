@@ -86,7 +86,11 @@ struct SequencerView: View {
     }
 
     static func layout(_ seq: Sequencer, size: CGSize) -> SeqLayout {
-        SeqLayout(size: size, pads: lanes(seq), rollRows: 13, base: seq.base, steps: seq.steps(seq.edit))
+        // Rows are kept about 12 points tall: the drum lanes take what they need, the piano roll
+        // takes the rest, never fewer than six notes (scroll or OKTAV moves it).
+        let pads = lanes(seq)
+        let fit = Int((size.height - SeqLayout.rulerH - SeqLayout.gap) / 11.8)
+        return SeqLayout(size: size, pads: pads, rollRows: max(6, min(25, fit - pads.count)), base: seq.base, steps: seq.steps(seq.edit))
     }
 
     var body: some View {
@@ -255,7 +259,8 @@ struct SequencerCanvas: View {
                     ctx.fill(Path(CGRect(x: left, y: y, width: gridW, height: rowH - 1)), with: .color(.white.opacity(dark ? 0.025 : 0.06)))
                     // The piano down the side: white and black keys, with the name on every C and A.
                     ctx.fill(Path(CGRect(x: left - 22, y: y, width: 18, height: rowH - 1)), with: .color(dark ? Color(white: 0.12) : Color(white: 0.82)))
-                    if note % 12 == 0 || note % 12 == 9 {
+                    // Every white key is named when the rows are tall enough to read it.
+                    if note % 12 == 0 || note % 12 == 9 || (rowH >= 11 && !dark) {
                         ctx.draw(Text(SequencerView.name(of: note)).font(Theme.label(min(9, rowH * 0.62))).foregroundStyle(Theme.dim),
                                  at: CGPoint(x: left - 27, y: y + rowH / 2), anchor: .trailing)
                     }

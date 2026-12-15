@@ -54,8 +54,9 @@ final class Tutor {
             // Parts of the sequencer's grid, worked out from where the grid is.
             let seq = AppModel.shared.seq, f = seq.canvasFrame
             guard seq.open, f.width > 0 else { return nil }
-            let lanes = CGFloat(SequencerView.lanes(seq).count), rows = lanes + 13
-            let split = f.minY + f.height * (SeqLayout.rulerH + (f.height - SeqLayout.rulerH - SeqLayout.gap) / rows * lanes) / f.height
+            // The same split the grid itself uses (worked out at its own size; the proportions hold when scaled).
+            let l = SequencerView.layout(seq, size: f.size)
+            let split = f.minY + (l.rollTop - SeqLayout.gap)
             if target == "seq.grid" { return f }
             return target == "seq.drums" ? CGRect(x: f.minX, y: f.minY, width: f.width, height: split - f.minY)
                                          : CGRect(x: f.minX, y: split + 2, width: f.width, height: f.maxY - split - 2)

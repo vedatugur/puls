@@ -437,7 +437,22 @@ struct TutorOverlay: View {
                             .frame(width: hole.width, height: hole.height)
                             .position(x: hole.midX, y: hole.midY)
                     }
-                    if !tutor.title.isEmpty {
+                    if app.midi.learning {
+                        // MIDI learn says, step by step, what to do next.
+                        let picked = app.midi.learnTarget
+                        VStack(spacing: 3) {
+                            Text(picked == nil ? "MIDI ÖĞREN  ·  1. Ekranda bağlamak istediğin kontrole tıkla"
+                                               : "2. Şimdi kontrolcünde bir düğme çevir ya da bir tuşa bas")
+                                .font(.system(size: 14, weight: .bold, design: .rounded)).foregroundStyle(.black)
+                            Text(picked.map { "Seçili: " + Registry.shared.title($0) + (app.midi.binding(for: $0) != nil ? "  (zaten bağlı; yenisi eskisinin yerine geçer)" : "") }
+                                 ?? "Kesik çerçeveli her şey bağlanabilir, yeşiller zaten bağlı. Bitince MIDI ÖĞREN'e yine bas.")
+                                .font(.system(size: 11, weight: .medium, design: .rounded)).foregroundStyle(.black.opacity(0.75))
+                        }
+                        .padding(.horizontal, 16).padding(.vertical, 7)
+                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.yellow))
+                        .shadow(color: .black.opacity(0.5), radius: 10)
+                        .position(x: geo.size.width / 2, y: 74)
+                    } else if !tutor.title.isEmpty {
                         Text(tutor.title).font(.system(size: 13, weight: .bold, design: .rounded)).tracking(1.5).foregroundStyle(.black)
                             .padding(.horizontal, 14).padding(.vertical, 5)
                             .background(Capsule().fill(Color.yellow))

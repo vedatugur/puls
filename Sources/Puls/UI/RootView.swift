@@ -272,10 +272,24 @@ struct TopBar: View {
     var body: some View {
         let _ = Debug.changes ? Self._printChanges() : ()
         HStack(spacing: 10) {
+            // The window's own three buttons sit over the first 70 points.
             Color.clear.frame(width: 70)
-            Text("PULS").font(.system(size: 15, weight: .heavy, design: .rounded)).tracking(4).foregroundStyle(Theme.text)
             tempo
-            Spacer(minLength: 8)
+            // The name sits on its own in the middle of the room between the tempo and the buttons,
+            // clear of the window's buttons; when the bar fills up it steps aside.
+            GeometryReader { geo in
+                if geo.size.width >= 104 {
+                    HStack(spacing: 6) {
+                        Image(systemName: "waveform").font(.system(size: 13, weight: .bold))
+                        Text("PULS").font(.system(size: 15, weight: .heavy, design: .rounded)).tracking(5)
+                    }
+                    .foregroundStyle(LinearGradient(colors: [Color.white, Color.white.opacity(0.6)], startPoint: .top, endPoint: .bottom))
+                    .shadow(color: Color.black.opacity(0.6), radius: 2, y: 1)
+                    .fixedSize()
+                    .frame(width: geo.size.width, height: geo.size.height)
+                }
+            }
+            .frame(minWidth: 8, maxWidth: .infinity)
             HStack(spacing: 4) {
                 ForEach(app.sceneButtons.indices, id: \.self) { i in
                     Pad(trigger: app.sceneButtons[i], label: StageModel.sceneNames[i]).frame(width: 54)
@@ -344,8 +358,7 @@ struct TopBar: View {
         }
         .padding(.horizontal, 10)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).fill(Theme.panel))
-        .overlay(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(Theme.stroke, lineWidth: 1))
+        .background(GlassBack())
     }
 
     private var tempo: some View {
@@ -388,6 +401,19 @@ struct TopBar: View {
     }
 }
 
+/// What lies behind the blocks when the stage is switched off: not flat black but a dark room with
+/// two faint lights in it, so the glass of the blocks has something to show through.
+struct Backdrop: View {
+    var body: some View {
+        ZStack {
+            Color(red: 0.012, green: 0.014, blue: 0.028)
+            RadialGradient(colors: [Color(red: 0.20, green: 0.16, blue: 0.52).opacity(0.55), .clear], center: UnitPoint(x: 0.12, y: 0.05), startRadius: 0, endRadius: 760)
+            RadialGradient(colors: [Color(red: 0.0, green: 0.36, blue: 0.42).opacity(0.42), .clear], center: UnitPoint(x: 0.92, y: 0.95), startRadius: 0, endRadius: 720)
+            RadialGradient(colors: [Color(red: 0.45, green: 0.10, blue: 0.34).opacity(0.25), .clear], center: UnitPoint(x: 0.62, y: 0.42), startRadius: 0, endRadius: 520)
+        }
+    }
+}
+
 struct RootView: View {
     @Environment(AppModel.self) private var app
     /// The control surface is laid out for at least this width and scaled down to fit a smaller window.
@@ -400,7 +426,7 @@ struct RootView: View {
             let design = CGSize(width: geo.size.width / scale, height: geo.size.height / scale)
             ZStack {
                 // With the controls up, the visuals behind them can be switched off (V); hidden controls always show the stage.
-                if Debug.noStage || (app.stage.uiVisible && !app.stage.backdrop) { Color.black } else { StageView(behindControls: true) }
+                if Debug.noStage || (app.stage.uiVisible && !app.stage.backdrop) { Backdrop() } else { StageView(behindControls: true) }
                 if app.stage.uiVisible {
                     surface(design)
                         .boxed()

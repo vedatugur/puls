@@ -62,6 +62,15 @@ final class Synth {
     }
 
     let params = SynthParams()
+    /// What the newest sounding voice is doing right now, for the panel's display: written by the
+    /// audio thread once a block, read by the screen.
+    private(set) var watchActive = false
+    private(set) var watchCut: Float = 0
+    private(set) var watchFreq: Float = 0
+    private(set) var watchAmp: Float = 0
+    private(set) var watchFenv: Float = 0
+    private(set) var watchAmpStage = 0
+    private(set) var watchFStage = 0
     private var sr: Float
     private let voices: UnsafeMutablePointer<Voice>
     private let phases: UnsafeMutablePointer<Float>   // voice * 10: five unison phases per oscillator
@@ -420,5 +429,16 @@ final class Synth {
             if nn < 64 { lowBits |= 1 << UInt64(nn) } else if nn < 128 { highBits |= 1 << UInt64(nn - 64) }
         }
         activeLow = lowBits; activeHigh = highBits
+        var newest = -1
+        for vi in 0..<Synth.voiceCount where voices[vi].active { if newest < 0 || voices[vi].age > voices[newest].age { newest = vi } }
+        if newest >= 0 {
+            let v = voices[newest]
+            let track = powf(2, Float(v.note - 60) / 12 * p.keyTrack)
+            watchCut = clampf(baseCut * track * powf(2, p.envAmount * v.fenv * 7 + (v.vel - 0.7) * 1.2), 20, sr * 0.3)
+            watchFreq = v.freq
+            watchAmp = v.amp; watchFenv = v.fenv
+            watchAmpStage = v.ampStage; watchFStage = v.fStage
+        }
+        watchActive = newest >= 0
     }
 }

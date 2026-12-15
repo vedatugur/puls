@@ -3,7 +3,7 @@ import Accelerate
 
 /// The effects an FX slot can hold. Each has one main AMOUNT knob and one secondary knob.
 enum FXType: Int, CaseIterable, Codable {
-    case filter, delay, reverb, flanger, phaser, chorus, gater, crush, beatRepeat, drive
+    case filter, delay, reverb, flanger, phaser, chorus, gater, crush, beatRepeat, drive, pitch
 
     var name: String {
         switch self {
@@ -17,6 +17,7 @@ enum FXType: Int, CaseIterable, Codable {
         case .crush: "CRUSH"
         case .beatRepeat: "REPEAT"
         case .drive: "DRIVE"
+        case .pitch: "PITCH"
         }
     }
 
@@ -34,6 +35,7 @@ enum FXType: Int, CaseIterable, Codable {
         case .crush: "CRUSH: sesi kırıp eski bir makine gibi yapar. AMOUNT miktarı, diğer düğme kırılma derecesi."
         case .beatRepeat: "REPEAT (kekeleme): ON'a bastığın anda son çalınan dilimi yakalar ve OFF'a kadar tekrar tekrar çalar. TIME dilimin uzunluğu (1/4 - 1/32), AMOUNT tekrarın ne kadar duyulacağı. Yükselişlerde ve geçişlerde kullanılır."
         case .drive: "DRIVE: sesi bozup sertleştirir. AMOUNT miktarı, diğer düğme tonu."
+        case .pitch: "PITCH: moves the sound up or down in pitch without changing its speed. SHIFT is how far, in semitones (centre is no shift, up to an octave either way); AMOUNT is how much of the shifted sound replaces the original."
         }
     }
 
@@ -45,6 +47,7 @@ enum FXType: Int, CaseIterable, Codable {
         case .flanger, .phaser, .chorus: "RATE"
         case .crush: "RATE"
         case .drive: "TONE"
+        case .pitch: "SHIFT"
         }
     }
 
@@ -54,12 +57,17 @@ enum FXType: Int, CaseIterable, Codable {
         case .delay: return FXTables.delayNames[FXTables.step(p, FXTables.delayBeats.count)]
         case .gater: return FXTables.gateNames[FXTables.step(p, FXTables.gateBeats.count)]
         case .beatRepeat: return FXTables.repeatNames[FXTables.step(p, FXTables.repeatBeats.count)]
+        case .pitch:
+            let semis = Int(FXTables.semitones(p))
+            return semis == 0 ? "0 st" : String(format: "%+d st", semis)
         default: return "\(Int(p * 100))"
         }
     }
 }
 
 enum FXTables {
+    /// The pitch effect's knob as whole semitones: the middle is none, the ends an octave down and up.
+    static func semitones(_ p: Float) -> Float { ((p - 0.5) * 24).rounded() }
     static let delayBeats: [Float] = [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4]
     static let delayNames = ["1/16", "1/8", "3/16", "1/4", "3/8", "1/2", "3/4", "1/1"]
     static let gateBeats: [Float] = [1, 0.5, 0.25, 0.125]
@@ -186,6 +194,8 @@ final class FXProcessor {
     private var repOn = false, repStart = 0, repLen = 1, repPos = 0
     /// How many samples in a row the repeat has taken in while waiting; it needs a slice's worth before it can repeat.
     private var heard = 0
+    /// Where the pitch effect's two reading heads are in their sweep (0...1).
+    private var pitchPhase: Float = 0
     private var toneL: Float = 0, toneR: Float = 0
 
     init(sr: Float) {
@@ -204,6 +214,7 @@ final class FXProcessor {
         for i in 0..<6 { apL[i] = 0; apR[i] = 0 }
         phFbL = 0; phFbR = 0; fbLpL = 0; fbLpR = 0
         repOn = false; holdCount = 0; toneL = 0; toneR = 0; gate = 1; heard = 0
+        pitchPhase = 0
     }
 
     /// A repeat that is switched off still takes in what passes, so that pressing ON repeats the
@@ -413,6 +424,31 @@ final class FXProcessor {
                 toneL += (fastTanh(l[i] * pre) * comp - toneL) * c
                 toneR += (fastTanh(r[i] * pre) * comp - toneR) * c
                 l[i] = toneL; r[i] = toneR
+            }
+
+        case .pitch:
+            // Two heads read the last 60 ms of the sound faster or slower than it was written, which
+            // raises or lowers its pitch. A head that reaches the end of its sweep jumps back; the
+            // two are half a sweep apart and each fades out towards its jump, so the jump is not heard.
+            let ratio = powf(2, FXTables.semitones(param) / 12)
+            let window = sr * 0.06
+            let step = (1 - ratio) / window
+            for i in 0..<n {
+                let a = amt.next(amount)
+                dl[w] = l[i]; dr[w] = r[i]
+                if a > 0.005, ratio != 1 {
+                    pitchPhase += step
+                    if pitchPhase >= 1 { pitchPhase -= 1 } else if pitchPhase < 0 { pitchPhase += 1 }
+                    let p1 = pitchPhase
+                    let p2 = p1 >= 0.5 ? p1 - 0.5 : p1 + 0.5
+                    let g1 = 1 - abs(2 * p1 - 1), g2 = 1 - g1
+                    let d1 = p1 * window + 1, d2 = p2 * window + 1
+                    let wetL = tap(dl, d1) * g1 + tap(dl, d2) * g2
+                    let wetR = tap(dr, d1) * g1 + tap(dr, d2) * g2
+                    l[i] = l[i] * (1 - a) + wetL * a
+                    r[i] = r[i] * (1 - a) + wetR * a
+                }
+                w = (w + 1) & mask
             }
         }
     }

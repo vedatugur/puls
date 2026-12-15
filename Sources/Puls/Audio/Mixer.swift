@@ -160,6 +160,10 @@ final class Mixer {
     let drums: DrumMachine
     /// Audio Unit plug-ins: an insert on every channel and the master, and an instrument for the synth channel.
     let plugins = PluginRack()
+    /// The last 4096 samples the synth channel's instrument produced, for the synth panel's scope.
+    static let synthScopeMask = 4095
+    let synthScope = allocFloats(4096)
+    private(set) var synthScopeAt = 0
     let strips: [ChannelStrip]
     let fx: [FXUnit]
     let recorder = Recorder()
@@ -369,6 +373,9 @@ final class Mixer {
                 synth.render(chL, chR, n, clock: clock)
                 // An instrument plug-in, when one is loaded, plays the same notes in the synth's place.
                 _ = plugins.play(notes: synth.notesOut, count: synth.notesOutCount, chL, chR, n)
+                var at = synthScopeAt
+                for i in 0..<n { synthScope[at & Mixer.synthScopeMask] = (chL[i] + chR[i]) * 0.5; at &+= 1 }
+                synthScopeAt = at
             case 4: drums.render(chL, chR, n, clock: clock)
             default:
                 if inputLive { input.process(inL, inR, chL, chR, n) } else { memset(chL, 0, bytes); memset(chR, 0, bytes) }

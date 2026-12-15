@@ -73,8 +73,17 @@ struct PadsView: View {
                 let base: Double = lit ? 0.78 : (steps && col == 0 ? 0.2 : 0.12)
                 let enabled = pads.enabled(pad)
                 let shape = Path(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), cornerRadius: 9, style: .continuous)
-                ctx.fill(shape, with: .color(color.opacity(min(1, base + glow * 0.8 + (playhead ? 0.18 : 0)))))
-                ctx.stroke(shape, with: .color(playhead ? Color.white : color.opacity(enabled ? 0.7 : 0.2)), lineWidth: playhead ? 2.5 : 1)
+                // A pad is a rubber key lit from above: brighter towards the top, a light rim along the
+                // top edge, a gloss across the upper half when it is lit.
+                let level = min(1, base + glow * 0.8 + (playhead ? 0.18 : 0))
+                ctx.fill(shape, with: .linearGradient(Gradient(colors: [color.opacity(min(1, level * 1.18 + 0.05)), color.opacity(level * 0.8)]),
+                                                      startPoint: CGPoint(x: rect.midX, y: rect.minY), endPoint: CGPoint(x: rect.midX, y: rect.maxY)))
+                ctx.fill(shape, with: .linearGradient(Gradient(colors: [Color.white.opacity(level > 0.5 ? 0.3 : 0.07), .clear]),
+                                                      startPoint: CGPoint(x: rect.midX, y: rect.minY), endPoint: CGPoint(x: rect.midX, y: rect.minY + rect.height * 0.55)))
+                ctx.stroke(shape, with: playhead ? .color(Color.white)
+                           : .linearGradient(Gradient(colors: [Color.white.opacity(enabled ? 0.45 : 0.12), color.opacity(enabled ? 0.7 : 0.2)]),
+                                             startPoint: CGPoint(x: rect.midX, y: rect.minY), endPoint: CGPoint(x: rect.midX, y: rect.minY + rect.height * 0.5)),
+                           lineWidth: playhead ? 2.5 : 1)
                 let bright = lit || glow > 0.45
                 let ink = bright ? Color.black : Theme.text.opacity(enabled ? 1 : 0.3)
                 if steps {

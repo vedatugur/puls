@@ -687,6 +687,28 @@ enum SelfTest {
         }
 
         // The repeat: while off it listens, and ON repeats the slice that just went by, with the
+        // The pitch effect: a tone an octave up, an octave down, and left alone in the middle.
+        do {
+            var found: [String] = []
+            var ok = true
+            for (knob, want) in [(Float(1.0), 880.0), (Float(0.0), 220.0), (Float(0.5), 440.0), (Float(0.5 + 7.0 / 24), 440.0 * pow(2, 7.0 / 12))] {
+                let fx = FXProcessor(sr: Float(sr))
+                var clock = BeatClock()
+                clock.sr = Float(sr); clock.bpm = 120; clock.beatsPerSample = 120.0 / 60 / sr
+                var out = [Float]()
+                var phase = 0.0, worst: Float = 0
+                for b in 0..<(Int(sr * 1.5) / block) {
+                    for i in 0..<block { l[i] = Float(sin(2 * .pi * phase)) * 0.5; r[i] = l[i]; phase += 440 / sr }
+                    fx.process(.pitch, l, r, block, amount: 1, param: knob, clock: clock)
+                    if b > 30 { for i in 0..<block { out.append(l[i]); worst = max(worst, abs(l[i])) } }
+                }
+                let hz = frequency(out, sr: sr)
+                found.append(String(format: "%.0f Hz", hz))
+                if abs(hz - want) > want * 0.02 || worst > 0.75 || worst < 0.3 { ok = false }
+            }
+            check("fx pitch", ok, "440 Hz: +12 → \(found[0]), −12 → \(found[1]), 0 → \(found[2]), +7 → \(found[3])")
+        }
+
         // slice's period, instead of silence.
         do {
             let unit = FXUnit(sr: Float(sr), defaults: [.beatRepeat, .filter, .filter])

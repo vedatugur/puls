@@ -373,7 +373,7 @@ final class ScriptEngine {
 
     private static let fxTypes: [String: FXType] = [
         "filter": .filter, "delay": .delay, "reverb": .reverb, "flanger": .flanger, "phaser": .phaser,
-        "chorus": .chorus, "gater": .gater, "crush": .crush, "repeat": .beatRepeat, "beatrepeat": .beatRepeat, "drive": .drive,
+        "chorus": .chorus, "gater": .gater, "crush": .crush, "repeat": .beatRepeat, "beatrepeat": .beatRepeat, "drive": .drive, "pitch": .pitch,
     ]
 
     private func unit(_ n: Double) -> Int? {

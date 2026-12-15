@@ -261,7 +261,9 @@ struct SynthView: View {
                         Spacer(minLength: 0)
                         group("ÇIKIŞ", ["glide", "volume"])
                     }
-                    KeyboardView(synth: synth).frame(minHeight: 60, maxHeight: .infinity).spot("keyboard")
+                    SynthScope(synth: synth).frame(minHeight: 44, maxHeight: 120).spot("synth.scope")
+                        .help("How the sound is made, left to right: the wave the oscillators produce, what the filter lets through (it moves with the filter envelope while a note sounds), the two envelopes with a dot where the note is, and the sound that comes out.")
+                    KeyboardView(synth: synth).frame(minHeight: 52, maxHeight: .infinity).spot("keyboard")
                 }
         }
     }
@@ -300,6 +302,168 @@ struct SynthView: View {
             Chip(text: "\(synth.arpOctaves) OKTAV") { synth.setArp(octaves: synth.arpOctaves % 3 + 1) }
             Pad(trigger: synth.latch).frame(width: 52)
             Spacer(minLength: 0)
+        }
+    }
+}
+
+/// The synth, drawn: the path a note takes from the oscillators through the filter and the
+/// envelopes to what is heard. Everything here is read from the same numbers the sound is made
+/// from, so turning a knob shows at once what it does.
+struct SynthScope: View {
+    let synth: SynthModel
+
+    var body: some View {
+        Drawn(fps: 30) { ctx, size, _ in
+            let p = synth.engine.params, e = synth.engine
+            let gap: CGFloat = 6
+            let shares: [CGFloat] = [0.2, 0.27, 0.27, 0.26]
+            let room = size.width - gap * 3
+            var x: CGFloat = 0
+            var cells: [CGRect] = []
+            for share in shares { cells.append(CGRect(x: x, y: 0, width: room * share, height: size.height)); x += room * share + gap }
+            let green = Zone.synth.color, blue = Color(red: 0.45, green: 0.8, blue: 1.0)
+            let names = ["OSC", "FILTER", "ENVELOPES", "OUTPUT"]
+            for (i, cell) in cells.enumerated() {
+                ctx.fill(Path(roundedRect: cell, cornerRadius: 7), with: .linearGradient(Gradient(colors: [Color.black.opacity(0.55), Color.black.opacity(0.3)]),
+                                                                                         startPoint: CGPoint(x: 0, y: cell.minY), endPoint: CGPoint(x: 0, y: cell.maxY)))
+                ctx.stroke(Path(roundedRect: cell.insetBy(dx: 0.5, dy: 0.5), cornerRadius: 7), with: .color(Color.white.opacity(0.08)), lineWidth: 1)
+                ctx.draw(Text(names[i]).font(Theme.label(7.5)).foregroundStyle(Theme.faint), at: CGPoint(x: cell.minX + 6, y: cell.minY + 8), anchor: .leading)
+            }
+            func area(_ i: Int) -> CGRect { cells[i].insetBy(dx: 7, dy: 6).offsetBy(dx: 0, dy: 5).insetBy(dx: 0, dy: 4) }
+
+            // 1. Two cycles of what the oscillators add up to, before the filter.
+            do {
+                let r = area(0)
+                let mixA = cosf(p.oscMix * .pi / 2), mixB = sinf(p.oscMix * .pi / 2)
+                let ratio = powf(2, p.osc2Semi / 12)
+                let pw = min(0.95, max(0.05, p.pulseWidth))
+                func wave(_ kind: Int, _ t: Float) -> Float {
+                    let f = t - t.rounded(.down)
+                    switch kind {
+                    case 0: return 2 * f - 1
+                    case 1: return f < pw ? 1 : -1
+                    case 2: return 4 * abs(f - 0.5) - 1
+                    default: return sinf(2 * .pi * f)
+                    }
+                }
+                let count = max(24, Int(r.width))
+                var values = [Float](repeating: 0, count: count)
+                var peak: Float = 1
+                for i in 0..<count {
+                    let t = Float(i) / Float(count - 1) * 2
+                    let v = (wave(p.osc1Wave, t) * mixA + wave(p.osc2Wave, t * ratio) * mixB) * 0.7 + sinf(.pi * t) * p.sub * 0.7
+                    values[i] = v; peak = max(peak, abs(v))
+                }
+                var line = Path()
+                for i in 0..<count {
+                    let pt = CGPoint(x: r.minX + CGFloat(i) / CGFloat(count - 1) * r.width, y: r.midY - CGFloat(values[i] / peak) * r.height * 0.46)
+                    if i == 0 { line.move(to: pt) } else { line.addLine(to: pt) }
+                }
+                ctx.stroke(Path { $0.move(to: CGPoint(x: r.minX, y: r.midY)); $0.addLine(to: CGPoint(x: r.maxX, y: r.midY)) }, with: .color(Color.white.opacity(0.08)), lineWidth: 1)
+                ctx.stroke(line, with: .color(green), style: StrokeStyle(lineWidth: 1.6, lineJoin: .round))
+            }
+
+            // 2. What the filter lets through, from 20 Hz to 20 kHz: where it sits by the knob (dim),
+            //    and where the envelope has pushed it for the note that is sounding (bright).
+            do {
+                let r = area(1)
+                let k = Double(p.reso) * 4.1
+                func curve(_ cut: Double) -> Path {
+                    var line = Path()
+                    let count = max(24, Int(r.width / 2))
+                    for i in 0..<count {
+                        let f = 20 * pow(1000, Double(i) / Double(count - 1))
+                        // One pole is 1 / (1 + j f/fc); the filter is four of them with feedback around.
+                        let w = f / cut
+                        let m = 1 / (1 + w * w)
+                        var re = m, im = -w * m                 // one pole
+                        for _ in 0..<2 { let a = re * re - im * im, b = 2 * re * im; re = a; im = b }   // to the fourth power
+                        let dr = 1 + k * re, di = k * im
+                        let mag = sqrt((re * re + im * im) / (dr * dr + di * di)) * (1 + Double(p.reso) * 1.6)
+                        let db = max(-42, min(18, 20 * log10(max(1e-6, mag))))
+                        let pt = CGPoint(x: r.minX + CGFloat(i) / CGFloat(count - 1) * r.width, y: r.minY + CGFloat((18 - db) / 60) * r.height)
+                        if i == 0 { line.move(to: pt) } else { line.addLine(to: pt) }
+                    }
+                    return line
+                }
+                let base = 30 * pow(600, Double(p.cutoff))
+                let now = e.watchActive ? Double(e.watchCut) : base
+                if e.watchActive { ctx.stroke(curve(base), with: .color(blue.opacity(0.35)), style: StrokeStyle(lineWidth: 1, dash: [3, 3])) }
+                var fill = curve(now)
+                fill.addLine(to: CGPoint(x: r.maxX, y: r.maxY)); fill.addLine(to: CGPoint(x: r.minX, y: r.maxY)); fill.closeSubpath()
+                ctx.fill(fill, with: .linearGradient(Gradient(colors: [blue.opacity(0.35), blue.opacity(0.02)]), startPoint: CGPoint(x: 0, y: r.minY), endPoint: CGPoint(x: 0, y: r.maxY)))
+                ctx.stroke(curve(now), with: .color(blue), style: StrokeStyle(lineWidth: 1.6, lineJoin: .round))
+                let hz = now < 1000 ? "\(Int(now)) Hz" : String(format: "%.1f kHz", now / 1000)
+                ctx.draw(Text(hz).font(Theme.mono(7.5)).foregroundStyle(blue.opacity(0.9)), at: CGPoint(x: cells[1].maxX - 6, y: cells[1].minY + 8), anchor: .trailing)
+            }
+
+            // 3. The two envelopes: how the filter (blue) and the loudness (green) move over a note:
+            //    attack, decay, the level held while the key is down, release. The dot is the sounding note.
+            do {
+                let r = area(2)
+                // Short times would vanish next to long ones, so widths go by the square root of the time.
+                func widths(_ a: Float, _ d: Float, _ rel: Float) -> (CGFloat, CGFloat, CGFloat) { (CGFloat(sqrtf(a)), CGFloat(sqrtf(d)), CGFloat(sqrtf(rel))) }
+                let fw = widths(p.fA, p.fD, p.fR), aw = widths(p.aA, p.aD, p.aR)
+                let hold: CGFloat = 0.45
+                let total = max(fw.0 + fw.1 + fw.2, aw.0 + aw.1 + aw.2) + hold
+                func envelope(_ w: (CGFloat, CGFloat, CGFloat), sustain: Float, level: Float, stage: Int, color: Color) {
+                    let unit = r.width / total
+                    let x0 = r.minX, x1 = x0 + w.0 * unit, x2 = x1 + w.1 * unit, x3 = x2 + hold * unit, x4 = x3 + w.2 * unit
+                    func y(_ v: Float) -> CGFloat { r.maxY - CGFloat(v) * r.height }
+                    var line = Path()
+                    line.move(to: CGPoint(x: x0, y: y(0)))
+                    line.addLine(to: CGPoint(x: x1, y: y(1)))
+                    for i in 1...12 { let t = Float(i) / 12; line.addLine(to: CGPoint(x: x1 + (x2 - x1) * CGFloat(t), y: y(sustain + (1 - sustain) * expf(-4 * t)))) }
+                    line.addLine(to: CGPoint(x: x3, y: y(sustain)))
+                    for i in 1...12 { let t = Float(i) / 12; line.addLine(to: CGPoint(x: x3 + (x4 - x3) * CGFloat(t), y: y(sustain * expf(-4 * t)))) }
+                    ctx.stroke(line, with: .color(color), style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))
+                    guard e.watchActive, stage != 0 else { return }
+                    var dot = CGPoint(x: x0, y: y(level))
+                    switch stage {
+                    case 1: dot.x = x0 + (x1 - x0) * CGFloat(level)
+                    case 2:
+                        let span = max(0.0001, 1 - sustain)
+                        let t = level - sustain > span * 0.02 ? min(1, -logf(max(0.0001, (level - sustain) / span)) / 4) : 1
+                        dot.x = t >= 0.98 ? (x2 + x3) / 2 : x1 + (x2 - x1) * CGFloat(t)
+                    default:
+                        let t = min(1, -logf(max(0.0001, level / max(0.0001, sustain))) / 4)
+                        dot.x = x3 + (x4 - x3) * CGFloat(max(0, t))
+                    }
+                    ctx.fill(Path(ellipseIn: CGRect(x: dot.x - 3, y: dot.y - 3, width: 6, height: 6)), with: .color(.white))
+                    ctx.stroke(Path(ellipseIn: CGRect(x: dot.x - 4.5, y: dot.y - 4.5, width: 9, height: 9)), with: .color(color.opacity(0.7)), lineWidth: 1)
+                }
+                envelope(fw, sustain: p.fS, level: e.watchFenv, stage: e.watchFStage, color: blue)
+                envelope(aw, sustain: p.aS, level: e.watchAmp, stage: e.watchAmpStage, color: green)
+                ctx.draw(Text("filter").font(Theme.label(7)).foregroundStyle(blue.opacity(0.9)), at: CGPoint(x: cells[2].maxX - 30, y: cells[2].minY + 8), anchor: .trailing)
+                ctx.draw(Text("level").font(Theme.label(7)).foregroundStyle(green.opacity(0.9)), at: CGPoint(x: cells[2].maxX - 6, y: cells[2].minY + 8), anchor: .trailing)
+            }
+
+            // 4. What comes out, as it sounds: a few cycles of the newest note, held still on a rising crossing.
+            do {
+                let r = area(3)
+                let mixer = AppModel.shared.mixer
+                let mask = Mixer.synthScopeMask
+                let end = mixer.synthScopeAt
+                let period = e.watchActive && e.watchFreq > 20 ? Int(Float(mixer.sr) / e.watchFreq) : 400
+                let span = min(2400, max(240, period * 3))
+                var start = end - span - 8
+                // Back to the nearest place the wave rises through zero, so the picture does not run.
+                var back = 0
+                while back < min(1500, period * 2), !(mixer.synthScope[(start - 1) & mask] < 0 && mixer.synthScope[start & mask] >= 0) { start -= 1; back += 1 }
+                var line = Path()
+                let count = max(24, Int(r.width))
+                var loud: Float = 0
+                for i in 0..<count { loud = max(loud, abs(mixer.synthScope[(start + i * span / count) & mask])) }
+                // A quiet note is drawn larger so its shape can still be read; silence stays a flat line.
+                let gain = 0.92 / max(0.12, loud)
+                for i in 0..<count {
+                    let v = mixer.synthScope[(start + i * span / count) & mask] * gain
+                    let pt = CGPoint(x: r.minX + CGFloat(i) / CGFloat(count - 1) * r.width, y: r.midY - CGFloat(max(-1, min(1, v))) * r.height * 0.5)
+                    if i == 0 { line.move(to: pt) } else { line.addLine(to: pt) }
+                }
+                ctx.stroke(Path { $0.move(to: CGPoint(x: r.minX, y: r.midY)); $0.addLine(to: CGPoint(x: r.maxX, y: r.midY)) }, with: .color(Color.white.opacity(0.08)), lineWidth: 1)
+                ctx.stroke(line, with: .color(loud > 0.001 ? Color.white : Theme.faint), style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))
+            }
         }
     }
 }

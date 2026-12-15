@@ -143,6 +143,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         }
+        if args.contains("--hold") {
+            // Holds a low note on the synth, to look at its display while it sounds.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { AppModel.shared.mixer.synth.noteOn(45, velocity: 0.9) }
+        }
         if let spec = value("--carry") {
             // Holds a block in mid-drag over a point of another, to look at what is shown: --carry=pads,deckB,0.9,0.5
             let parts = spec.split(separator: ",").map(String.init)

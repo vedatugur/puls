@@ -36,6 +36,10 @@ enum Theme {
     static let radius: CGFloat = 12
     static let press = Animation.easeOut(duration: 0.1)
 
+    /// Blocks are panes of glass: what is behind them (the stage) shows through, blurred. Off with
+    /// `PULS_NOBLUR`, for measuring what the blur costs.
+    static let blur = ProcessInfo.processInfo.environment["PULS_NOBLUR"] == nil
+
     static func label(_ size: CGFloat = 9) -> Font { .system(size: size, weight: .semibold, design: .rounded) }
     static func mono(_ size: CGFloat, _ weight: Font.Weight = .medium) -> Font { .system(size: size, weight: weight, design: .monospaced) }
 }
@@ -331,6 +335,51 @@ struct Island<Content: View>: NSViewRepresentable {
     }
 }
 
+/// The back of a block: a pane of dark glass, lit from above. The stage behind it shows through
+/// blurred; a bright rim runs along the top edge and fades down the sides, a soft sheen lies under
+/// that rim, and the pane throws a shadow on what is behind it. Those four things are what make a
+/// flat rectangle read as a thick, lit object.
+struct GlassBack: View {
+    var radius: CGFloat = Theme.radius
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        ZStack {
+            if Theme.blur { shape.fill(.ultraThinMaterial) }
+            shape.fill(LinearGradient(colors: [Color(red: 0.11, green: 0.12, blue: 0.17).opacity(Theme.blur ? 0.56 : 0.78),
+                                               Color(red: 0.02, green: 0.024, blue: 0.04).opacity(Theme.blur ? 0.72 : 0.86)], startPoint: .top, endPoint: .bottom))
+            shape.fill(LinearGradient(stops: [.init(color: Color.white.opacity(0.11), location: 0), .init(color: .clear, location: 0.2)], startPoint: .top, endPoint: .bottom))
+        }
+        .overlay(shape.strokeBorder(LinearGradient(stops: [.init(color: Color.white.opacity(0.42), location: 0), .init(color: Color.white.opacity(0.10), location: 0.25),
+                                                           .init(color: Color.white.opacity(0.05), location: 0.8), .init(color: Color.white.opacity(0.16), location: 1)],
+                                                   startPoint: .top, endPoint: .bottom), lineWidth: 1))
+        .shadow(color: Color.black.opacity(0.5), radius: 9, y: 5)
+    }
+}
+
+/// The face of a button: a key lit from above. Off, it is a shallow raised key (lighter at the
+/// top, a bright top edge); pressed, the light turns over and it reads as pushed in; on, it is
+/// lit from inside in its colour with a gloss across the top half.
+struct KeyFace: View {
+    var on = false
+    var tint: Color = .white
+    var pressed = false
+    /// The colour of the rim while the key is off; none for a plain key.
+    var edge: Color?
+    var radius: CGFloat = 6
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let off = LinearGradient(colors: pressed ? [Color.white.opacity(0.07), Color.white.opacity(0.2)] : [Color.white.opacity(0.16), Color.white.opacity(0.045)],
+                                 startPoint: .top, endPoint: .bottom)
+        shape.fill(on ? AnyShapeStyle(tint) : AnyShapeStyle(off))
+            .overlay(shape.fill(LinearGradient(colors: [Color.white.opacity(on ? 0.42 : 0), .clear], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.6))))
+            .overlay(shape.strokeBorder(LinearGradient(colors: on ? [Color.white.opacity(0.85), tint.opacity(0.9)]
+                                                               : [Color.white.opacity(pressed ? 0.12 : 0.34), (edge ?? .white).opacity(edge == nil ? 0.08 : 0.4)],
+                                                       startPoint: .top, endPoint: .bottom), lineWidth: 1))
+    }
+}
+
 /// A translucent panel: the stage shows through it, dimmed enough to keep the controls readable.
 struct Panel<Content: View>: View {
     let title: String
@@ -358,8 +407,7 @@ struct Panel<Content: View>: View {
             content.boxed()
         }
         .padding(10)
-        .background(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).fill(Theme.panel))
-        .overlay(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(Theme.stroke, lineWidth: 1))
+        .background(GlassBack())
     }
 }
 
@@ -405,8 +453,10 @@ struct KnobFace: View {
                     .stroke(color, style: StrokeStyle(lineWidth: 3, lineCap: .round))
                     .shadow(color: color.opacity(0.9), radius: 3)
                 Circle()
-                    .fill(RadialGradient(colors: [Color(white: 0.26), Color(white: 0.06)], center: UnitPoint(x: 0.35, y: 0.3),
+                    .fill(RadialGradient(colors: [Color(white: 0.34), Color(white: 0.05)], center: UnitPoint(x: 0.35, y: 0.26),
                                          startRadius: 0, endRadius: size * 0.5))
+                    .overlay(Circle().strokeBorder(LinearGradient(colors: [Color.white.opacity(0.5), Color.white.opacity(0.02)], startPoint: .top, endPoint: .bottom), lineWidth: 1))
+                    .shadow(color: Color.black.opacity(0.65), radius: 2.5, y: 2.5)
                     .padding(size * 0.15)
                 Capsule().fill(Color.white).frame(width: 2, height: size * 0.17)
                     .offset(y: -size * 0.21)
@@ -480,9 +530,10 @@ struct VFaderFace: View {
                         .frame(maxWidth: .infinity)
                 }
                 RoundedRectangle(cornerRadius: 4)
-                    .fill(LinearGradient(colors: [Color(white: 0.38), Color(white: 0.14)], startPoint: .top, endPoint: .bottom))
+                    .fill(LinearGradient(colors: [Color(white: 0.46), Color(white: 0.2), Color(white: 0.11)], startPoint: .top, endPoint: .bottom))
                     .overlay(Rectangle().fill(color).frame(height: 2).shadow(color: color, radius: 3))
-                    .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Color.white.opacity(0.25), lineWidth: 1))
+                    .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(LinearGradient(colors: [Color.white.opacity(0.6), Color.white.opacity(0.08)], startPoint: .top, endPoint: .bottom), lineWidth: 1))
+                    .shadow(color: Color.black.opacity(0.6), radius: 3, y: 3)
                     .frame(width: w, height: cap)
                     .offset(y: y)
             }
@@ -602,8 +653,7 @@ struct PadStyle: ButtonStyle {
         let pressed = configuration.isPressed
         configuration.label
             .foregroundStyle(on ? Color.black : Theme.text)
-            .background(RoundedRectangle(cornerRadius: 6).fill(on ? tint : Color.white.opacity(pressed ? 0.24 : 0.08)))
-            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(on ? tint : tint.opacity(0.35), lineWidth: 1))
+            .background(KeyFace(on: on, tint: tint, pressed: pressed, edge: tint))
             .shadow(color: on ? tint.opacity(0.75) : .clear, radius: 6)
             .scaleEffect(pressed ? 0.96 : 1)
             .animation(Theme.press, value: pressed)
@@ -626,8 +676,7 @@ struct Chip: View {
                 .padding(.horizontal, 7)
                 .frame(maxHeight: .infinity)
                 .frame(minWidth: 22)
-                .background(RoundedRectangle(cornerRadius: 6).fill(on ? tint : Color.white.opacity(0.08)))
-                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(on ? tint : Color.white.opacity(0.16), lineWidth: 1))
+                .background(KeyFace(on: on, tint: tint))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -779,8 +828,7 @@ struct MenuChip: View {
     var body: some View {
         Text(text + " ▾").font(Theme.label(9.5)).lineLimit(1).foregroundStyle(Theme.text)
             .padding(.horizontal, 7).frame(maxHeight: .infinity).frame(minWidth: 22)
-            .background(RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(0.08)))
-            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.white.opacity(0.16), lineWidth: 1))
+            .background(KeyFace())
             .contentShape(Rectangle())
     }
 }

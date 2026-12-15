@@ -52,6 +52,59 @@ enum SelfTest {
         return 0
     }
 
+    /// Performs the built-in show offline, writes it to a WAV and prints the level of each two-bar stretch.
+    static func renderShow(to url: URL) -> Int32 {
+        let app = AppModel.shared
+        let mixer = app.mixer
+        let sr = mixer.sr
+        let block = 128
+        let l = allocFloats(block), r = allocFloats(block)
+        let settings: [String: Any] = [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: sr, AVNumberOfChannelsKey: 2,
+                                       AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false]
+        guard let file = try? AVAudioFile(forWriting: url, settings: settings),
+              let buf = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(block)),
+              let ch = buf.floatChannelData else { print("yazılamadı"); return 1 }
+        let started = Date()
+        Show.shared.startNow()
+        let sectionFrames = Int(8 * sr * 60 / ShowStems.bpm)
+        var sum = 0.0, peak: Float = 0, limit: Float = 0, inSection = 0, section = 0, blocks = 0
+        var tail = 0
+        var bad = false
+        var drift = 0.0
+        var chPeak: [Float] = [0, 0, 0]
+        while tail < Int(1.5 * sr) / block {
+            app.decks[0].tick(); app.decks[1].tick()
+            Show.shared.tick(elapsed: Double(block) / sr)
+            mixer.render(block, l, r, cueL: nil, cueR: nil)
+            for i in 0..<block {
+                if !l[i].isFinite || !r[i].isFinite { bad = true }
+                sum += Double(l[i] * l[i] + r[i] * r[i]) * 0.5
+                peak = max(peak, abs(l[i]), abs(r[i]))
+            }
+            limit = max(limit, mixer.limiting)
+            for c in 0..<3 { chPeak[c] = max(chPeak[c], mixer.strips[c].peak * mixer.strips[c].fader * mixer.strips[c].fader) }
+            if Show.shared.currentBeat > 96.5, mixer.decks[0].playing, mixer.decks[1].playing {
+                drift = max(drift, abs(mixer.decks[0].position - mixer.decks[1].position))
+            }
+            memcpy(ch[0], l, block * 4); memcpy(ch[1], r, block * 4)
+            buf.frameLength = AVAudioFrameCount(block)
+            try? file.write(from: buf)
+            inSection += block; blocks += 1
+            if inSection >= sectionFrames {
+                let rms = 10 * log10(max(1e-12, sum / Double(inSection)))
+                print(String(format: "bar %2d-%2d  rms %6.1f dB  tepe %.2f  limiter %%%2.0f   davul %.2f  melodi %.2f  synth %.2f",
+                             section * 2 + 1, section * 2 + 2, rms, peak, limit * 100, chPeak[0], chPeak[1], chPeak[2]))
+                sum = 0; peak = 0; limit = 0; inSection = 0; section += 1
+                chPeak = [0, 0, 0]
+            }
+            if !Show.shared.running { tail += 1 }
+            if blocks > Int(120 * sr) / block { print("bitmedi"); return 1 }
+        }
+        print(String(format: "%.1f s ses, %.1f s'de çizildi; drop sonrası deck farkı en çok %.1f örnek%@",
+                     Double(blocks * block) / sr, Date().timeIntervalSince(started), drift, bad ? "; SAYI HATASI" : ""))
+        return bad ? 1 : 0
+    }
+
     /// Loads files the way a deck does and prints what analysis finds.
     static func analyze(_ paths: [String]) -> Int32 {
         var bad: Int32 = 0
@@ -172,6 +225,16 @@ enum SelfTest {
         check("sync phase", abs(e) < 0.01, String(format: "faz farkı %.4f vuruş", e))
         check("master output", !bad && peak > 0.2 && peak <= 0.96, "tepe \(peak)")
         check("master clock", mixer.masterDeck == 0 && abs(Double(mixer.clock.bpm) - anA.bpm) < 0.01, "master deck \(mixer.masterDeck), \(mixer.clock.bpm) BPM")
+
+        // 4b. A jump and a sync request in the same moment: the deck must land on the other deck's beat.
+        mixer.decks[1].seek(sr * 7.1)
+        mixer.decks[1].phaseSyncRequest = true
+        for _ in 0..<40 { mixer.render(block, l, r, cueL: nil, cueR: nil) }
+        let qa = mixer.decks[0].beatPhase(at: mixer.decks[0].position) ?? 0
+        let qb = mixer.decks[1].beatPhase(at: mixer.decks[1].position) ?? 0
+        var e2 = qa - qb
+        if e2 > 0.5 { e2 -= 1 } else if e2 < -0.5 { e2 += 1 }
+        check("sync after jump", abs(e2) < 0.01, String(format: "faz farkı %.4f vuruş", e2))
 
         // 5. Loop: the position stays inside the loop.
         let dl = mixer.decks[0]

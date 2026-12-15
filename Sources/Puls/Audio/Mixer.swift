@@ -233,7 +233,10 @@ final class Mixer {
             }
             var e = po - pd
             if e > 0.5 { e -= 1 } else if e < -0.5 { e += 1 }
-            if d.phaseSyncRequest {
+            if d.seekPending {
+                // The deck is about to jump; its phase is only worth measuring once it has landed.
+                d.syncTrim = 0
+            } else if d.phaseSyncRequest {
                 d.phaseSyncRequest = false
                 d.pendingShift = e * d.beatLength
                 d.syncTrim = 0

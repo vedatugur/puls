@@ -13,12 +13,15 @@ Ekranın kendisi sahnedir: her düğme, tuş ve ses, arkadaki görsele ışık o
 open build/Puls.app
 ```
 
-Müzik dosyası olmadan denemek için deck başlığındaki **DEMO PARÇA**'ya bas, ya da uygulamayı
-kendi kendine çalan küçük bir gösteriyle aç:
+Müzik dosyası olmadan denemek için üst çubuktaki **▶ GÖSTERİ**'ye bas: uygulama bir dakikalık
+bir melodic techno parçasını kendi deck'leri, synth'i ve efektleriyle çalar; düğmeler ekranda
+kendiliğinden döner. Aynısını açılışta başlatmak için:
 
 ```bash
-open build/Puls.app --args --demo
+open build/Puls.app --args --show
 ```
+
+Deck başlığındaki **DEMO PARÇA** ise deck'e kısa bir döngü yükler, gerisini sen çalarsın.
 
 Gerekenler: macOS 15 ya da üstü, Xcode komut satırı araçları. Dışarıdan hiçbir kütüphane yok.
 
@@ -73,6 +76,12 @@ key lock'un perdeyi koruması, sync fazı, loop, synth, arpej, on efekt, giriş 
 ```
 
 Üç sahneyi pencere açmadan PNG olarak çizer.
+
+```bash
+.build/release/Puls --render-show build/gosteri.wav
+```
+
+Gösteriyi hoparlörsüz çalıp dosyaya yazar; iki ölçüde bir ses seviyesini ve kanalların dengesini basar.
 
 ```bash
 swift test

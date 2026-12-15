@@ -165,6 +165,15 @@ final class DeckModel {
         }
     }
 
+    /// Puts a track written in code on the deck, with a tempo that is known rather than guessed.
+    func installStem(_ t: TrackBuffer, title: String, bpm: Double) {
+        loadToken += 1
+        var an = TrackLoader.analyze(t)
+        an.bpm = bpm
+        an.gridOffset = 0
+        install(t, an, url: nil, title: title, artist: "Puls")
+    }
+
     private func readTags(_ url: URL, token: Int) async {
         let asset = AVURLAsset(url: url)
         guard let items = try? await asset.load(.commonMetadata) else { return }

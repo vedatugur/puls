@@ -14,6 +14,9 @@ struct PulsApp: App {
         if let i = args.firstIndex(of: "--analyze"), i + 1 < args.count {
             exit(SelfTest.analyze(Array(args[(i + 1)...])))
         }
+        if let i = args.firstIndex(of: "--render-show"), i + 1 < args.count {
+            exit(SelfTest.renderShow(to: URL(fileURLWithPath: args[i + 1])))
+        }
         if let i = args.firstIndex(of: "--shots"), i + 1 < args.count {
             let dir = URL(fileURLWithPath: args[i + 1])
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -40,6 +43,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         AppModel.shared.io.muted = args.contains("--mute")
         AppModel.shared.start()
         if args.contains("--demo") { runDemo() }
+        if args.contains("--show") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { Show.shared.start() }
+        }
     }
 
     /// Loads the built-in loops and starts a small performance, to see the app alive at a glance.

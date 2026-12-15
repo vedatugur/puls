@@ -90,6 +90,9 @@ final class Deck {
         _ = old
     }
 
+    /// A jump has been asked for and the audio thread has not made it yet.
+    var seekPending: Bool { seekTo >= 0 }
+
     func seek(_ pos: Double) {
         seekTo = max(0, pos)
         ended = false

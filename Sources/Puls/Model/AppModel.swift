@@ -1,6 +1,7 @@
 import Foundation
 import AVFoundation
 import AppKit
+import QuartzCore
 import Observation
 
 private func dbText(_ db: Float) -> String { db <= -35 ? "KILL" : String(format: "%+.1f dB", db) }
@@ -332,6 +333,8 @@ final class AppModel {
     @ObservationIgnored private(set) var record: Trigger!
     @ObservationIgnored private(set) var sceneButtons: [Trigger] = []
     @ObservationIgnored private(set) var hideUI: Trigger!
+    @ObservationIgnored private(set) var showButton: Trigger!
+    @ObservationIgnored private var lastTick = CACurrentMediaTime()
 
     var tab: Tab = .library
     var recording = false
@@ -371,6 +374,7 @@ final class AppModel {
             Trigger("stage.scene\(i + 1)", StageModel.sceneNames[i], .stage) { [unowned self] in self.stage.scene = i; self.saveSoon() }
         }
         hideUI = Trigger("stage.hideUI", "ARAYÜZÜ GİZLE", .stage) { [unowned self] in self.stage.uiVisible.toggle() }
+        showButton = Trigger("show.run", "GÖSTERİ", .stage) { Show.shared.toggle() }
     }
 
     // MARK: Startup
@@ -390,7 +394,11 @@ final class AppModel {
     }
 
     private func tick() {
+        let now = CACurrentMediaTime()
+        let elapsed = min(0.25, now - lastTick)
+        lastTick = now
         decks.forEach { $0.tick() }
+        Show.shared.tick(elapsed: elapsed)
         if recording != mixer.recorder.recording { recording = mixer.recorder.recording }
         if dirty && Date().timeIntervalSince(lastSave) > 4 { saveNow() }
     }

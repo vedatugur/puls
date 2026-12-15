@@ -143,6 +143,8 @@ struct TopBar: View {
                 }
             }
             .frame(height: 24)
+            Pad(trigger: app.showButton, label: app.showButton.isOn ? "■ GÖSTERİ" : "▶ GÖSTERİ", tint: .white).frame(width: 82, height: 24)
+                .help("Uygulama bir dakikalık bir parçayı kendi kendine çalar")
             Pad(trigger: app.hideUI, label: "GİZLE").frame(width: 54, height: 24).help("Arayüzü gizle, sahne tam ekran kalsın (Tab)")
             Chip(text: app.stage.stageWindowOpen ? "2. EKRAN AÇIK" : "2. EKRAN", on: app.stage.stageWindowOpen, tint: Zone.stage.color) {
                 StageWindow.shared.toggle()

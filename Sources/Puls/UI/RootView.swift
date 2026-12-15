@@ -119,7 +119,7 @@ final class Keys {
     private static let triggers: [UInt16: String] = [
         18: "deckA.play", 19: "deckA.cue", 20: "deckA.sync", 21: "deckA.loop",
         26: "deckB.play", 28: "deckB.cue", 25: "deckB.sync", 29: "deckB.loop",
-        48: "stage.hideUI",
+        48: "stage.hideUI", 9: "stage.backdrop",
     ]
 
     func install() {
@@ -335,7 +335,8 @@ struct RootView: View {
             let scale = min(1, geo.size.width / RootView.designWidth)
             let design = CGSize(width: geo.size.width / scale, height: geo.size.height / scale)
             ZStack {
-                if Debug.noStage { Color.black } else { StageView(behindControls: true) }
+                // With the controls up, the visuals behind them can be switched off (V); hidden controls always show the stage.
+                if Debug.noStage || (app.stage.uiVisible && !app.stage.backdrop) { Color.black } else { StageView(behindControls: true) }
                 if app.stage.uiVisible {
                     surface(design)
                         .boxed()

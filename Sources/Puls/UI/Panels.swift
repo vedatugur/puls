@@ -135,8 +135,9 @@ struct FXUnitView: View {
                 .menuIndicator(.hidden)
                 .frame(height: 20)
                 .background(RoundedRectangle(cornerRadius: 6).fill(Theme.well))
-                .help("Efekti değiştir")
-                Pad(trigger: slot.on, label: "ON").frame(height: 22)
+                .help(slot.type.hint + " Tıkla: başka bir efekt seç.")
+                Pad(trigger: slot.on, label: slot.type == .beatRepeat ? "TUT" : "ON").frame(height: 22)
+                    .help(slot.type == .beatRepeat ? "Açınca son dilimi yakalayıp tekrarlar, kapatınca müzik kaldığı yerden sürer" : "Bu efekti aç ya da kapat")
             }
             .frame(width: 60)
             Knob(param: slot.amount, size: 32, label: "AMOUNT")

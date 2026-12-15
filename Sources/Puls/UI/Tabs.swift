@@ -77,11 +77,13 @@ struct BrowserView: View {
 
     private var header: some View {
         HStack(spacing: 6) {
-            column("PARÇA", .title)
-            column("SANATÇI", .artist)
-            column("BPM", .bpm, width: 48, alignment: .trailing)
-            column("KEY", .key, width: 34, alignment: .trailing)
-            column("SÜRE", .duration, width: 40, alignment: .trailing)
+            column("PARÇA", .title).padding(.leading, 9)
+            column("SANATÇI", .artist, width: 92)
+            column("BPM", .bpm, width: 44, alignment: .trailing)
+            column("TON", .key, width: 62, alignment: .leading)
+            Text("İŞARET").font(Theme.label(8.5)).tracking(0.8).foregroundStyle(Theme.faint).frame(width: 50, alignment: .leading)
+                .help("Parçada kayıtlı hot cue'lar, deck'teki renkleriyle. Sarı çizgi: vuruş ızgarası elle düzeltilmiş.")
+            column("SÜRE", .duration, width: 36, alignment: .trailing)
             Color.clear.frame(width: 44, height: 1)
         }
         .padding(.horizontal, 6)
@@ -89,13 +91,47 @@ struct BrowserView: View {
 
     private func row(_ t: LibTrack) -> some View {
         let isSel = selected == t.id
+        let meta = app.store.tracks[t.id]
+        // What is playing now: tracks in a key that mixes with it, at a tempo near it, are marked.
+        let playing = app.decks.first { $0.playing && $0.loaded }
+        let inKey = playing.map { !$0.key.isEmpty && !t.key.isEmpty && Camelot.compatible($0.key, t.key) && $0.url?.path != t.id } ?? false
+        let inTempo = playing.map { $0.deck.effectiveBPM > 0 && t.bpm > 0 && abs(t.bpm / $0.deck.effectiveBPM - 1) < 0.06 } ?? false
         return HStack(spacing: 6) {
-            Text(t.title).font(Theme.label(10.5)).foregroundStyle(Theme.text).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-            Text(t.artist).font(Theme.label(10.5)).foregroundStyle(Theme.dim).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-            Text(t.bpm > 0 ? String(format: "%.1f", t.bpm) : "").font(Theme.mono(10)).foregroundStyle(Theme.dim).frame(width: 48, alignment: .trailing)
-            Text(t.key).font(Theme.mono(10)).foregroundStyle(Theme.dim).frame(width: 34, alignment: .trailing)
+            HStack(spacing: 4) {
+                Circle().fill(inKey ? Color.green : Color.clear).frame(width: 5, height: 5)
+                    .help(inKey ? "Çalan parçayla uyumlu tonda" : "")
+                Text(t.title).font(Theme.label(10.5)).foregroundStyle(Theme.text).lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Text(t.artist).font(Theme.label(10.5)).foregroundStyle(Theme.dim).lineLimit(1).frame(width: 92, alignment: .leading)
+            Text(t.bpm > 0 ? String(format: "%.1f", t.bpm) : "…").font(Theme.mono(10))
+                .foregroundStyle(t.bpm <= 0 ? Theme.faint : (inTempo ? Color.green : Theme.dim)).frame(width: 44, alignment: .trailing)
+                .help(t.bpm <= 0 ? "Tempo henüz bulunmadı" : (inTempo ? "Çalan parçanın temposuna yakın (%6 içinde)" : "Tempo"))
+            // The key: its place on the wheel as a colour, its wheel name, and its note name.
+            HStack(spacing: 4) {
+                if let hue = Camelot.hue(t.key) {
+                    Text(t.key).font(Theme.mono(9.5, .bold)).foregroundStyle(.black)
+                        .frame(width: 27, height: 15)
+                        .background(RoundedRectangle(cornerRadius: 4).fill(Color(hue: hue, saturation: Camelot.parse(t.key)?.minor == true ? 0.55 : 0.75, brightness: 1)))
+                    Text(Camelot.name(t.key)).font(Theme.label(9.5)).foregroundStyle(Theme.dim).lineLimit(1)
+                } else {
+                    Text(t.bpm > 0 ? "—" : "…").font(Theme.mono(10)).foregroundStyle(Theme.faint)
+                }
+            }
+            .frame(width: 62, alignment: .leading)
+            .help(Camelot.parse(t.key) == nil ? "Ton henüz bulunmadı" : "\(t.key) = \(Camelot.name(t.key)). Aynı renk ve komşu renkler birbiriyle uyumlu karışır.")
+            // The marks kept with the track: its hot cues in their colours, and whether its grid was corrected.
+            HStack(spacing: 2) {
+                if let cues = meta?.cues {
+                    ForEach(0..<min(8, cues.count), id: \.self) { i in
+                        if cues[i] != nil { Circle().fill(CueColors.all[i]).frame(width: 5, height: 5) }
+                    }
+                }
+                if meta?.edited == true { Rectangle().fill(Color.yellow).frame(width: 2, height: 9).padding(.leading, 1) }
+            }
+            .frame(width: 50, alignment: .leading)
             Text(t.duration > 0 ? String(format: "%d:%02d", Int(t.duration) / 60, Int(t.duration) % 60) : "")
-                .font(Theme.mono(10)).foregroundStyle(Theme.faint).frame(width: 40, alignment: .trailing)
+                .font(Theme.mono(10)).foregroundStyle(Theme.faint).frame(width: 36, alignment: .trailing)
             HStack(spacing: 2) {
                 Chip(text: "A", tint: Zone.deckA.color) { app.load(t.url, deck: 0) }.help("Deck A'ya yükle")
                 Chip(text: "B", tint: Zone.deckB.color) { app.load(t.url, deck: 1) }.help("Deck B'ye yükle")
@@ -109,7 +145,6 @@ struct BrowserView: View {
         .onTapGesture(count: 2) { app.load(t.url) }
         .simultaneousGesture(TapGesture().onEnded { selected = t.id })
         .draggable(t.url)
-        .help("Çift tık: boş deck'e yükler. Bir deck'in üstüne de sürükleyebilirsin.")
     }
 }
 
@@ -178,6 +213,8 @@ struct StagePanel: View {
                 Text(stage.autoBars == 0 ? "sahne sabit kalır" : "ölçüde bir değişir")
                     .font(.system(size: 9.5, weight: .medium)).foregroundStyle(Theme.dim).lineLimit(1)
                 Spacer(minLength: 0)
+                Pad(trigger: app.backdropButton, label: stage.backdrop ? "ARKA GÖRSEL AÇIK" : "ARKA GÖRSEL KAPALI").frame(width: 124)
+                    .help("Kontrollerin arkasındaki görseli aç ya da kapat (V tuşu). Kapalıyken düğmeler düz siyahın üstünde durur; ayrı ekran ve GİZLE etkilenmez.")
             }
             .frame(height: 22)
 
@@ -404,6 +441,7 @@ struct SettingsPanel: View {
                 shortcut("←  →", "Crossfader")
                 shortcut("[  ]", "Önceki / sonraki sahne")
                 shortcut("Tab", "Arayüzü gizle / göster")
+                shortcut("V", "Kontrollerin arkasındaki görseli aç / kapat")
                 shortcut("Esc", "Yazı alanından çık: klavye yeniden synth'i çalar")
                 shortcut("⌘S   ⌘↩", "KOD: kaydet / başlat")
                 shortcut("iki parmakla kaydır", "İmlecin altındaki düğmeyi ya da fader'ı çevirir")

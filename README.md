@@ -166,6 +166,24 @@ Script'ten: `drums.kit('Sert')`, `drums.sound('hat', 'Metalik')`.
 çalarken bekler) ve bir kez bulunduktan sonra saklanır. Bir satıra çift tık boş deck'e yükler; A ve B
 düğmeleri deck'i seçer; satırı deck'in üstüne de sürükleyebilirsin.
 
+Her satırda tonun rengi ve adı (8A = Am; aynı ve komşu renkler uyumlu karışır), parçanın hot cue'ları
+kendi renkleriyle ve ızgarası elle düzeltildiyse sarı bir çizgi görünür. Bir deck çalarken uyumlu
+tondaki parçaların başında yeşil nokta olur, yakın tempolu parçaların BPM'i yeşil yazar.
+
+## Vuruş ızgarasını düzeltmek
+
+Analiz vuruşları yanlış yere koyduysa deck'teki **IZGARAYI DÜZELT**'e bas. Dalga formunu sürüklemek
+artık parçayı değil çizgileri kaydırır ve her vuruş numarasını gösterir (sarı 1 ölçü başı).
+**1 BURADA** iğnenin durduğu yeri ölçü başı yapar, **◀1 / 1▶** ölçü başını bir vuruş kaydırır,
+**BPM − / +** tempoyu 0,01 adımla düzeltir (iğnenin altındaki vuruş yerinde kalır), **SIFIRLA** analize
+döner. Düzeltme parçayla birlikte saklanır.
+
+## Kısa notlar
+
+- **V** tuşu ve SAHNE sekmesindeki düğme, kontrollerin arkasındaki görseli açıp kapatır.
+- **REPEAT** efekti: açtığın anda son çalınan dilimi yakalar ve kapatana kadar tekrar eder; TIME dilimin
+  uzunluğu, AMOUNT ne kadar duyulacağı. Her efektin ne yaptığı, adının üstünde bekleyince yazar.
+
 ## Hareketli parçalar nasıl çizilir
 
 Dalga formu, metre, düğme yüzü gibi sık yenilenen her parça bir "ada"dır: arayüzdeki yeri yalnızca bir

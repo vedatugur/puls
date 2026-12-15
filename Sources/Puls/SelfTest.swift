@@ -531,6 +531,39 @@ enum SelfTest {
             check("fx \(type.name)", !fxBad && worst < 8, "tepe \(String(format: "%.2f", worst))")
         }
 
+        // The repeat: while off it listens, and ON repeats the slice that just went by, with the
+        // slice's period, instead of silence.
+        do {
+            let unit = FXUnit(sr: Float(sr), defaults: [.beatRepeat, .filter, .filter])
+            unit.setAssigned(0, true)
+            unit.slots[0].amount = 1
+            unit.slots[0].param = 0.3          // 1/8
+            var clock = BeatClock()
+            clock.sr = Float(sr); clock.bpm = 120; clock.beatsPerSample = 120.0 / 60 / sr
+            let slice = Int(0.5 * 60 / 120 * sr)
+            var out: [Float] = []
+            var phase: Float = 0
+            func run(_ blocks: Int, on: Bool, keep: Bool) {
+                unit.slots[0].on = on
+                for _ in 0..<blocks {
+                    // A tone that glides upward, so every moment sounds different from every other.
+                    for i in 0..<block { phase += (200 + Float(out.count + i) * 0.01) / Float(sr); l[i] = sinf(2 * .pi * phase) * 0.5; r[i] = l[i] }
+                    unit.process(channel: 0, l, r, block, clock: clock)
+                    clock.beat += Double(block) * clock.beatsPerSample
+                    if keep { for i in 0..<block { out.append(l[i]) } }
+                }
+            }
+            run(Int(sr) / block, on: false, keep: false)
+            run(slice * 3 / block, on: true, keep: true)
+            var energy: Float = 0, difference: Float = 0
+            for i in slice..<(slice * 2) where i + slice < out.count {
+                energy += out[i] * out[i]
+                difference += (out[i] - out[i + slice]) * (out[i] - out[i + slice])
+            }
+            check("fx repeat repeats what was playing", energy > 100 && difference < energy * 0.02,
+                  String(format: "enerji %.0f, bir dilim sonrasıyla fark %.1f", energy, difference))
+        }
+
         // 8. Input strip.
         let strip = InputStrip(sr: Float(sr))
         strip.monitor = true; strip.drive = 0.7; strip.compAmount = 0.5

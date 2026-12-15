@@ -118,6 +118,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 if let i = DrumKit.kits.firstIndex(where: { $0.name.lowercased() == name.lowercased() }) { AppModel.shared.pads.setKit(i) }
             }
         }
+        if args.contains("--gridedit") { DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { AppModel.shared.decks[0].gridEdit = true; AppModel.shared.decks[0].zoom = 4 } }
         if args.contains("--learn") { DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { AppModel.shared.midi.learning = true } }
         if args.contains("--codewin") { DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { AppModel.shared.codeExpanded = true } }
         if args.contains("--allpads") { DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { AppModel.shared.seq.allPads = true } }
@@ -157,6 +158,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
                 AppModel.shared.tutor.show("İlk kez mi? ▶ ÖĞRETİCİ dört dakikada bütün masayı çalarak gösterir.", target: "show.tutorial", seconds: 9)
             }
+        }
+        // The search field would otherwise take the keyboard as the window opens, and the keys would type
+        // into it instead of playing the synth.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
+            NSApp.windows.forEach { $0.makeFirstResponder(nil) }
+            AppModel.shared.typing = false
         }
         if args.contains("--tutorial") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { AppModel.shared.toggleShow(DefaultScripts.tutorialName) }

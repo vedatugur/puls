@@ -350,6 +350,7 @@ final class AppModel {
     @ObservationIgnored private(set) var record: Trigger!
     @ObservationIgnored private(set) var sceneButtons: [Trigger] = []
     @ObservationIgnored private(set) var hideUI: Trigger!
+    @ObservationIgnored private(set) var backdropButton: Trigger!
     @ObservationIgnored private(set) var showButton: Trigger!
     @ObservationIgnored private(set) var tutorialButton: Trigger!
     @ObservationIgnored private var lastTick = CACurrentMediaTime()
@@ -394,6 +395,11 @@ final class AppModel {
             Trigger("stage.scene\(i + 1)", StageModel.sceneNames[i], .stage) { [unowned self] in self.stage.scene = i; self.saveSoon() }
         }
         hideUI = Trigger("stage.hideUI", "ARAYÜZÜ GİZLE", .stage) { [unowned self] in self.stage.uiVisible.toggle() }
+        backdropButton = Trigger("stage.backdrop", "ARKA GÖRSEL", .stage) { [unowned self] in
+            self.stage.backdrop.toggle()
+            self.backdropButton.isOn = self.stage.backdrop
+        }
+        backdropButton.isOn = stage.backdrop
         showButton = Trigger("show.run", "GÖSTERİ", .stage) { [unowned self] in self.toggleShow() }
         tutorialButton = Trigger("show.tutorial", "ÖĞRETİCİ", .stage) { [unowned self] in self.toggleShow(DefaultScripts.tutorialName) }
     }

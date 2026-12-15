@@ -21,6 +21,22 @@ enum FXType: Int, CaseIterable, Codable {
     }
 
     /// What the secondary knob does for this effect.
+    /// One sentence on what the effect does and what its two knobs are, for the tooltip.
+    var hint: String {
+        switch self {
+        case .filter: "FILTER: sesi kısar. AMOUNT ortada kapalıdır; sola alçak geçiren (boğuk), sağa yüksek geçiren (ince). RESO kesim noktasını vurgular."
+        case .delay: "DELAY: sesi tempoya kilitli yankılatır. AMOUNT yankının miktarı, TIME aralığı."
+        case .reverb: "REVERB: sese mekân verir. AMOUNT miktarı, SIZE odanın büyüklüğü."
+        case .flanger: "FLANGER: jet gibi süpüren bir ses. AMOUNT miktarı, diğer düğme süpürme hızı."
+        case .phaser: "PHASER: dönen, dalgalanan bir ses. AMOUNT miktarı, RATE hızı."
+        case .chorus: "CHORUS: sesi kalınlaştırır ve yayar. AMOUNT miktarı, diğer düğme hızı."
+        case .gater: "GATER: sesi tempoya kilitli kesip açar. AMOUNT ne kadar keseceği, TIME hızı."
+        case .crush: "CRUSH: sesi kırıp eski bir makine gibi yapar. AMOUNT miktarı, diğer düğme kırılma derecesi."
+        case .beatRepeat: "REPEAT (kekeleme): ON'a bastığın anda son çalınan dilimi yakalar ve OFF'a kadar tekrar tekrar çalar. TIME dilimin uzunluğu (1/4 - 1/32), AMOUNT tekrarın ne kadar duyulacağı. Yükselişlerde ve geçişlerde kullanılır."
+        case .drive: "DRIVE: sesi bozup sertleştirir. AMOUNT miktarı, diğer düğme tonu."
+        }
+    }
+
     var paramName: String {
         switch self {
         case .filter: "RESO"
@@ -168,6 +184,8 @@ final class FXProcessor {
     private var gate: Float = 1
     private var holdL: Float = 0, holdR: Float = 0, holdCount: Float = 0
     private var repOn = false, repStart = 0, repLen = 1, repPos = 0
+    /// How many samples in a row the repeat has taken in while waiting; it needs a slice's worth before it can repeat.
+    private var heard = 0
     private var toneL: Float = 0, toneR: Float = 0
 
     init(sr: Float) {
@@ -185,7 +203,19 @@ final class FXProcessor {
         svfL.reset(); svfR.reset()
         for i in 0..<6 { apL[i] = 0; apR[i] = 0 }
         phFbL = 0; phFbR = 0; fbLpL = 0; fbLpR = 0
-        repOn = false; holdCount = 0; toneL = 0; toneR = 0; gate = 1
+        repOn = false; holdCount = 0; toneL = 0; toneR = 0; gate = 1; heard = 0
+    }
+
+    /// A repeat that is switched off still takes in what passes, so that pressing ON repeats the
+    /// last slice of what was actually playing rather than silence or something old.
+    func listen(_ l: UnsafeMutablePointer<Float>, _ r: UnsafeMutablePointer<Float>, _ n: Int) {
+        if current != .beatRepeat { current = .beatRepeat; reset() }
+        repOn = false
+        for i in 0..<n {
+            dl[w] = l[i]; dr[w] = r[i]
+            w = (w + 1) & FXProcessor.mask
+        }
+        heard = min(FXProcessor.size, heard + n)
     }
 
     @inline(__always) private func tap(_ buf: UnsafeMutablePointer<Float>, _ delay: Float) -> Float {
@@ -342,13 +372,19 @@ final class FXProcessor {
             }
 
         case .beatRepeat:
+            // Switching the slot on catches the slice that just went by and repeats it until the slot is
+            // switched off. While it is off the unit keeps listening (see `listen`), so the slice is
+            // there the moment ON is pressed. AMOUNT is how much of the repeat is heard, TIME its length.
             let beats = FXTables.repeatBeats[FXTables.step(param, FXTables.repeatBeats.count)]
             let len = max(64, min(FXProcessor.size / 2, Int(beats * 60 / max(clock.bpm, 30) * sr)))
             for i in 0..<n {
                 let a = amt.next(amount)
+                // With AMOUNT at nothing the slot only listens, so a script can leave it on and bring the
+                // repeat in by raising AMOUNT. And with nothing heard yet (the unit was only just switched
+                // in) a slice is taken first, then repeated.
                 let engaged = amount > 0.05
-                if engaged && !repOn { repOn = true; repStart = w - len; repPos = 0; repLen = len }
-                if !engaged && repOn && a < 0.02 { repOn = false }
+                if engaged && !repOn && heard >= len { repOn = true; repStart = w - len; repPos = 0; repLen = len }
+                if !engaged && repOn && a < 0.02 { repOn = false; heard = 0 }
                 if repOn {
                     repLen = len
                     if repPos >= repLen { repPos = 0 }
@@ -362,6 +398,7 @@ final class FXProcessor {
                 } else {
                     dl[w] = l[i]; dr[w] = r[i]
                     w = (w + 1) & mask
+                    heard = min(FXProcessor.size, heard + 1)
                 }
             }
 
@@ -431,6 +468,9 @@ final class FXUnit {
     /// Processes one channel in place if this unit is assigned to it.
     func process(channel: Int, _ l: UnsafeMutablePointer<Float>, _ r: UnsafeMutablePointer<Float>, _ n: Int, clock: BeatClock) {
         guard on, assign[channel] else { return }
+        for s in 0..<FXUnit.slotCount where !slots[s].on && slots[s].type == .beatRepeat {
+            procs[channel * FXUnit.slotCount + s]?.listen(l, r, n)
+        }
         let anyOn = slots[0].on || slots[1].on || slots[2].on
         guard anyOn else { return }
         let bytes = n * MemoryLayout<Float>.size

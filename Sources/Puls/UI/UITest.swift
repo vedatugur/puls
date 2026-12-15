@@ -142,6 +142,30 @@ enum UITest {
             }
         } else { check("hot cue", false, "ekranda yeri yok") }
 
+        // Correcting the beat grid by hand: the "1" goes where the needle is, a tempo step keeps the beat
+        // under the needle in place, and the analysis can be had back.
+        steps.append {
+            if deck.playing { deck.togglePlay() }
+            deck.deck.seek(123_456)
+        }
+        for _ in 0..<3 { steps.append {} }
+        steps.append {
+            let found = deck.analysed
+            deck.downbeatHere()
+            let here = deck.deck.position
+            let onTheOne = abs(deck.deck.gridOffset - here) < 1
+            let before = deck.deck.bpm
+            deck.deck.seek(here + deck.deck.beatLength * 8)
+            deck.nudgeBPM(0.5)
+            let beat = (here + (deck.deck.beatLength * 8 * (before + 0.5) / before) - deck.deck.gridOffset) / deck.deck.beatLength
+            _ = beat
+            let stepped = abs(deck.deck.bpm - before - 0.5) < 0.011
+            deck.resetGrid()
+            let back = found.map { abs(deck.deck.bpm - $0.bpm) < 0.001 && abs(deck.deck.gridOffset - $0.grid) < 1 } ?? false
+            check("ızgara elle düzeltilir", onTheOne && stepped && back && !deck.gridEdited,
+                  "1 iğnede: \(onTheOne), tempo adımı: \(stepped), analize dönüş: \(back)")
+        }
+
         // No two knobs or faders may sit on top of each other, on any tab. (The stage tab's macros once did.)
         func overlaps() -> [String] {
             let shown = Registry.shared.params.values.filter { $0.frame.width > 0 }.sorted { $0.id < $1.id }

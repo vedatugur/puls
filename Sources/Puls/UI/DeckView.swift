@@ -27,16 +27,24 @@ struct WaveformView: View {
                 DragGesture(minimumDistance: 0)
                     .onChanged { g in
                         guard model.loaded else { return }
+                        let framesPerPoint = model.zoom * model.deck.sr / Double(max(1, geo.size.width))
+                        if model.gridEdit {
+                            // Correcting the grid: the beat lines follow the hand, the track stays put.
+                            if dragStart == nil { dragStart = model.deck.gridOffset }
+                            let fine = NSEvent.modifierFlags.contains(.shift) ? 0.2 : 1.0
+                            model.deck.gridOffset = (dragStart ?? 0) + Double(g.translation.width) * framesPerPoint * fine
+                            model.analysis?.gridOffset = model.deck.gridOffset
+                            return
+                        }
                         if dragStart == nil {
                             dragStart = model.deck.position
                             model.beginScratch()
                         }
-                        let framesPerPoint = model.zoom * model.deck.sr / Double(max(1, geo.size.width))
                         model.scratch(to: (dragStart ?? 0) - Double(g.translation.width) * framesPerPoint)
                     }
                     .onEnded { _ in
                         dragStart = nil
-                        model.endScratch()
+                        if model.gridEdit { model.shiftGrid(ms: 0) } else { model.endScratch() }
                     }
             )
         }
@@ -101,16 +109,23 @@ struct WaveformView: View {
             let pxPerBeat = beat / framesPerPx
             var k = Int(((start - deck.gridOffset) / beat).rounded(.up))
             var beats = Path(), bars = Path()
+            let editing = model.gridEdit
             while true {
                 let f = deck.gridOffset + Double(k) * beat
                 if f > start + span { break }
                 let px = x(f)
-                if k % 4 == 0 { bars.addRect(CGRect(x: px - 0.75, y: 0, width: 1.5, height: h)) }
+                if k % 4 == 0 { bars.addRect(CGRect(x: px - (editing ? 1.25 : 0.75), y: 0, width: editing ? 2.5 : 1.5, height: h)) }
                 else if pxPerBeat > 7 { beats.addRect(CGRect(x: px - 0.5, y: h * 0.12, width: 1, height: h * 0.76)) }
+                // While the grid is being corrected every beat wears its number, so the "1" is plain to see.
+                if editing, pxPerBeat > 18 {
+                    let number = ((k % 4) + 4) % 4 + 1
+                    ctx.draw(Text("\(number)").font(Theme.mono(number == 1 ? 12 : 9.5, .bold))
+                        .foregroundStyle(number == 1 ? Color.yellow : Color.white.opacity(0.75)), at: CGPoint(x: px + 4, y: 3), anchor: .topLeading)
+                }
                 k += 1
             }
-            ctx.fill(beats, with: .color(Color.white.opacity(0.2)))
-            ctx.fill(bars, with: .color(Color.white.opacity(0.5)))
+            ctx.fill(beats, with: .color(editing ? Color.yellow.opacity(0.45) : Color.white.opacity(0.2)))
+            ctx.fill(bars, with: .color(editing ? Color.yellow : Color.white.opacity(0.5)))
         }
 
         // Loop.
@@ -306,16 +321,30 @@ struct DeckView: View {
 
     private var gridRow: some View {
         HStack(spacing: 4) {
-            Text("IZGARA").font(Theme.label(8.5)).foregroundStyle(Theme.faint)
-            Chip(text: "◀") { model.nudgeGrid(-1) }.help("Izgarayı 5 ms geri al. Option ile bir vuruş geri: ölçü başını düzeltir.")
-            Chip(text: "▶") { model.nudgeGrid(1) }.help("Izgarayı 5 ms ileri al. Option ile bir vuruş ileri: ölçü başını düzeltir.")
-            Chip(text: "/2") { model.scaleBPM(0.5) }
-            Chip(text: "×2") { model.scaleBPM(2) }
-            Chip(text: "TAP") { model.tap() }.help("Parçayla birlikte dört kez vur")
-            Spacer()
-            Text("YAKINLIK").font(Theme.label(8.5)).foregroundStyle(Theme.faint)
-            Chip(text: "−") { model.zoom = min(32, model.zoom * 2) }
-            Chip(text: "+") { model.zoom = max(1, model.zoom / 2) }
+            Chip(text: model.gridEdit ? "✓ BİTTİ" : "IZGARAYI DÜZELT", on: model.gridEdit, tint: .yellow) { model.gridEdit.toggle() }
+                .fixedSize()
+                .help("Vuruş çizgileri parçayla örtüşmüyorsa aç: dalga formunu sürükleyince çizgiler kayar (parça değil), her vuruş numarasını gösterir. Düzeltme bu parça için saklanır.")
+            if model.gridEdit {
+                Chip(text: "1 BURADA", tint: .yellow) { model.downbeatHere() }.fixedSize()
+                    .help("İğnenin durduğu yeri ölçünün ilk vuruşu (1) yap. İlk kick'in üstünde dur ve bas.")
+                Chip(text: "◀1") { model.shiftBar(-1) }.fixedSize().help("Ölçü başını (1) bir vuruş geri al; vuruş çizgileri yerinde kalır")
+                Chip(text: "1▶") { model.shiftBar(1) }.fixedSize().help("Ölçü başını (1) bir vuruş ileri al")
+                Chip(text: "BPM −") { model.nudgeBPM(-0.01) }.fixedSize().help("Tempoyu 0,01 düşür. Çizgiler parça ilerledikçe geriye kayıyorsa kullan. Shift ile sürükleme ince ayardır.")
+                Chip(text: "BPM +") { model.nudgeBPM(0.01) }.fixedSize().help("Tempoyu 0,01 artır. Çizgiler parça ilerledikçe öne kayıyorsa kullan.")
+                Chip(text: "/2") { model.scaleBPM(0.5) }.help("Tempoyu yarıya indir (analiz iki katını bulduysa)")
+                Chip(text: "×2") { model.scaleBPM(2) }.help("Tempoyu ikiye katla (analiz yarısını bulduysa)")
+                Chip(text: "TAP") { model.tap() }.fixedSize().help("Parçayla birlikte dört kez vur: tempo ve vuruş senin vuruşuna göre kurulur")
+                Chip(text: "SIFIRLA") { model.resetGrid() }.fixedSize().opacity(model.gridEdited ? 1 : 0.4)
+                    .help("Elle yaptığın düzeltmeleri at, analizin bulduğu tempo ve ızgaraya dön")
+                Spacer(minLength: 0)
+            } else {
+                Chip(text: "◀") { model.nudgeGrid(-1) }.help("Izgarayı 5 ms geri al")
+                Chip(text: "▶") { model.nudgeGrid(1) }.help("Izgarayı 5 ms ileri al")
+                Spacer()
+                Text("YAKINLIK").font(Theme.label(8.5)).foregroundStyle(Theme.faint)
+            }
+            Chip(text: "−") { model.zoom = min(32, model.zoom * 2) }.help("Dalga formunu uzaklaştır")
+            Chip(text: "+") { model.zoom = max(1, model.zoom / 2) }.help("Dalga formunu yakınlaştır: vuruşu ince ayarlarken işe yarar")
         }
     }
 }

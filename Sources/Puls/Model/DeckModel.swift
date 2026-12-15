@@ -201,6 +201,8 @@ final class DeckModel {
         track = t
         hotCues = [Double?](repeating: nil, count: 8)
         cuePoint = 0
+        analysed = (an.bpm, an.gridOffset)
+        gridEdit = false
         if let path = url?.path, let meta = AppModel.shared.store.tracks[path] {
             if meta.edited { an.bpm = meta.bpm; an.gridOffset = meta.grid }
             hotCues = meta.cues + [Double?](repeating: nil, count: max(0, 8 - meta.cues.count))
@@ -234,6 +236,8 @@ final class DeckModel {
         store.tracks[path] = TrackMeta(bpm: deck.bpm, grid: deck.gridOffset, cues: hotCues, cue: cuePoint,
                                        edited: edited || wasEdited, key: key)
         store.tracksDirty = true
+        // The library shows the same tempo, key and cue marks.
+        AppModel.shared.library.noteAnalysis(path: path, bpm: deck.bpm, key: key)
     }
 
     // MARK: Transport
@@ -382,6 +386,54 @@ final class DeckModel {
         analysis?.gridOffset = deck.gridOffset
         save(edited: true)
     }
+
+    /// While on, the waveform is for the grid: dragging it moves the beat lines instead of the track.
+    var gridEdit = false
+    /// What the analysis found for this track, to go back to after correcting by hand.
+    @ObservationIgnored var analysed: (bpm: Double, grid: Double)?
+
+    /// Puts the "1" (the start of a bar) exactly where the needle is. Stop on the first kick of a
+    /// bar, press, and the whole grid lines up from there.
+    func downbeatHere() {
+        guard loaded else { return }
+        deck.gridOffset = deck.position
+        analysis?.gridOffset = deck.gridOffset
+        save(edited: true)
+    }
+
+    /// Moves the start of the bar one beat earlier or later without moving the beat lines.
+    func shiftBar(_ beats: Double) {
+        guard loaded, deck.beatLength > 0 else { return }
+        shiftGrid(ms: beats * deck.beatLength / sr * 1000)
+    }
+
+    /// Changes the tempo by a small step while keeping the beat line nearest the needle where it is,
+    /// so a grid that drifts along the track can be pulled straight from where one is listening.
+    func nudgeBPM(_ step: Double) {
+        guard loaded, deck.bpm > 0 else { return }
+        let anchor = deck.snapToBeat(deck.position)
+        let beats = ((anchor - deck.gridOffset) / deck.beatLength).rounded()
+        setBPM(((deck.bpm + step) * 100).rounded() / 100)
+        deck.gridOffset = anchor - beats * deck.beatLength
+        analysis?.gridOffset = deck.gridOffset
+        save(edited: true)
+    }
+
+    /// Drops the corrections and goes back to what the analysis found.
+    func resetGrid() {
+        guard loaded, let a = analysed else { return }
+        deck.bpm = a.bpm; bpm = a.bpm; analysis?.bpm = a.bpm
+        deck.gridOffset = a.grid; analysis?.gridOffset = a.grid
+        if let path = url?.path, var meta = AppModel.shared.store.tracks[path] {
+            meta.bpm = a.bpm; meta.grid = a.grid; meta.edited = false
+            AppModel.shared.store.tracks[path] = meta
+            AppModel.shared.store.tracksDirty = true
+            AppModel.shared.library.noteAnalysis(path: path, bpm: a.bpm, key: key)
+        }
+    }
+
+    /// Whether this track's grid was corrected by hand.
+    var gridEdited: Bool { url.flatMap { AppModel.shared.store.tracks[$0.path]?.edited } ?? false }
 
     /// The grid buttons: a small shift to line the beats up, or (with Option) a whole beat to move the bar line.
     func nudgeGrid(_ direction: Double) {

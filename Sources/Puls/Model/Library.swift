@@ -13,6 +13,42 @@ struct LibTrack: Identifiable, Hashable {
     var key: String = ""
 }
 
+/// Keys the way DJs write them: a number round the wheel (1-12) and A for minor, B for major.
+/// Neighbours on the wheel mix well, which is why the library colours them by their place on it.
+enum Camelot {
+    private static let minor = ["A♭m", "E♭m", "B♭m", "Fm", "Cm", "Gm", "Dm", "Am", "Em", "Bm", "F♯m", "D♭m"]
+    private static let major = ["B", "F♯", "D♭", "A♭", "E♭", "B♭", "F", "C", "G", "D", "A", "E"]
+
+    static func parse(_ key: String) -> (number: Int, minor: Bool)? {
+        guard let letter = key.last, letter == "A" || letter == "B", let n = Int(key.dropLast()), n >= 1, n <= 12 else { return nil }
+        return (n, letter == "A")
+    }
+
+    /// The key by its note name: "8A" is A minor.
+    static func name(_ key: String) -> String {
+        guard let k = parse(key) else { return "" }
+        return (k.minor ? minor : major)[k.number - 1]
+    }
+
+    /// Where the key sits on the wheel, as a hue from 0 to 1.
+    static func hue(_ key: String) -> Double? {
+        guard let k = parse(key) else { return nil }
+        return (Double(k.number - 1) / 12 + 0.5).truncatingRemainder(dividingBy: 1)
+    }
+
+    /// Whether two keys mix without clashing: the same key, a step either way round the wheel,
+    /// or the relative major or minor.
+    static func compatible(_ a: String, _ b: String) -> Bool {
+        guard let x = parse(a), let y = parse(b) else { return false }
+        if x.number == y.number { return true }
+        let step = abs(x.number - y.number)
+        return x.minor == y.minor && (step == 1 || step == 11)
+    }
+
+    /// For sorting: round the wheel, minor before major.
+    static func order(_ key: String) -> Int { parse(key).map { $0.number * 2 + ($0.minor ? 0 : 1) } ?? 99 }
+}
+
 /// The music folders the user pointed the app at, and the tracks found in them.
 @Observable
 final class Library {
@@ -51,7 +87,7 @@ final class Library {
                 let c = a.artist.localizedCaseInsensitiveCompare(b.artist)
                 less = c == .orderedSame ? a.title.localizedCaseInsensitiveCompare(b.title) == .orderedAscending : c == .orderedAscending
             case .bpm: less = a.bpm < b.bpm
-            case .key: less = a.key.localizedStandardCompare(b.key) == .orderedAscending
+            case .key: less = Camelot.order(a.key) < Camelot.order(b.key)
             case .duration: less = a.duration < b.duration
             }
             return asc ? less : !less
@@ -166,6 +202,8 @@ final class Library {
                     if store.tracks[url.path] == nil {
                         store.tracks[url.path] = TrackMeta(bpm: found.bpm, grid: found.grid, cues: [Double?](repeating: nil, count: 8), cue: 0, edited: false, key: found.key)
                         store.tracksDirty = true
+                        // What was found is written with the next save, so it is never worked out twice.
+                        AppModel.shared.saveSoon()
                     }
                 }
             }

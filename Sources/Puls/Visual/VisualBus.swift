@@ -174,6 +174,11 @@ final class StageModel {
     /// Bars between automatic scene changes; 0 = never.
     var autoBars = 0
     var uiVisible = true
+    /// Whether the visuals are drawn behind the controls. Off, the controls sit on plain black;
+    /// the stage window and the full-screen stage (GİZLE) still show them.
+    var backdrop: Bool = UserDefaults.standard.object(forKey: "puls.backdrop") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(backdrop, forKey: "puls.backdrop") }
+    }
     var stageWindowOpen = false
     let macros: [Macro]
     let dim: Param

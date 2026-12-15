@@ -224,6 +224,8 @@ struct TopBar: View {
             .frame(height: 24)
             Pad(trigger: app.showButton, label: app.showButton.isOn ? "■ GÖSTERİ" : "▶ GÖSTERİ", tint: .white).frame(width: 82, height: 24)
                 .help("Uygulama iki dakikalık bir parçayı kendi kendine çalar")
+            Pad(trigger: app.tutorialButton, label: app.tutorialButton.isOn ? "■ ÖĞRETİCİ" : "▶ ÖĞRETİCİ", tint: .yellow).frame(width: 84, height: 24)
+                .help("Dört dakikalık öğretici: uygulama çalar ve ne yaptığını ekranda yazar, oynayan kontrolü sarı çerçeveyle gösterir")
             Chip(text: "DİZİ", on: app.seq.open, tint: Zone.pads.color) { app.seq.open.toggle() }
                 .frame(width: 46, height: 24)
                 .help("Sequencer: davul satırları ve synth notaları aynı ölçü cetvelinde. Synth, pad ve sekmelerin yerine açılır; yine basınca kapanır.")

@@ -98,6 +98,7 @@ final class ScriptEngine {
         runs[run.name] = nil
         layers.removeAll { $0 == run.name }
         if run.name == DefaultScripts.showName { app.showButton.isOn = false }
+        if run.name == DefaultScripts.tutorialName { app.tutorialButton.isOn = false }
     }
 
     private func start(_ source: String, name: String, origin: Double) {
@@ -124,6 +125,7 @@ final class ScriptEngine {
         if failed == name { failed = "" }
         run.tickFn = c.objectForKeyedSubscript("__tick")
         if name == DefaultScripts.showName { app.showButton.isOn = true }
+        if name == DefaultScripts.tutorialName { app.tutorialButton.isOn = true }
         say("▶ \(name)")
     }
 

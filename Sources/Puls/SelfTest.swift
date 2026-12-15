@@ -242,7 +242,10 @@ enum SelfTest {
     }
 
     /// Performs the built-in show offline, writes it to a WAV and prints the level of each two-bar stretch.
-    static func renderShow(to url: URL) -> Int32 {
+    static func renderShow(to url: URL, name: String = DefaultScripts.showName) -> Int32 {
+        let source = name == DefaultScripts.tutorialName ? DefaultScripts.tutorial : DefaultScripts.show
+        // The tutorial plays the show's arrangement 216 beats later.
+        let shift = name == DefaultScripts.tutorialName ? 216.0 : 0
         let app = AppModel.shared
         let mixer = app.mixer
         let sr = mixer.sr
@@ -255,7 +258,7 @@ enum SelfTest {
               let ch = buf.floatChannelData else { print("yazılamadı"); return 1 }
         let started = Date()
         let engine = ScriptEngine.shared
-        engine.run(DefaultScripts.show, name: DefaultScripts.showName)
+        engine.run(source, name: name, onTheBar: false)
         if !engine.running { print(engine.console.joined(separator: "\n")); return 1 }
         let sectionFrames = Int(16 * sr * 60 / ShowStems.bpm)
         var sum = 0.0, peak: Float = 0, limit: Float = 0, inSection = 0, section = 0, blocks = 0
@@ -276,7 +279,7 @@ enum SelfTest {
             }
             limit = max(limit, mixer.limiting)
             for c in 0..<3 { chPeak[c] = max(chPeak[c], mixer.strips[c].peak * mixer.strips[c].fader * mixer.strips[c].fader) }
-            let at = engine.beat(of: DefaultScripts.showName)
+            let at = engine.beat(of: name) - shift
             if (at > 96.5 && at < 183.9) || at > 192.5, mixer.decks[0].playing, mixer.decks[1].playing {
                 drift = max(drift, abs(mixer.decks[0].position - mixer.decks[1].position))
             }
@@ -292,7 +295,7 @@ enum SelfTest {
                 chPeak = [0, 0, 0]
             }
             if !engine.running { tail += 1 }
-            if blocks > Int(240 * sr) / block { print("bitmedi"); return 1 }
+            if blocks > Int(300 * sr) / block { print("bitmedi"); return 1 }
         }
         print(String(format: "%.1f s ses, %.1f s'de çizildi; drop'lardan sonra deck farkı en çok %.1f örnek%@",
                      Double(blocks * block) / sr, Date().timeIntervalSince(started), drift, bad ? "; SAYI HATASI" : ""))

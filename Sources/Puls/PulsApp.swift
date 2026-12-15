@@ -43,7 +43,7 @@ struct PulsApp: App {
             exit(Preview.render(statePath: args[i + 1], outPath: args[i + 2], sampleRate: Double(args[i + 3]) ?? 48000))
         }
         if let i = args.firstIndex(of: "--render-show"), i + 1 < args.count {
-            exit(SelfTest.renderShow(to: URL(fileURLWithPath: args[i + 1])))
+            exit(SelfTest.renderShow(to: URL(fileURLWithPath: args[i + 1]), name: args.contains("--tutorial") ? DefaultScripts.tutorialName : DefaultScripts.showName))
         }
         if let i = args.firstIndex(of: "--shots"), i + 1 < args.count {
             let dir = URL(fileURLWithPath: args[i + 1])
@@ -109,6 +109,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 seq.open = true
                 if args.contains("--play") { app.pads.setRunning(true) }
             }
+        }
+        if args.contains("--tutorial") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { AppModel.shared.toggleShow(DefaultScripts.tutorialName) }
         }
         if args.contains("--show") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { AppModel.shared.toggleShow() }

@@ -349,6 +349,7 @@ final class AppModel {
     @ObservationIgnored private(set) var sceneButtons: [Trigger] = []
     @ObservationIgnored private(set) var hideUI: Trigger!
     @ObservationIgnored private(set) var showButton: Trigger!
+    @ObservationIgnored private(set) var tutorialButton: Trigger!
     @ObservationIgnored private var lastTick = CACurrentMediaTime()
     @ObservationIgnored private var frames = 0
 
@@ -392,6 +393,7 @@ final class AppModel {
         }
         hideUI = Trigger("stage.hideUI", "ARAYÜZÜ GİZLE", .stage) { [unowned self] in self.stage.uiVisible.toggle() }
         showButton = Trigger("show.run", "GÖSTERİ", .stage) { [unowned self] in self.toggleShow() }
+        tutorialButton = Trigger("show.tutorial", "ÖĞRETİCİ", .stage) { [unowned self] in self.toggleShow(DefaultScripts.tutorialName) }
     }
 
     // MARK: Startup
@@ -450,13 +452,17 @@ final class AppModel {
     // MARK: The show and switches scripts flip
 
     /// Starts the built-in show from its file, or stops it if it is running.
-    func toggleShow() {
-        if engine.isRunning(DefaultScripts.showName) {
-            engine.stop(DefaultScripts.showName)
+    func toggleShow(_ name: String = DefaultScripts.showName) {
+        if engine.isRunning(name) {
+            engine.stop(name)
             tutor.clear()
             return
         }
-        scripts.open(DefaultScripts.showName)
+        // One of the two at a time: both take the whole surface.
+        for other in [DefaultScripts.showName, DefaultScripts.tutorialName] where engine.isRunning(other) { engine.stop(other) }
+        // The tutorial is about what it writes on the screen: it turns the captions on.
+        if name == DefaultScripts.tutorialName { tutor.guiding = true }
+        scripts.open(name)
         scripts.run()
         tab = .code
     }

@@ -132,14 +132,14 @@ final class ScriptFiles {
     func run() {
         guard !current.isEmpty else { return }
         save()
-        app.engine.run(text, name: current, onTheBar: current != DefaultScripts.showName)
+        app.engine.run(text, name: current, onTheBar: !DefaultScripts.setsItsOwnClock(current))
     }
 
     /// Runs a file from the list without opening it.
     func toggle(_ name: String) {
         if app.engine.isRunning(name) || app.engine.isQueued(name) { app.engine.stop(name); return }
         guard let source = source(of: name) else { return }
-        app.engine.run(source, name: name, onTheBar: name != DefaultScripts.showName)
+        app.engine.run(source, name: name, onTheBar: !DefaultScripts.setsItsOwnClock(name))
     }
 
     /// Picks up a change made in another editor: reloads the text and, if the file is

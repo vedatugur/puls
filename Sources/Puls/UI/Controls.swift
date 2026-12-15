@@ -447,6 +447,7 @@ struct Pad: View {
         .accessibilityLabel("\(Registry.zoneName(trigger.zone)) \(trigger.name)")
         .accessibilityValue(trigger.isOn ? "açık" : "kapalı")
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { trigger.frame = $0 }
+        .onDisappear { trigger.frame = .zero }
         .modifier(Learnable(id: trigger.id))
     }
 }

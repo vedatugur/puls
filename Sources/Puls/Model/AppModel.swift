@@ -6,14 +6,22 @@ import Observation
 
 private func dbText(_ db: Float) -> String { db <= -35 ? "KILL" : String(format: "%+.1f dB", db) }
 
-/// One of the four mixer channels as the performer sees it.
+/// One out of the mixer as the performer sees it: a channel strip. The first five (A, B, SYNTH,
+/// INPUT, PAD) are always there; more are added and removed.
 @Observable
-final class StripModel {
+final class StripModel: Identifiable {
+    /// The strip's place in the mixer, 0...11.
     let index: Int
-    let name: String
+    /// The part of its controls' ids that names it: `mixer.<key>.fader`. Never changes.
+    let key: String
+    /// What the strip is called on screen; an added out can be renamed.
+    var name: String
     let zone: Zone
     var xfSide: Int
     var fxAssign = [Bool](repeating: false, count: 4)
+    /// An out that was added can be removed again; the first five stay.
+    var removable: Bool { index >= Mixer.channelCount }
+    var id: Int { index }
 
     @ObservationIgnored let gain: Param
     @ObservationIgnored let hi: Param
@@ -26,14 +34,18 @@ final class StripModel {
     @ObservationIgnored let strip: ChannelStrip
     @ObservationIgnored private let units: [FXUnit]
 
-    init(index: Int, mixer: Mixer) {
+    static let firstKeys = ["a", "b", "synth", "input", "pad"]
+
+    init(index: Int, mixer: Mixer, name: String? = nil) {
         self.index = index
         strip = mixer.strips[index]
         units = mixer.fx
-        name = ["A", "B", "SYNTH", "INPUT", "PAD"][index]
-        zone = [.deckA, .deckB, .synth, .input, .pads][index]
+        let first = index < Mixer.channelCount
+        key = first ? StripModel.firstKeys[index] : "out\(index + 1)"
+        self.name = name ?? (first ? key.uppercased() : "OUT \(index + 1)")
+        zone = first ? [.deckA, .deckB, .synth, .input, .pads][index] : .mixer
         xfSide = strip.xfSide
-        let p = "mixer.\(name.lowercased())"
+        let p = "mixer.\(key)"
         let s = strip
         gain = Param("\(p).gain", "GAIN", zone, 0.5, bipolar: true, text: { String(format: "%+.1f dB", ($0 - 0.5) * 24) }) { s.trimDB = ($0 - 0.5) * 24 }
         hi = Param("\(p).hi", "HI", zone, 0.5, bipolar: true, text: { dbText(ChannelStrip.eqDB($0)) }) { s.eqHi = $0 }
@@ -124,6 +136,29 @@ final class FXUnitModel {
     }
 }
 
+/// Something that is played with notes, as the performer sees it: a Puls synth with its own
+/// settings, or a plug-in in its place. Each goes to an out of the mixer.
+@Observable
+final class InstrumentModel: Identifiable {
+    /// Its place in the mixer, 0...7. The first is always there.
+    let index: Int
+    var name: String
+    /// The out (the strip's place) its sound goes to.
+    var out: Int
+    let synth: SynthModel
+    var id: Int { index }
+    var removable: Bool { index > 0 }
+    /// The id its plug-in is kept under in `PluginsModel`.
+    var pluginSlot: String { "inst\(index)" }
+
+    init(index: Int, engine: Synth, name: String? = nil, out: Int = Mixer.synthCh) {
+        self.index = index
+        self.name = name ?? "SYNTH \(index + 1)"
+        self.out = out
+        synth = SynthModel(engine: engine, index: index)
+    }
+}
+
 /// The synth panel: every knob, the selectors, the presets and the notes being held.
 @Observable
 final class SynthModel {
@@ -152,12 +187,19 @@ final class SynthModel {
     private static func time(_ v: Float, _ lo: Float, _ hi: Float) -> Float { lo * powf(hi / lo, v) }
     private static func timeText(_ s: Float) -> String { s < 1 ? "\(Int(s * 1000)) ms" : String(format: "%.1f s", s) }
 
-    init(engine: Synth) {
+    /// The instrument this is the synth of: 0 for the first, whose controls are `synth.*`; the
+    /// others' are `synth2.*`, `synth3.*`.
+    let index: Int
+    static func prefix(_ index: Int) -> String { index == 0 ? "synth" : "synth\(index + 1)" }
+
+    init(engine: Synth, index: Int = 0) {
         self.engine = engine
+        self.index = index
+        let prefix = SynthModel.prefix(index)
         let p = engine.params
         func knob(_ key: String, _ name: String, _ def: Float, bipolar: Bool = false,
                   text: @escaping (Float) -> String = { "\(Int(($0 * 100).rounded()))" }, _ apply: @escaping (Float) -> Void) {
-            let k = Param("synth.\(key)", name, .synth, def, bipolar: bipolar, text: text, apply: apply)
+            let k = Param("\(prefix).\(key)", name, .synth, def, bipolar: bipolar, text: text, apply: apply)
             apply(def)
             knobs[key] = k
         }
@@ -189,11 +231,11 @@ final class SynthModel {
         knob("lfoCut", "→CUT", 0) { p.lfoCutoff = $0 }
         knob("glide", "GLIDE", 0, text: { SynthModel.timeText($0 * $0) }) { p.glide = $0 * $0 }
         knob("volume", "VOLUME", 0.7) { p.volume = $0 }
-        arp = Trigger("synth.arp", "ARP", .synth) { [unowned self] in
+        arp = Trigger("\(prefix).arp", "ARP", .synth) { [unowned self] in
             p.arpOn.toggle()
             self.arp.isOn = p.arpOn
         }
-        latch = Trigger("synth.latch", "LATCH", .synth) { [unowned self] in
+        latch = Trigger("\(prefix).latch", "LATCH", .synth) { [unowned self] in
             p.arpLatch.toggle()
             self.latch.isOn = p.arpLatch
             if !p.arpLatch { self.engine.allNotesOff() }
@@ -221,13 +263,20 @@ final class SynthModel {
         guard held[key] == nil, note >= 0, note <= 127 else { return }
         held[key] = note
         engine.noteOn(note, velocity: velocity)
-        AppModel.shared.seq.noteDown(note, velocity: velocity)
+        // The sequencer's note lane belongs to the first instrument: only what is played on it is recorded.
+        if index == 0 { AppModel.shared.seq.noteDown(note, velocity: velocity) }
     }
 
     func noteUp(key: Int) {
         guard let note = held.removeValue(forKey: key) else { return }
         engine.noteOff(note)
-        AppModel.shared.seq.noteUp(note)
+        if index == 0 { AppModel.shared.seq.noteUp(note) }
+    }
+
+    /// Lets every held key go: the keyboard is being handed to another instrument.
+    func releaseAll() {
+        for (_, note) in held { engine.noteOff(note); if index == 0 { AppModel.shared.seq.noteUp(note) } }
+        held = [:]
     }
 
     /// The key id used for the mouse or a finger on the screen keyboard.
@@ -314,7 +363,7 @@ final class AppModel {
     static let shared = AppModel()
 
     enum Tab: String, CaseIterable {
-        case library = "LIBRARY", stage = "STAGE", code = "CODE", plugins = "PLUG-INS", midi = "MIDI", settings = "SETTINGS"
+        case library = "LIBRARY", stage = "STAGE", code = "CODE", plugins = "ROUTING", midi = "MIDI", settings = "SETTINGS"
     }
 
     @ObservationIgnored let mixer: Mixer
@@ -340,9 +389,17 @@ final class AppModel {
     /// The computer keyboard is writing into a text field instead of playing the synth.
     var typing = false
     let decks: [DeckModel]
-    let strips: [StripModel]
+    /// The outs of the mixer, in the order of their places.
+    private(set) var strips: [StripModel]
     let fx: [FXUnitModel]
+    /// The first instrument's synth; every instrument's is in `instruments`.
     let synth: SynthModel
+    private(set) var instruments: [InstrumentModel]
+    /// Where the sources that are not instruments go (the place of an out): deck A, deck B, the input, the drums.
+    private(set) var routes = [Mixer.deckA, Mixer.deckB, Mixer.inputCh, Mixer.padCh]
+    static let routeNames = ["DECK A", "DECK B", "INPUT", "DRUMS"]
+    /// The instrument the keyboard (computer and MIDI) plays and the synth panel shows.
+    private(set) var keys = 0
     let input: InputModel
     let pads: PadsModel
 
@@ -384,7 +441,9 @@ final class AppModel {
         decks = [DeckModel(index: 0, deck: m.decks[0]), DeckModel(index: 1, deck: m.decks[1])]
         strips = (0..<Mixer.channelCount).map { StripModel(index: $0, mixer: m) }
         fx = m.fx.indices.map { FXUnitModel(index: $0, unit: m.fx[$0]) }
-        synth = SynthModel(engine: m.synth)
+        let first = InstrumentModel(index: 0, engine: m.synth, name: "SYNTH")
+        instruments = [first]
+        synth = first.synth
         input = InputModel(strip: m.input)
         pads = PadsModel(drums: m.drums)
         crossfader = Param("mixer.xfader", "CROSSFADER", .mixer, 0.5, bipolar: true, text: { v in
@@ -411,8 +470,9 @@ final class AppModel {
 
     func start() {
         midi.synth = mixer.synth
-        midi.octaveShift = { [unowned self] in self.synth.octave }
+        midi.octaveShift = { [unowned self] in self.keysSynth.octave }
         midi.onChange = { [unowned self] in self.saveSoon() }
+        plugins.outsChanged()
         restore()
         midi.start()
         link.start()
@@ -574,6 +634,14 @@ final class AppModel {
         s.mods = stage.macros.map(\.mods)
         s.waves = [synth.wave1, synth.wave2]
         s.preset = synth.preset
+        s.outs = strips.filter(\.removable).map { SavedOut(index: $0.index, name: $0.name) }
+        s.instruments = instruments.map {
+            SavedInstrument(index: $0.index, name: $0.name, out: $0.out, waves: [$0.synth.wave1, $0.synth.wave2], preset: $0.synth.preset,
+                            arp: [$0.synth.arpMode, $0.synth.arpRate, $0.synth.arpOctaves], octave: $0.synth.octave)
+        }
+        s.routes = routes
+        s.keys = keys
+        s.keyMap = midi.keyBindings
         s.keylock = decks.map(\.keylock)
         s.quantize = decks.map(\.quantize)
         s.xfSides = strips.map(\.xfSide)
@@ -591,17 +659,34 @@ final class AppModel {
 
     private func restore() {
         guard let s = store.loadSession() else { return }
+        // Outs and instruments first: their controls have to exist before their values are put back.
+        for out in s.outs { addOut(at: out.index, name: out.name) }
+        for saved in s.instruments {
+            let model = saved.index == 0 ? instruments[0] : addInstrument(at: saved.index, name: saved.name, out: saved.out)
+            guard let model else { continue }
+            if saved.index == 0 { model.name = saved.name; setOut(of: 0, to: saved.out) }
+            if saved.index > 0 {
+                if saved.waves.count == 2 { model.synth.setWave(0, saved.waves[0]); model.synth.setWave(1, saved.waves[1]) }
+                model.synth.preset = saved.preset
+                if saved.arp.count == 3 { model.synth.setArp(mode: saved.arp[0], rate: saved.arp[1], octaves: saved.arp[2]) }
+                model.synth.octave = saved.octave
+            }
+        }
+        for (i, out) in s.routes.enumerated() where i < routes.count { setRoute(i, to: out) }
+        setKeys(s.keys)
         for (ui, types) in s.fxTypes.enumerated() where ui < fx.count {
             for (si, raw) in types.enumerated() where si < fx[ui].slots.count {
                 if let t = FXType(rawValue: raw) { fx[ui].slots[si].setType(t, keepAmount: true) }
             }
         }
         for (id, v) in s.params { Registry.shared.params[id]?.set(v, quiet: true) }
+        // Kept in the order of the strips as they were saved: the five first, then the added ones.
         for (ci, a) in s.fxAssign.enumerated() where ci < strips.count {
             for (u, on) in a.enumerated() where u < fx.count { strips[ci].setFX(u, on) }
         }
         for (ci, side) in s.xfSides.enumerated() where ci < strips.count { strips[ci].setSide(side) }
         midi.setBindings(s.midi)
+        midi.setKeyBindings(s.keyMap)
         library.folders = s.folders.map { URL(fileURLWithPath: $0) }.filter { FileManager.default.fileExists(atPath: $0.path) }
         bufferFrames = s.buffer
         outputUID = s.outputUID
@@ -630,6 +715,123 @@ final class AppModel {
             pads.load(URL(fileURLWithPath: path), on: i)
         }
         dirty = false
+    }
+
+    // MARK: Outs, instruments and where things go
+
+    /// The strip in a place of the mixer, if that out is in use.
+    func strip(at index: Int) -> StripModel? { strips.first { $0.index == index } }
+    func instrument(_ index: Int) -> InstrumentModel? { instruments.first { $0.index == index } }
+    /// The instrument the keyboard is on, and its synth.
+    var keysInstrument: InstrumentModel { instrument(keys) ?? instruments[0] }
+    var keysSynth: SynthModel { keysInstrument.synth }
+    var canAddOut: Bool { strips.count < Mixer.maxOuts }
+    var canAddInstrument: Bool { instruments.count < Mixer.maxInstruments }
+
+    /// The names of everything that plays into an out.
+    func sources(of out: Int) -> [String] {
+        var names: [String] = []
+        for (i, route) in routes.enumerated() where route == out { names.append(AppModel.routeNames[i]) }
+        for instrument in instruments where instrument.out == out { names.append(instrument.name) }
+        return names
+    }
+
+    /// Adds an out to the mixer: a new strip with its own EQ, filter, effect sends and fader.
+    @discardableResult
+    func addOut(at place: Int? = nil, name: String? = nil) -> StripModel? {
+        guard let index = place ?? (Mixer.channelCount..<Mixer.maxOuts).first(where: { strip(at: $0) == nil }),
+              index >= Mixer.channelCount, index < Mixer.maxOuts, strip(at: index) == nil else { return nil }
+        mixer.setOut(index, active: true)
+        let model = StripModel(index: index, mixer: mixer, name: name)
+        strips.append(model)
+        strips.sort { $0.index < $1.index }
+        plugins.outsChanged()
+        saveSoon()
+        return model
+    }
+
+    /// Removes an out that was added. What was sent to it goes back to where it goes by default.
+    func removeOut(_ index: Int) {
+        guard index >= Mixer.channelCount, let model = strip(at: index) else { return }
+        for (i, route) in routes.enumerated() where route == index { setRoute(i, to: [Mixer.deckA, Mixer.deckB, Mixer.inputCh, Mixer.padCh][i]) }
+        for instrument in instruments where instrument.out == index { setOut(of: instrument.index, to: Mixer.synthCh) }
+        for unit in 0..<fx.count { model.setFX(unit, false) }
+        plugins.remove(model.key)
+        mixer.setOut(index, active: false)
+        strips.removeAll { $0.index == index }
+        Registry.shared.remove(prefix: "mixer.\(model.key).")
+        plugins.outsChanged()
+        saveSoon()
+    }
+
+    func renameOut(_ index: Int, _ name: String) {
+        let name = name.trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty, let model = strip(at: index), model.removable else { return }
+        model.name = String(name.prefix(12)).uppercased()
+        plugins.outsChanged()
+        saveSoon()
+    }
+
+    /// Sends deck A, deck B, the input or the drums to an out.
+    func setRoute(_ source: Int, to out: Int) {
+        guard source >= 0, source < routes.count, strip(at: out) != nil else { return }
+        routes[source] = out
+        mixer.routes[source] = out
+        saveSoon()
+    }
+
+    /// Adds an instrument: a Puls synth with settings of its own (a plug-in can then take its place).
+    @discardableResult
+    func addInstrument(at place: Int? = nil, name: String? = nil, out: Int? = nil) -> InstrumentModel? {
+        guard let index = place ?? (1..<Mixer.maxInstruments).first(where: { instrument($0) == nil }),
+              index > 0, index < Mixer.maxInstruments, instrument(index) == nil else { return nil }
+        let engine = Synth(sr: Float(mixer.sr))
+        let target = out.flatMap { strip(at: $0) != nil ? $0 : nil } ?? Mixer.synthCh
+        let model = InstrumentModel(index: index, engine: engine, name: name, out: target)
+        mixer.setInstrument(index, Mixer.Instrument(engine: engine, out: target))
+        instruments.append(model)
+        instruments.sort { $0.index < $1.index }
+        plugins.outsChanged()
+        saveSoon()
+        return model
+    }
+
+    func removeInstrument(_ index: Int) {
+        guard index > 0, let model = instrument(index) else { return }
+        if keys == index { setKeys(0) }
+        model.synth.releaseAll()
+        plugins.remove(model.pluginSlot)
+        mixer.setInstrument(index, nil)
+        instruments.removeAll { $0.index == index }
+        Registry.shared.remove(prefix: SynthModel.prefix(index) + ".")
+        plugins.outsChanged()
+        saveSoon()
+    }
+
+    func renameInstrument(_ index: Int, _ name: String) {
+        let name = name.trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty, let model = instrument(index) else { return }
+        model.name = String(name.prefix(14)).uppercased()
+        plugins.outsChanged()
+        saveSoon()
+    }
+
+    /// Sends an instrument's sound to an out.
+    func setOut(of instrument: Int, to out: Int) {
+        guard let model = self.instrument(instrument), strip(at: out) != nil else { return }
+        model.out = out
+        mixer.instrument(instrument)?.out = out
+        saveSoon()
+    }
+
+    /// Hands the keyboard (computer and MIDI) and the synth panel to an instrument.
+    func setKeys(_ index: Int) {
+        guard let model = instrument(index), index != keys else { return }
+        keysSynth.releaseAll()
+        keys = index
+        midi.synth = model.synth.engine
+        mixer.scopeInstrument = index
+        saveSoon()
     }
 
     /// Loads a track on a deck; with no deck given, on the one that is not playing.

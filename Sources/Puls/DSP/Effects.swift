@@ -464,7 +464,8 @@ final class FXUnit {
     }
 
     static let slotCount = 3
-    static let channelCount = 5
+    /// As many channels as the mixer has room for outs.
+    static let channelCount = 12
 
     let slots: UnsafeMutablePointer<Slot>
     /// Which channels the unit is inserted on. Change it with `setAssigned`.

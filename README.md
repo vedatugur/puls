@@ -214,9 +214,38 @@ enstrüman girişi, sekmeler, dizi). Her blok her yere gidebilir ve boyutu deği
 
 Düzen uygulama kapanıp açılınca korunur. Plan: `docs/plan-bloklar-enstrumanlar-outlar.md` (bu, A1 aşamasıdır).
 
+## Out'lar, enstrümanlar ve yönlendirme
+
+Ses üç adımda akar: **kaynak → out → MASTER.**
+
+- **Out** bir mikser kanalıdır: GAIN, EQ, FILTER, FX gönderimleri, kulaklık, fader ve crossfader tarafı.
+  İlk beşi hep vardır (A, B, SYNTH, PAD, INPUT). Mikserin başlığındaki **+ OUT** yenisini ekler (en çok 12).
+  Eklenen bir out'un adına tıklayınca ona neyin çaldığı görünür; oradan yeniden adlandırılır ya da silinir.
+  Yedi kanala kadar yan yana sığar; fazlası ▲ ▼ ile sayfa sayfa gösterilir.
+- **Enstrüman** notayla çalınan şeydir: kendi ayarlarıyla bir Puls synth, ya da onun yerine çalan bir eklenti.
+  İlki hep vardır (SYNTH); **ROUTING** sekmesindeki **+ INSTRUMENT** yenisini ekler (en çok 8). İkinci synth'in
+  düğmeleri `synth2.*`, üçüncününki `synth3.*` adını alır. Bir synth dört nota tutarken gerçek zamanın yaklaşık
+  %0,4'ü kadar işlemci harcar.
+- **ROUTING** sekmesi üç listedir: enstrümanlar (ne ile çaldığı, hangi out'a gittiği, **KEYS**), öbür kaynaklar
+  (DECK A, DECK B, INPUT, DRUMS; her biri out'unu seçer) ve out'lar (her birinin efekt eklentisi, MASTER dahil).
+  Aynı out'a gönderilen kaynaklar orada toplanır. Silinen bir out'a gidenler varsayılan yerine döner.
+- **KEYS** klavyeyi (bilgisayar ve MIDI) ve SYNTH panelini o enstrümana verir. Aynı seçim SYNTH panelinin
+  başlığındaki menüden de yapılır. Dizi şimdilik hep ilk enstrümanı çalar.
+
+Henüz yok: birden fazla giriş (vokal ve gitar ayrı ayrı), her enstrüman için ayrı klavye ve synth bloğu,
+dizide şerit başına enstrüman. Plan: `docs/plan-bloklar-enstrumanlar-outlar.md` (bu, A2 aşamasıdır).
+
+## LEARN: MIDI ve klavye tuşları
+
+Üst çubuktaki **LEARN** (MIDI sekmesinde de var) bir kontrolü bir MIDI düğmesine ya da bilgisayar klavyesinin
+bir tuşuna bağlar: LEARN'e bas, ekranda kontrole tıkla, sonra MIDI kontrolünü oynat ya da bir tuşa bas. Esc
+öğrenmeden çıkar. Bağlanan tuş bir düğmeye basar; bir knob ya da fader'a bağlıysa basılıyken onu sonuna
+kadar açar, bırakınca eski yerine döndürür. Bağlı tuş, o tuşun önceki işinin (nota, kısayol) yerine geçer.
+Bağlı tuşlar MIDI sekmesinde görünür; üstüne tıklayınca bağlantı kalkar.
+
 ## Eklentiler (Audio Unit ve VST3)
 
-**PLUG-INS** sekmesi bu Mac'te kurulu Audio Unit'leri (macOS'in kendi efekt ve enstrümanları dahil) ve
+**ROUTING** sekmesi bu Mac'te kurulu Audio Unit'leri (macOS'in kendi efekt ve enstrümanları dahil) ve
 VST3 eklentilerini listeler. En üstteki **INSTRUMENT** satırına bir eklenti seçersen klavye, arpej ve dizi
 Puls'un kendi synth'i yerine onu çalar. Altındaki satırlar her kanalın ve master'ın sesinin geçeceği efekt
 eklentisidir (kanalın EQ'sundan ve FX ünitelerinden önce). **WINDOW** eklentinin kendi ayar ekranını açar;

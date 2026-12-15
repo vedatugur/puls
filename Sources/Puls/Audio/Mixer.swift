@@ -26,6 +26,16 @@ final class ChannelStrip {
     fileprivate var lastGain: Float = 0
 
     /// Knob position to dB: the centre is flat, fully left removes the band, fully right adds 6 dB.
+    /// Back to the state of a strip nobody has touched, for an out that is brought into use.
+    func restart() {
+        trimDB = 0; eqHi = 0.5; eqMid = 0.5; eqLo = 0.5; filter = 0.5; fader = 0.8
+        xfSide = 0; cue = false; peak = 0; lastGain = 0; lastTrim = 1
+        lo = [Biquad(), Biquad()]; mid = [Biquad(), Biquad()]; hi = [Biquad(), Biquad()]
+        svf = [SVF(), SVF()]
+        lastLo = -1; lastMid = -1; lastHi = -1
+        filt = Smooth(0.5, ms: 20)
+    }
+
     static func eqDB(_ k: Float) -> Float {
         k >= 0.5 ? (k - 0.5) * 12 : -powf((0.5 - k) * 2, 1.6) * 36
     }
@@ -150,7 +160,21 @@ final class Recorder {
 /// channel strips and two effect units into the master (and a headphone cue bus).
 final class Mixer {
     static let deckA = 0, deckB = 1, synthCh = 2, inputCh = 3, padCh = 4
+    /// The outs the mixer starts with (A, B, SYNTH, INPUT, PAD); more can be added, up to `maxOuts`.
     static let channelCount = 5
+    /// Room is set aside for this many outs and instruments, so adding one never allocates while sound runs.
+    static let maxOuts = 12
+    static let maxInstruments = 8
+
+    /// Something that makes sound from notes: a synth engine, which also keeps the notes (held keys,
+    /// the arpeggiator, notes scheduled ahead), and optionally a plug-in that sounds in its place.
+    final class Instrument {
+        let engine: Synth
+        fileprivate(set) var plugin: PluginUnit?
+        /// The out its sound goes to.
+        var out: Int
+        init(engine: Synth, out: Int) { self.engine = engine; self.out = out }
+    }
     static let maxFrames = 4096
 
     private(set) var sr: Double
@@ -164,7 +188,16 @@ final class Mixer {
     static let synthScopeMask = 4095
     let synthScope = allocFloats(4096)
     private(set) var synthScopeAt = 0
+    /// One strip for every out there is room for; `outActive` says which are in use.
     let strips: [ChannelStrip]
+    let outActive: UnsafeMutablePointer<Bool>
+    /// Where the sources that are not instruments go: deck A, deck B, the input, the drums.
+    let routes: UnsafeMutablePointer<Int>
+    static let routeDeckA = 0, routeDeckB = 1, routeInput = 2, routeDrums = 3
+    private var instrumentLock = os_unfair_lock_s()
+    private var instruments = [Instrument?](repeating: nil, count: Mixer.maxInstruments)
+    /// The instrument whose sound the synth panel's scope shows.
+    var scopeInstrument = 0
     let fx: [FXUnit]
     let recorder = Recorder()
 
@@ -199,6 +232,9 @@ final class Mixer {
     var inputLive = false
 
     private let chL = allocFloats(Mixer.maxFrames), chR = allocFloats(Mixer.maxFrames)
+    /// One stereo bus per out: the sources sent to an out are added up here before its strip.
+    private let bus = allocFloats(Mixer.maxOuts * 2 * Mixer.maxFrames)
+    private let filled: UnsafeMutablePointer<Bool> = { let p = UnsafeMutablePointer<Bool>.allocate(capacity: Mixer.maxOuts); p.initialize(repeating: false, count: Mixer.maxOuts); return p }()
     private let sumL = allocFloats(Mixer.maxFrames), sumR = allocFloats(Mixer.maxFrames)
     private let cueSumL = allocFloats(Mixer.maxFrames), cueSumR = allocFloats(Mixer.maxFrames)
     private var freeBeat: Double = 0
@@ -216,7 +252,14 @@ final class Mixer {
         synth = Synth(sr: Float(sampleRate))
         input = InputStrip(sr: Float(sampleRate))
         drums = DrumMachine(sr: sampleRate)
-        strips = (0..<Mixer.channelCount).map { _ in ChannelStrip() }
+        strips = (0..<Mixer.maxOuts).map { _ in ChannelStrip() }
+        outActive = .allocate(capacity: Mixer.maxOuts)
+        outActive.initialize(repeating: false, count: Mixer.maxOuts)
+        for i in 0..<Mixer.channelCount { outActive[i] = true }
+        routes = .allocate(capacity: 4)
+        routes[Mixer.routeDeckA] = Mixer.deckA; routes[Mixer.routeDeckB] = Mixer.deckB
+        routes[Mixer.routeInput] = Mixer.inputCh; routes[Mixer.routeDrums] = Mixer.padCh
+        instruments[0] = Instrument(engine: synth, out: Mixer.synthCh)
         strips[0].xfSide = -1
         strips[1].xfSide = 1
         strips[2].fader = 0.8
@@ -228,10 +271,46 @@ final class Mixer {
               FXUnit(sr: Float(sampleRate), defaults: [.crush, .delay, .reverb])]
     }
 
+    // MARK: Outs and instruments (main thread)
+
+    /// Brings an out into use, with a strip in its starting state, or takes it out of use.
+    func setOut(_ index: Int, active: Bool) {
+        guard index >= 0, index < Mixer.maxOuts else { return }
+        if active, !outActive[index] { strips[index].restart() }
+        outActive[index] = active
+    }
+
+    func instrument(_ index: Int) -> Instrument? {
+        guard index >= 0, index < Mixer.maxInstruments else { return nil }
+        os_unfair_lock_lock(&instrumentLock)
+        defer { os_unfair_lock_unlock(&instrumentLock) }
+        return instruments[index]
+    }
+
+    /// Puts an instrument in a place, or empties the place. The first place always holds the first synth.
+    func setInstrument(_ index: Int, _ instrument: Instrument?) {
+        guard index > 0, index < Mixer.maxInstruments else { return }
+        os_unfair_lock_lock(&instrumentLock)
+        let old = instruments[index]
+        instruments[index] = instrument
+        os_unfair_lock_unlock(&instrumentLock)
+        _ = old
+    }
+
+    /// Gives an instrument a plug-in that sounds in its synth's place, or takes it away.
+    func setPlugin(_ unit: PluginUnit?, instrument index: Int) {
+        guard index >= 0, index < Mixer.maxInstruments else { return }
+        os_unfair_lock_lock(&instrumentLock)
+        let old = instruments[index]?.plugin
+        instruments[index]?.plugin = unit
+        os_unfair_lock_unlock(&instrumentLock)
+        _ = old
+    }
+
     func setSampleRate(_ v: Double) {
         sr = v
         decks.forEach { $0.setSampleRate(v) }
-        synth.setSampleRate(Float(v))
+        for i in 0..<Mixer.maxInstruments { instrument(i)?.engine.setSampleRate(Float(v)) }
         input.setSampleRate(Float(v))
         drums.setSampleRate(v)
     }
@@ -351,6 +430,20 @@ final class Mixer {
         clock = c
     }
 
+    /// Adds what a source just played (in `chL`/`chR`) to the bus of an out; to the fallback when
+    /// that out is not in use. The first source into a bus is copied, so one source alone arrives untouched.
+    @inline(__always) private func deliver(_ out: Int, _ n: Int, fallback: Int) {
+        let o = out >= 0 && out < Mixer.maxOuts && outActive[out] ? out : fallback
+        let l = bus + o * 2 * Mixer.maxFrames, r = l + Mixer.maxFrames
+        if filled[o] {
+            vDSP_vadd(l, 1, chL, 1, l, 1, vDSP_Length(n))
+            vDSP_vadd(r, 1, chR, 1, r, 1, vDSP_Length(n))
+        } else {
+            memcpy(l, chL, n * 4); memcpy(r, chR, n * 4)
+            filled[o] = true
+        }
+    }
+
     /// Renders `n` frames of master output and, when the device has spare outputs, the cue bus.
     func render(_ n: Int, _ outL: UnsafeMutablePointer<Float>, _ outR: UnsafeMutablePointer<Float>,
                 cueL: UnsafeMutablePointer<Float>?, cueR: UnsafeMutablePointer<Float>?) {
@@ -366,20 +459,45 @@ final class Mixer {
         let gA: Float = x <= 0.5 ? 1 : cosf((x - 0.5) * .pi)
         let gB: Float = x >= 0.5 ? 1 : cosf((0.5 - x) * .pi)
 
-        for ch in 0..<Mixer.channelCount {
-            switch ch {
-            case 0, 1: decks[ch].render(chL, chR, n)
-            case 2:
-                synth.render(chL, chR, n, clock: clock)
-                // An instrument plug-in, when one is loaded, plays the same notes in the synth's place.
-                _ = plugins.play(notes: synth.notesOut, count: synth.notesOutCount, chL, chR, n)
-                var at = synthScopeAt
-                for i in 0..<n { synthScope[at & Mixer.synthScopeMask] = (chL[i] + chR[i]) * 0.5; at &+= 1 }
-                synthScopeAt = at
-            case 4: drums.render(chL, chR, n, clock: clock)
-            default:
-                if inputLive { input.process(inL, inR, chL, chR, n) } else { memset(chL, 0, bytes); memset(chR, 0, bytes) }
+        // 1. Every source plays into the bus of the out it is sent to.
+        for o in 0..<Mixer.maxOuts { filled[o] = false }
+        decks[0].render(chL, chR, n)
+        deliver(routes[Mixer.routeDeckA], n, fallback: Mixer.deckA)
+        decks[1].render(chL, chR, n)
+        deliver(routes[Mixer.routeDeckB], n, fallback: Mixer.deckB)
+        if os_unfair_lock_trylock(&instrumentLock) {
+            for i in 0..<Mixer.maxInstruments {
+                guard let instrument = instruments[i] else { continue }
+                let engine = instrument.engine
+                engine.render(chL, chR, n, clock: clock)
+                // A plug-in, when the instrument has one, plays the same notes in the synth's place.
+                if let plugin = instrument.plugin, plugin.enabled {
+                    for k in 0..<engine.notesOutCount {
+                        let e = engine.notesOut[k]
+                        plugin.note(UInt8((e >> 16) & 0x7F), velocity: UInt8((e >> 24) & 0x7F), offset: Int(e & 0xFFFF))
+                    }
+                    plugin.generate(chL, chR, n)
+                }
+                if i == scopeInstrument {
+                    var at = synthScopeAt
+                    for k in 0..<n { synthScope[at & Mixer.synthScopeMask] = (chL[k] + chR[k]) * 0.5; at &+= 1 }
+                    synthScopeAt = at
+                }
+                deliver(instrument.out, n, fallback: Mixer.synthCh)
             }
+            os_unfair_lock_unlock(&instrumentLock)
+        }
+        if inputLive {
+            input.process(inL, inR, chL, chR, n)
+            deliver(routes[Mixer.routeInput], n, fallback: Mixer.inputCh)
+        }
+        drums.render(chL, chR, n, clock: clock)
+        deliver(routes[Mixer.routeDrums], n, fallback: Mixer.padCh)
+
+        // 2. Every out in use: its insert, its strip, the effect units it is sent to, its fader.
+        for ch in 0..<Mixer.maxOuts where outActive[ch] {
+            let chL = bus + ch * 2 * Mixer.maxFrames, chR = chL + Mixer.maxFrames
+            if !filled[ch] { memset(chL, 0, bytes); memset(chR, 0, bytes) }
             plugins.process(insert: ch, chL, chR, n)
             let strip = strips[ch]
             strip.process(chL, chR, n, sr: fsr)
@@ -397,7 +515,7 @@ final class Mixer {
             vDSP_vadd(sumR, 1, chR, 1, sumR, 1, vDSP_Length(n))
         }
 
-        plugins.process(insert: PluginRack.insertCount - 1, sumL, sumR, n)
+        plugins.process(insert: PluginRack.masterInsert, sumL, sumR, n)
         let mg = master * master * 1.1
         rampGain(sumL, sumR, n, from: lastMaster, to: mg)
         lastMaster = mg

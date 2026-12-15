@@ -15,15 +15,18 @@ struct SavedPlugin: Codable {
     var uid: String?
 }
 
-/// The plug-in places of the mixer as the screen sees them: what is loaded where, loading and
-/// removing, switching on and off, and opening a plug-in's own window.
+/// The plug-in places as the screen sees them: an insert effect on every out and on the master,
+/// and for every instrument a plug-in that can sound in its synth's place. What is loaded where,
+/// loading and removing, switching on and off, and opening a plug-in's own window.
 @Observable
 final class PluginsModel {
     struct Slot: Identifiable {
         let id: String
-        let title: String
-        /// The mixer insert this place stands for, or nil for the instrument.
+        var title: String
+        /// The mixer insert this place stands for, or nil for an instrument's plug-in.
         let insert: Int?
+        /// The instrument this place belongs to, or nil for an insert.
+        let instrument: Int?
         var name = ""
         var enabled = true
         var loading = false
@@ -31,12 +34,7 @@ final class PluginsModel {
         var loaded: Bool { !name.isEmpty }
     }
 
-    private(set) var slots: [Slot] = [
-        Slot(id: "instrument", title: "INSTRUMENT", insert: nil),
-        Slot(id: "a", title: "DECK A", insert: 0), Slot(id: "b", title: "DECK B", insert: 1),
-        Slot(id: "synth", title: "SYNTH", insert: 2), Slot(id: "input", title: "INPUT", insert: 3),
-        Slot(id: "pad", title: "PAD", insert: 4), Slot(id: "master", title: "MASTER", insert: 5),
-    ]
+    private(set) var slots: [Slot] = []
     @ObservationIgnored private var units: [String: PluginUnit] = [:]
     @ObservationIgnored private(set) lazy var effects = PluginCatalog.effects()
     @ObservationIgnored private(set) lazy var instruments = PluginCatalog.instruments()
@@ -50,6 +48,21 @@ final class PluginsModel {
 
     func choices(for slot: Slot) -> [PluginInfo] { slot.insert == nil ? instruments : effects }
     func vst3Choices(for slot: Slot) -> [PluginInfo] { vst3.filter { $0.instrument == (slot.insert == nil) } }
+    func slot(_ id: String) -> Slot? { slots.first { $0.id == id } }
+
+    /// The outs or the instruments changed: the places follow, keeping what is loaded in those that stay.
+    func outsChanged() {
+        var next: [Slot] = []
+        func keep(_ id: String, _ title: String, insert: Int?, instrument: Int?) {
+            var slot = Slot(id: id, title: title, insert: insert, instrument: instrument)
+            if let old = self.slot(id) { slot.name = old.name; slot.enabled = old.enabled; slot.loading = old.loading; slot.problem = old.problem }
+            next.append(slot)
+        }
+        for instrument in app.instruments { keep(instrument.pluginSlot, instrument.name, insert: nil, instrument: instrument.index) }
+        for strip in app.strips { keep(strip.key, strip.name, insert: strip.index, instrument: nil) }
+        keep("master", "MASTER", insert: PluginRack.masterInsert, instrument: nil)
+        slots = next
+    }
 
     /// Looks for VST3 plug-ins, once; `fresh` looks into every bundle again.
     func scan(fresh: Bool = false) {
@@ -69,7 +82,8 @@ final class PluginsModel {
     private func index(_ id: String) -> Int? { slots.firstIndex { $0.id == id } }
 
     private func install(_ unit: PluginUnit?, in slot: Slot) {
-        if let insert = slot.insert { app.mixer.plugins.setInsert(insert, unit) } else { app.mixer.plugins.setInstrument(unit) }
+        if let insert = slot.insert { app.mixer.plugins.setInsert(insert, unit) }
+        else if let instrument = slot.instrument { app.mixer.setPlugin(unit, instrument: instrument) }
     }
 
     /// Loads a plug-in into a place. The plug-in is opened off the audio thread and slipped in when it is ready.
@@ -145,7 +159,9 @@ final class PluginsModel {
 
     /// Brings back the plug-ins a session had. One that is no longer installed is named, not loaded.
     func restore(_ saved: [SavedPlugin]) {
-        for s in saved {
+        for var s in saved {
+            // Before instruments were a list, the one instrument plug-in was kept under this name.
+            if s.slot == "instrument" { s.slot = "inst0" }
             guard let i = index(s.slot) else { continue }
             if s.format == "vst3" {
                 if let path = s.path, let uid = s.uid, FileManager.default.fileExists(atPath: path) {

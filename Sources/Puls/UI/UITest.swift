@@ -328,8 +328,45 @@ enum UITest {
             }
         }
 
+        // Outs added to the mixer: each gets a strip whose controls can be reached and overlap nothing;
+        // with more outs than fit side by side the mixer shows them a page at a time; removed, they are gone.
+        do {
+            var before = 0
+            steps.append { before = Registry.shared.params.values.filter { $0.frame.width > 0 }.count; app.tab = .plugins; _ = app.addOut(); _ = app.addOut() }
+            for _ in 0..<10 { steps.append {} }
+            var fader: Param?
+            steps.append {
+                fader = Registry.shared.params["mixer.out7.fader"]
+                let shown = Registry.shared.params.values.filter { $0.frame.width > 0 }.count
+                let bad = overlapsNow()
+                check("eklenen out mikserde görünür", (fader?.frame.width ?? 0) > 0 && shown == before + 12 && bad.isEmpty,
+                      "\(shown - before) yeni kontrol, üst üste binen \(bad.count)" + (bad.isEmpty ? "" : ": " + bad.prefix(3).joined(separator: ", ")))
+                fader?.set(0.5, quiet: true)
+            }
+            steps.append { if let f = fader?.frame { send(.leftMouseDown, CGPoint(x: f.midX, y: f.midY)) } }
+            for i in 1...6 { steps.append { if let f = fader?.frame { send(.leftMouseDragged, CGPoint(x: f.midX, y: f.midY - CGFloat(i) * 5)) } } }
+            steps.append { if let f = fader?.frame { send(.leftMouseUp, CGPoint(x: f.midX, y: f.midY - 30)) } }
+            steps.append {
+                check("eklenen out'un fader'ı tutulur", (fader?.value ?? 0) > 0.6 && fader?.held == false, String(format: "0.50 → %.2f", fader?.value ?? 0))
+                for _ in 0..<4 { _ = app.addOut() }
+            }
+            for _ in 0..<10 { steps.append {} }
+            steps.append {
+                // Eleven outs do not fit side by side: some strips are on another page, and what is shown does not overlap.
+                let onScreen = app.strips.filter { $0.fader.frame.width > 0 }.count
+                let bad = overlapsNow()
+                check("sığmayan out'lar sayfalanır", app.strips.count == 11 && onScreen < 11 && onScreen >= 5 && bad.isEmpty, "\(app.strips.count) out, ekranda \(onScreen), üst üste binen \(bad.count)")
+                for index in Mixer.channelCount..<Mixer.maxOuts { app.removeOut(index) }
+            }
+            for _ in 0..<10 { steps.append {} }
+            steps.append {
+                let shown = Registry.shared.params.values.filter { $0.frame.width > 0 }.count
+                check("out'lar silinince mikser eski hâline döner", app.strips.count == 5 && shown == before && Registry.shared.params["mixer.out7.fader"] == nil, "\(app.strips.count) out, \(shown) kontrol")
+            }
+        }
+
         // No two knobs or faders may sit on top of each other, on any tab. (The stage tab's macros once did.)
-        for tab in [AppModel.Tab.stage, .library, .midi, .settings, .code] {
+        for tab in [AppModel.Tab.stage, .library, .plugins, .midi, .settings, .code] {
             steps.append { app.tab = tab }
             for _ in 0..<6 { steps.append {} }
             steps.append {

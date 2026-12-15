@@ -1,6 +1,5 @@
 import SwiftUI
 
-extension StripModel: Identifiable { var id: Int { index } }
 extension FXSlotModel: Identifiable { var id: ObjectIdentifier { ObjectIdentifier(self) } }
 
 // MARK: Mixer
@@ -11,7 +10,7 @@ struct StripView: View {
     var body: some View {
         let _ = Debug.changes ? Self._printChanges() : ()
         VStack(spacing: 3) {
-            Text(strip.name).font(Theme.label(10)).foregroundStyle(strip.zone.color)
+            StripHeader(strip: strip).frame(height: 13)
             Knob(param: strip.gain, size: 28)
             Knob(param: strip.hi, size: 28)
             Knob(param: strip.mid, size: 28)
@@ -41,26 +40,105 @@ struct StripView: View {
     }
 }
 
-struct MixerView: View {
+/// The name on top of a strip. Clicked, it says what plays into this out; an out that was added
+/// can be renamed or removed from here.
+struct StripHeader: View {
+    let strip: StripModel
     @Environment(AppModel.self) private var app
 
     var body: some View {
+        Menu {
+            let sources = app.sources(of: strip.index)
+            Section(sources.isEmpty ? "Nothing is sent to this out" : "Plays into this out") {
+                ForEach(sources, id: \.self) { Text($0) }
+            }
+            if strip.removable {
+                Button("Rename…") {
+                    if let name = TextPrompt.ask(title: "Rename out", info: "The name shown on top of the strip.", value: strip.name) { app.renameOut(strip.index, name) }
+                }
+                Button("Remove this out") { app.removeOut(strip.index) }
+            }
+        } label: {
+            Text(strip.name).font(Theme.label(10)).foregroundStyle(strip.zone == .mixer ? Theme.text : strip.zone.color)
+                .lineLimit(1).minimumScaleFactor(0.6).frame(maxWidth: .infinity)
+                .contentShape(Rectangle())
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+        .help("\(strip.name): click to see what plays into this out" + (strip.removable ? ", to rename it or to remove it" : ""))
+    }
+}
+
+/// A one-line question with a text field, for naming things.
+enum TextPrompt {
+    static func ask(title: String, info: String, value: String = "", placeholder: String = "") -> String? {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = info
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
+        field.stringValue = value
+        field.placeholderString = placeholder
+        alert.accessoryView = field
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "Cancel")
+        alert.window.initialFirstResponder = field
+        return alert.runModal() == .alertFirstButtonReturn ? field.stringValue : nil
+    }
+}
+
+struct MixerView: View {
+    @Environment(AppModel.self) private var app
+    /// With more outs than fit side by side, the strips are shown a page at a time.
+    @State private var page = 0
+
+    var body: some View {
         let _ = Debug.changes ? Self._printChanges() : ()
-        Panel("MIXER", .mixer) {
+        Panel("MIXER", .mixer, trailing: AnyView(addOut)) {
             VStack(spacing: 8) {
-                HStack(alignment: .top, spacing: 6) {
-                    // The pads sit between the synth and the input, where they are on the surface below.
-                    ForEach([0, 1, 2, 4, 3], id: \.self) { StripView(strip: app.strips[$0]).boxed() }
-                    Rectangle().fill(Theme.stroke).frame(width: 1)
-                    masterColumn.boxed().frame(width: 54)
+                GeometryReader { geo in
+                    // The pads sit between the synth and the input, where they are on the surface below;
+                    // outs that were added follow.
+                    let all = app.strips.sorted { MixerView.rank($0.index) < MixerView.rank($1.index) }
+                    let room = geo.size.width - 54 - 6 - 1 - 6
+                    let narrowest: CGFloat = 42, gap: CGFloat = 6
+                    let fits = max(1, Int((room + gap) / (narrowest + gap)))
+                    let paged = all.count > fits
+                    let perPage = paged ? max(1, Int((room - 22 + gap) / (narrowest + gap))) : all.count
+                    let pages = max(1, Int((Double(all.count) / Double(perPage)).rounded(.up)))
+                    let current = min(page, pages - 1)
+                    let shown = Array(all[(current * perPage)..<min(all.count, (current + 1) * perPage)])
+                    HStack(alignment: .top, spacing: gap) {
+                        ForEach(shown) { StripView(strip: $0).boxed() }
+                        if paged {
+                            VStack(spacing: 4) {
+                                Chip(text: "▲") { page = max(0, current - 1) }.frame(height: 22).opacity(current > 0 ? 1 : 0.3)
+                                Text("\(current + 1)/\(pages)").font(Theme.mono(8)).foregroundStyle(Theme.dim)
+                                Chip(text: "▼") { page = min(pages - 1, current + 1) }.frame(height: 22).opacity(current < pages - 1 ? 1 : 0.3)
+                                Spacer(minLength: 0)
+                            }
+                            .frame(width: 22)
+                            .help("More outs than fit: the other strips are on the next page")
+                        }
+                        Rectangle().fill(Theme.stroke).frame(width: 1)
+                        masterColumn.boxed().frame(width: 54)
+                    }
                 }
                 HStack(spacing: 8) {
                     Text("A").font(Theme.label(12)).foregroundStyle(Zone.deckA.color)
                     HFader(param: app.crossfader).frame(height: 26)
                     Text("B").font(Theme.label(12)).foregroundStyle(Zone.deckB.color)
                 }
+                .frame(height: 26)
             }
         }
+    }
+
+    private static func rank(_ index: Int) -> Double { index == Mixer.inputCh ? 4.5 : Double(index) }
+
+    private var addOut: some View {
+        Chip(text: "+ OUT") { if let out = app.addOut() { app.tutor.show("\(out.name) added. Send an instrument or a deck to it in the ROUTING tab.", target: "mixer", seconds: 5) } }
+            .fixedSize().frame(height: 18).opacity(app.canAddOut ? 1 : 0.35)
+            .help(app.canAddOut ? "Add an out: a new channel with its own EQ, filter, effect sends and fader. Instruments, decks and the input are sent to outs in the ROUTING tab."
+                                : "The mixer has room for \(Mixer.maxOuts) outs")
     }
 
     private var masterColumn: some View {
@@ -243,7 +321,7 @@ struct SynthView: View {
 
     var body: some View {
         let _ = Debug.changes ? Self._printChanges() : ()
-        Panel("SYNTH", .synth, trailing: AnyView(HStack(spacing: 8) { KeyboardOwner(); presetMenu })) {
+        Panel("SYNTH", .synth, trailing: AnyView(HStack(spacing: 8) { KeyboardOwner(); instrumentMenu; presetMenu })) {
                 VStack(spacing: 6) {
                     selectors.frame(height: 20)
                     arpRow.frame(height: 20)
@@ -261,11 +339,39 @@ struct SynthView: View {
                         Spacer(minLength: 0)
                         group("OUTPUT", ["glide", "volume"])
                     }
+                    if let plug = AppModel.shared.plugins.slot(AppModel.shared.keysInstrument.pluginSlot), plug.loaded, plug.enabled {
+                        // A plug-in sounds in this synth's place: the knobs above are not what is heard.
+                        HStack(spacing: 8) {
+                            Text("This instrument sounds with the plug-in \(plug.name); the knobs above are not heard.")
+                                .font(Theme.label(9.5)).foregroundStyle(.orange).lineLimit(2)
+                            Spacer(minLength: 0)
+                            Chip(text: "WINDOW") { AppModel.shared.plugins.openWindow(plug.id) }.fixedSize().frame(height: 20)
+                        }
+                        .frame(height: 24)
+                    }
                     SynthScope(synth: synth).frame(minHeight: 44, maxHeight: 120).spot("synth.scope")
                         .help("How the sound is made, left to right: the wave the oscillators produce, what the filter lets through (it moves with the filter envelope while a note sounds), the two envelopes with a dot where the note is, and the sound that comes out.")
                     KeyboardView(synth: synth).frame(minHeight: 52, maxHeight: .infinity).spot("keyboard")
                 }
         }
+    }
+
+    /// Which instrument this panel shows and the keyboard plays.
+    private var instrumentMenu: some View {
+        let app = AppModel.shared
+        return Menu {
+            ForEach(app.instruments) { instrument in
+                Button((instrument.index == app.keys ? "✓ " : "   ") + instrument.name + "  →  " + (app.strip(at: instrument.out)?.name ?? "?")) { app.setKeys(instrument.index) }
+            }
+            Divider()
+            Button("Add an instrument") { if let added = app.addInstrument() { app.setKeys(added.index) } }.disabled(!app.canAddInstrument)
+        } label: {
+            Text(app.keysInstrument.name + " ▾").font(Theme.label(10)).foregroundStyle(Theme.text).lineLimit(1)
+                .padding(.horizontal, 7).frame(height: 18).background(KeyFace())
+                .contentShape(Rectangle())
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        .help("The instrument this panel shows and the keyboard (computer and MIDI) plays. Each instrument has its own settings and goes to its own out; see the ROUTING tab.")
     }
 
     private var presetMenu: some View {

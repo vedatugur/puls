@@ -40,6 +40,57 @@ final class MIDIManager {
     var learning = false { didSet { if !learning { learnTarget = nil } } }
     var learnTarget: String?
 
+    // MARK: Computer keys
+
+    /// A key of the computer keyboard connected to a control (learned the same way as a MIDI control).
+    struct KeyBinding: Codable, Identifiable, Equatable {
+        var code: UInt16
+        /// What is printed on the key, for the list.
+        var name: String
+        var target: String
+        var id: UInt16 { code }
+    }
+
+    private(set) var keyBindings: [KeyBinding] = []
+    /// What a knob or fader was at before a key took it to full; put back when the key is let go.
+    @ObservationIgnored private var heldValues: [UInt16: Float] = [:]
+
+    func keyBinding(for target: String) -> KeyBinding? { keyBindings.first { $0.target == target } }
+    func setKeyBindings(_ list: [KeyBinding]) { keyBindings = list }
+
+    /// While learning with a control picked: connects this key to it. One key drives one control.
+    func learnKey(code: UInt16, name: String) {
+        guard let target = learnTarget else { return }
+        keyBindings.removeAll { $0.code == code || $0.target == target }
+        keyBindings.append(KeyBinding(code: code, name: name, target: target))
+        lastMessage = "key \(name)"
+        learnTarget = nil
+        onChange?()
+    }
+
+    func removeKey(_ code: UInt16) {
+        keyBindings.removeAll { $0.code == code }
+        onChange?()
+    }
+
+    /// A connected key went down or up. Answers false when the key is not connected to anything.
+    /// A button is pressed and released with the key; a knob or fader goes to full while the key
+    /// is held and back to where it was when it is let go.
+    func key(code: UInt16, down: Bool, repeated: Bool) -> Bool {
+        guard let binding = keyBindings.first(where: { $0.code == code }) else { return false }
+        if let trigger = Registry.shared.triggers[binding.target] {
+            if !down { trigger.release() } else if !repeated { trigger.press() }
+        } else if let param = Registry.shared.params[binding.target] {
+            if down, !repeated, heldValues[code] == nil {
+                heldValues[code] = param.value
+                param.set(1)
+            } else if !down, let before = heldValues.removeValue(forKey: code) {
+                param.set(before)
+            }
+        }
+        return true
+    }
+
     @ObservationIgnored private var client = MIDIClientRef()
     @ObservationIgnored private var port = MIDIPortRef()
     @ObservationIgnored private var lookup: [String: MIDIBinding] = [:]

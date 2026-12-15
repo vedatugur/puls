@@ -115,6 +115,15 @@ final class Keys {
     static let shared = Keys()
     private var monitor: Any?
 
+    /// What is printed on a key, for the list of connected keys.
+    static func name(_ e: NSEvent) -> String {
+        let special: [UInt16: String] = [49: "Space", 36: "Return", 48: "Tab", 51: "Delete", 53: "Esc", 123: "←", 124: "→", 125: "↓", 126: "↑",
+                                         122: "F1", 120: "F2", 99: "F3", 118: "F4", 96: "F5", 97: "F6", 98: "F7", 100: "F8", 101: "F9", 109: "F10", 103: "F11", 111: "F12"]
+        if let known = special[e.keyCode] { return known }
+        let text = (e.charactersIgnoringModifiers ?? "").uppercased()
+        return text.isEmpty ? "key \(e.keyCode)" : text
+    }
+
     private static let notes: [UInt16: Int] = [0: 0, 13: 1, 1: 2, 14: 3, 2: 4, 3: 5, 17: 6, 5: 7, 16: 8, 4: 9, 32: 10, 38: 11, 40: 12, 31: 13, 37: 14, 35: 15]
     private static let triggers: [UInt16: String] = [
         18: "deckA.play", 19: "deckA.cue", 20: "deckA.sync", 21: "deckA.loop",
@@ -239,9 +248,17 @@ final class Keys {
         if !e.modifierFlags.intersection([.command, .control, .option]).isEmpty { return false }
         let app = AppModel.shared
         let down = e.type == .keyDown
+        // Learning, with a control picked on screen: this key is connected to it (Esc leaves learning).
+        if app.midi.learning {
+            if down, e.keyCode == 53 { app.midi.learning = false; return true }
+            if down, !e.isARepeat, app.midi.learnTarget != nil { app.midi.learnKey(code: e.keyCode, name: Keys.name(e)); return true }
+        }
+        // A key that was connected to a control does that, whatever it did before.
+        if app.midi.key(code: e.keyCode, down: down, repeated: e.isARepeat) { return true }
+        let synth = app.keysSynth
         if let semi = Keys.notes[e.keyCode] {
-            if !down { app.synth.noteUp(key: Int(e.keyCode)) }
-            else if !e.isARepeat { app.synth.noteDown(key: Int(e.keyCode), note: 48 + app.synth.octave * 12 + semi) }
+            if !down { synth.noteUp(key: Int(e.keyCode)) }
+            else if !e.isARepeat { synth.noteDown(key: Int(e.keyCode), note: 48 + synth.octave * 12 + semi) }
             return true
         }
         if let id = Keys.triggers[e.keyCode], let t = Registry.shared.triggers[id] {
@@ -250,8 +267,8 @@ final class Keys {
         }
         guard down else { return [6, 7, 123, 124, 33, 30, 53].contains(e.keyCode) }
         switch e.keyCode {
-        case 6: if !e.isARepeat { app.synth.shiftOctave(-1) }
-        case 7: if !e.isARepeat { app.synth.shiftOctave(1) }
+        case 6: if !e.isARepeat { synth.shiftOctave(-1) }
+        case 7: if !e.isARepeat { synth.shiftOctave(1) }
         case 123: app.crossfader.set(app.crossfader.value - 0.04)
         case 124: app.crossfader.set(app.crossfader.value + 0.04)
         case 33, 30:
@@ -347,7 +364,7 @@ struct TopBar: View {
                 StageWindow.shared.toggle()
             }
             .frame(height: 24)
-            Chip(text: "MIDI LEARN", on: app.midi.learning, tint: .yellow) {
+            Chip(text: "LEARN", on: app.midi.learning, tint: .yellow) {
                 app.midi.learning.toggle()
                 if app.midi.learning { app.tab = .midi }
             }
@@ -503,7 +520,7 @@ struct RootView: View {
         case .fxLeft: FXUnitView(units: [app.fx[0], app.fx[2]])
         case .fxRight: FXUnitView(units: [app.fx[1], app.fx[3]])
         case .mixer: MixerView()
-        case .synth: SynthView(synth: app.synth)
+        case .synth: SynthView(synth: app.keysSynth).id(app.keys)
         case .pads: PadsPanel()
         case .input: InputView()
         case .tabs: TabsView()
@@ -637,11 +654,11 @@ struct TutorOverlay: View {
                         // MIDI learn says, step by step, what to do next.
                         let picked = app.midi.learnTarget
                         VStack(spacing: 3) {
-                            Text(picked == nil ? "MIDI LEARN  ·  1. Click the control on screen you want to connect"
-                                               : "2. Now turn a knob or press a key on your controller")
+                            Text(picked == nil ? "LEARN  ·  1. Click the control on screen you want to connect"
+                                               : "2. Now move a MIDI control, or press a key on the computer keyboard")
                                 .font(.system(size: 14, weight: .bold, design: .rounded)).foregroundStyle(.black)
                             Text(picked.map { "Selected: " + Registry.shared.title($0) + (app.midi.binding(for: $0) != nil ? "  (already connected; the new one replaces it)" : "") }
-                                 ?? "Everything with a dashed frame can be connected; green ones already are. Press MIDI LEARN again when done.")
+                                 ?? "Everything with a dashed frame can be connected to a MIDI control or to a key; green ones already are. Press LEARN again (or Esc) when done.")
                                 .font(.system(size: 11, weight: .medium, design: .rounded)).foregroundStyle(.black.opacity(0.75))
                         }
                         .padding(.horizontal, 16).padding(.vertical, 7)

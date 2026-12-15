@@ -143,6 +143,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         }
+        if let count = value("--outs").flatMap({ Int($0) }) {
+            // Adds outs and instruments, to look at the mixer and the routing tab with more than the first five:
+            // --outs=3 adds three outs and three synths, each synth sent to its own out.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                let app = AppModel.shared
+                for _ in 0..<count { if let out = app.addOut(), let inst = app.addInstrument() { app.setOut(of: inst.index, to: out.index) } }
+                app.tab = .plugins
+            }
+        }
         if args.contains("--hold") {
             // Holds a low note on the synth, to look at its display while it sounds.
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { AppModel.shared.mixer.synth.noteOn(45, velocity: 0.9) }
@@ -166,13 +175,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
                 let p = AppModel.shared.plugins
                 if let info = p.effects.first(where: { $0.name == name }) { p.load("master", info) }
-                if let info = p.instruments.first(where: { $0.name == name }) { p.load("instrument", info) }
+                if let info = p.instruments.first(where: { $0.name == name }) { p.load("inst0", info) }
                 AppModel.shared.tab = .plugins
                 // A VST3 by name, once the search for them is through: on DECK A if it is an effect.
                 p.scan()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 4.0) {
                     for info in p.vst3 where info.name == name {
-                        let place = info.instrument ? "instrument" : "a"
+                        let place = info.instrument ? "inst0" : "a"
                         p.load(place, info)
                         if args.contains("--pluginwin") { DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { p.openWindow(place) } }
                     }

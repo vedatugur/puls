@@ -46,6 +46,8 @@ kanıtı).
 
 ### A1. Bölmeli yerleşim (bugünkü 9 blokla)
 
+Durum (2026-12-16): yapıldı (606f713). Gerçek fareyle deneme bekliyor.
+
 - Ekran satır ve sütunlara bölünen bir ağaç olur. İki blok arasındaki çizgi sürüklenince iki yan birlikte
   boyut değiştirir.
 - Her blok her yere gidebilir: bloğu başlığındaki görünür tutamaktan tutup bir hedefin soluna, sağına,
@@ -62,6 +64,11 @@ kanıtı).
   ölçer. Gerçek fareyle de denerim (ekran kontrolüyle).
 
 ### A2. Ses çekirdeği: enstrüman ve out listeleri
+
+Durum (2026-12-16): yapıldı, bir eksikle. Out'lar ve enstrümanlar listedir, her kaynak out'unu seçer,
+eski oturumlar açılır, gösterinin sesi öncekiyle bit bit aynıdır. Eksik: girişler hâlâ tektir (aşağıdaki
+"girişler de kaynaktır" maddesi); o, ses kartı girişlerinin ayrı ayrı okunmasını gerektiriyor ve A3'ün
+başında yapılacak.
 
 - Mikser kanalları sabit 5 yerine bir liste olur; kanal eklenir, silinir, adlandırılır. Mikser bloğu
   kanalları yan yana gösterir, sığmazsa kaydırır.

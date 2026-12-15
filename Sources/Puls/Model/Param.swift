@@ -137,6 +137,13 @@ final class Registry {
 
     func add(_ t: Trigger) { triggers[t.id] = t }
 
+    /// Forgets every control whose id starts with a prefix: those of an out or an instrument that was removed.
+    func remove(prefix: String) {
+        for id in params.keys where id.hasPrefix(prefix) { params[id] = nil }
+        for id in triggers.keys where id.hasPrefix(prefix) { triggers[id] = nil }
+        paramOrder.removeAll { $0.hasPrefix(prefix) }
+    }
+
     /// A readable name for a control id, used in the mapping lists.
     func title(_ id: String) -> String {
         if let p = params[id] { return "\(Registry.zoneName(p.zone)) \(p.name)" }

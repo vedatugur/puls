@@ -379,27 +379,20 @@ final class PluginUnit {
     }
 }
 
-/// The places plug-ins sit in the mixer: one insert on each of the five channels and on the
-/// master, and one instrument that can take the synth's place. The audio thread reads them under
-/// a lock it only tries for, so swapping one in never stalls the sound.
+/// The insert effects of the mixer: one on every out and one on the master. The audio thread reads
+/// them under a lock it only tries for, so swapping one in never stalls the sound. (An instrument's
+/// plug-in lives with the instrument, in the mixer.)
 final class PluginRack {
-    static let insertCount = 6          // channels 0...4, then the master
+    static let masterInsert = Mixer.maxOuts
+    static let insertCount = Mixer.maxOuts + 1
     private var lock = os_unfair_lock_s()
     private var inserts = [PluginUnit?](repeating: nil, count: PluginRack.insertCount)
-    private var instrument: PluginUnit?
 
     func setInsert(_ index: Int, _ unit: PluginUnit?) {
+        guard index >= 0, index < PluginRack.insertCount else { return }
         os_unfair_lock_lock(&lock)
         let old = inserts[index]
         inserts[index] = unit
-        os_unfair_lock_unlock(&lock)
-        _ = old
-    }
-
-    func setInstrument(_ unit: PluginUnit?) {
-        os_unfair_lock_lock(&lock)
-        let old = instrument
-        instrument = unit
         os_unfair_lock_unlock(&lock)
         _ = old
     }
@@ -410,19 +403,5 @@ final class PluginRack {
         guard os_unfair_lock_trylock(&lock) else { return }
         inserts[index]?.process(l, r, n)
         os_unfair_lock_unlock(&lock)
-    }
-
-    /// Plays the notes the synth just produced on the instrument plug-in, if there is one, and
-    /// puts its sound in place of the synth's. Answers whether it did.
-    func play(notes: UnsafeMutablePointer<UInt32>, count: Int, _ l: UnsafeMutablePointer<Float>, _ r: UnsafeMutablePointer<Float>, _ n: Int) -> Bool {
-        guard os_unfair_lock_trylock(&lock) else { return false }
-        defer { os_unfair_lock_unlock(&lock) }
-        guard let instrument, instrument.enabled else { return false }
-        for i in 0..<count {
-            let e = notes[i]
-            instrument.note(UInt8((e >> 16) & 0x7F), velocity: UInt8((e >> 24) & 0x7F), offset: Int(e & 0xFFFF))
-        }
-        instrument.generate(l, r, n)
-        return true
     }
 }

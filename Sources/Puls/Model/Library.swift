@@ -239,6 +239,20 @@ struct TrackMeta: Codable {
 }
 
 /// Everything remembered between runs.
+/// An out that was added to the mixer, as the session remembers it.
+struct SavedOut: Codable { var index: Int; var name: String }
+
+/// An instrument as the session remembers it. Its knobs are with all the others, by id.
+struct SavedInstrument: Codable {
+    var index: Int
+    var name: String
+    var out: Int
+    var waves: [Int]
+    var preset: Int
+    var arp: [Int]
+    var octave: Int
+}
+
 struct Session: Codable {
     var params: [String: Float] = [:]
     var midi: [MIDIBinding] = []
@@ -264,6 +278,11 @@ struct Session: Codable {
     var seq: SeqState?
     var padMode = 0
     var padRepeat = 1
+    var outs: [SavedOut] = []
+    var instruments: [SavedInstrument] = []
+    var routes: [Int] = [0, 1, 3, 4]
+    var keys = 0
+    var keyMap: [MIDIManager.KeyBinding] = []
 
     init() {}
 
@@ -271,6 +290,11 @@ struct Session: Codable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         func get<T: Decodable>(_ key: CodingKeys, _ fallback: T) -> T { (try? c.decodeIfPresent(T.self, forKey: key)) ?? fallback }
+        outs = get(.outs, outs)
+        instruments = get(.instruments, instruments)
+        routes = get(.routes, routes)
+        keys = get(.keys, keys)
+        keyMap = get(.keyMap, keyMap)
         params = get(.params, params)
         midi = get(.midi, midi)
         folders = get(.folders, folders)
@@ -307,7 +331,7 @@ final class Store {
         // Test runs and screenshots keep their own data: they must never write over the performer's
         // session, patterns or files. `--uitest` and `--sandbox` use a folder beside the real one.
         let args = CommandLine.arguments
-        let name = args.contains("--sandbox") || args.contains("--uitest") ? "Puls-Deneme" : "Puls"
+        let name = args.contains("--sandbox") || args.contains("--uitest") || args.contains("--selftest") ? "Puls-Deneme" : "Puls"
         dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent(name, isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         if let data = try? Data(contentsOf: dir.appendingPathComponent("tracks.json")),
@@ -325,12 +349,18 @@ final class Store {
         return url
     }
 
+    /// The tests start from an untouched desk every time and leave nothing behind: what one run
+    /// added (an out, an instrument) must not be there for the next.
+    private let blank = CommandLine.arguments.contains("--uitest") || CommandLine.arguments.contains("--selftest")
+
     func loadSession() -> Session? {
+        if blank { return nil }
         guard let data = try? Data(contentsOf: dir.appendingPathComponent("session.json")) else { return nil }
         return try? JSONDecoder().decode(Session.self, from: data)
     }
 
     func save(_ session: Session) {
+        if blank { return }
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
         if let data = try? enc.encode(session) { try? data.write(to: dir.appendingPathComponent("session.json"), options: .atomic) }

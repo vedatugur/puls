@@ -323,10 +323,10 @@ struct MidiPanel: View {
         let midi = app.midi
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Chip(text: midi.learning ? "LEARNING" : "MIDI LEARN", on: midi.learning, tint: .yellow) { midi.learning.toggle() }
+                Chip(text: midi.learning ? "LEARNING" : "LEARN", on: midi.learning, tint: .yellow) { midi.learning.toggle() }
                     .frame(height: 24)
-                Text(midi.learning ? (midi.learnTarget == nil ? "1. Click the control on screen you want to connect." : "2. Now turn the knob or press the key on your controller.")
-                     : "A MIDI keyboard's keys play the synth directly. Switch learning on to connect knobs and pads.")
+                Text(midi.learning ? (midi.learnTarget == nil ? "1. Click the control on screen you want to connect." : "2. Now move a MIDI control, or press a key on the computer keyboard.")
+                     : "LEARN connects a control to a MIDI knob or pad, or to a key of the computer keyboard. A key presses a button; on a knob or fader it holds it at full while down.")
                     .font(Theme.label(10)).foregroundStyle(midi.learning ? Color.yellow : Theme.dim).lineLimit(2)
                 Spacer()
             }
@@ -337,8 +337,25 @@ struct MidiPanel: View {
                 Spacer()
                 if !midi.lastMessage.isEmpty { Text(midi.lastMessage).font(Theme.mono(9)).foregroundStyle(Zone.stage.color) }
             }
+            if !midi.keyBindings.isEmpty {
+                // Keys of the computer keyboard, each with what it does.
+                HStack(spacing: 5) {
+                    Image(systemName: "keyboard").font(.system(size: 11)).foregroundStyle(Theme.faint)
+                    ForEach(midi.keyBindings.prefix(6)) { key in
+                        Button { midi.removeKey(key.code) } label: {
+                            Text(key.name + " → " + Registry.shared.title(key.target) + "  ✕").font(Theme.label(9)).foregroundStyle(Theme.text).lineLimit(1)
+                                .padding(.horizontal, 6).frame(height: 18).background(KeyFace())
+                        }
+                        .buttonStyle(.plain)
+                        .help("The \(key.name) key is connected to \(Registry.shared.title(key.target)). Click to disconnect it.")
+                    }
+                    if midi.keyBindings.count > 6 { Text("+\(midi.keyBindings.count - 6)").font(Theme.label(9)).foregroundStyle(Theme.dim) }
+                    Spacer(minLength: 0)
+                }
+                .frame(height: 18)
+            }
             if midi.bindings.isEmpty {
-                Text("Nothing connected yet.").font(Theme.label(10)).foregroundStyle(Theme.faint)
+                Text(midi.keyBindings.isEmpty ? "Nothing connected yet." : "No MIDI controls connected yet.").font(Theme.label(10)).foregroundStyle(Theme.faint)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 RowList(items: midi.bindings, id: \.id, rowHeight: 22, spacing: 2) { b in
@@ -433,23 +450,26 @@ struct SettingsPanel: View {
             }
             Divider().overlay(Theme.stroke)
             Text("SHORTCUTS").font(Theme.label(8.5)).tracking(0.8).foregroundStyle(Theme.faint)
-            VStack(alignment: .leading, spacing: 3) {
-                shortcut("A S D F G H J K L  /  W E T Y U O P", "Synth notes")
-                shortcut("Z  X", "Octave down / up")
-                shortcut("1 2 3 4", "Deck A: play, cue, sync, loop")
-                shortcut("7 8 9 0", "Deck B: play, cue, sync, loop")
-                shortcut("←  →", "Crossfader")
-                shortcut("[  ]", "Previous / next scene")
-                shortcut("Tab", "Hide / show the controls")
-                shortcut("V", "Visuals behind the controls on / off")
-                shortcut("Esc", "Leave the text field: the keyboard plays the synth again")
-                shortcut("⌘S   ⌘↩", "CODE: save / run")
-                shortcut("two-finger scroll", "Turns the knob or fader under the pointer")
-                shortcut("Shift + drag,  double-click", "Fine adjustment,  back to default")
-            }
-            Spacer(minLength: 0)
+            // More lines than fit: the list scrolls (two fingers, like the library).
+            RowList(items: SettingsPanel.shortcuts, id: \.keys, rowHeight: 14, spacing: 3) { item in shortcut(item.keys, item.what) }
         }
     }
+
+    private static let shortcuts: [(keys: String, what: String)] = [
+        ("A S D F G H J K L  /  W E T Y U O P", "Synth notes"),
+        ("Z  X", "Octave down / up"),
+        ("1 2 3 4", "Deck A: play, cue, sync, loop"),
+        ("7 8 9 0", "Deck B: play, cue, sync, loop"),
+        ("←  →", "Crossfader"),
+        ("[  ]", "Previous / next scene"),
+        ("Tab", "Hide / show the controls"),
+        ("V", "Visuals behind the controls on / off"),
+        ("Esc", "Leave the text field: the keyboard plays the synth again"),
+        ("⌘S   ⌘↩", "CODE: save / run"),
+        ("two-finger scroll", "Turns the knob or fader under the pointer; scrolls a list"),
+        ("Shift + drag,  double-click", "Fine adjustment,  back to default"),
+        ("KEY LEARN", "Connect any other key to a button: see the MIDI tab"),
+    ]
 
     private func shortcut(_ keys: String, _ what: String) -> some View {
         HStack(spacing: 8) {
@@ -495,65 +515,158 @@ struct TabsView: View {
 
 /// Audio Unit plug-ins: an instrument for the keys and the sequencer to play, and an effect on
 /// each channel and on the master. Each opens in a window of its own.
+/// The ROUTING tab: what makes sound, and which out each of them goes to.
+///
+/// Three lists in one: the instruments (a Puls synth each, or a plug-in in its place), the other
+/// sources (decks, input, drums), and the outs with the effect plug-in each can carry.
 struct PluginsPanel: View {
     @Environment(AppModel.self) private var app
 
+    private enum Kind {
+        case heading(String)
+        case instrument(InstrumentModel)
+        case source(Int)
+        case insert(String)
+    }
+    private struct Line: Identifiable {
+        let id: String
+        let kind: Kind
+    }
+
     var body: some View {
         let plugins = app.plugins
-        VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 6) {
-                Text("Audio Unit: \(plugins.effects.count) effects, \(plugins.instruments.count) instruments.  VST3: "
-                     + (plugins.scanning ? "searching…" : "\(plugins.vst3.filter { !$0.instrument }.count) effects, \(plugins.vst3.filter { $0.instrument }.count) instruments.")
-                     + (plugins.unreadable.isEmpty ? "" : "  Could not be opened: " + plugins.unreadable.joined(separator: ", ")))
-                    .font(.system(size: 9.5, weight: .medium)).foregroundStyle(Theme.faint).lineLimit(2).fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-                Chip(text: "RESCAN") { plugins.scan(fresh: true) }.fixedSize().opacity(plugins.scanning ? 0.35 : 1)
-                    .help("Finds VST3 plug-ins you have just installed. Each plug-in is looked at in a separate helper process; a broken one cannot take Puls down. New Audio Units appear after the app is reopened.")
+        var lines: [Line] = [Line(id: "h.instruments", kind: .heading("INSTRUMENTS"))]
+        for instrument in app.instruments { lines.append(Line(id: "i\(instrument.index)", kind: .instrument(instrument))) }
+        lines.append(Line(id: "h.sources", kind: .heading("OTHER SOURCES")))
+        for i in app.routes.indices { lines.append(Line(id: "s\(i)", kind: .source(i))) }
+        lines.append(Line(id: "h.outs", kind: .heading("OUTS  ·  INSERT EFFECT")))
+        for slot in plugins.slots where slot.insert != nil { lines.append(Line(id: "o" + slot.id, kind: .insert(slot.id))) }
+        return RowList(items: lines, id: \.id, rowHeight: 24, spacing: 3) { line in
+            switch line.kind {
+            case .heading(let title): heading(title)
+            case .instrument(let instrument): instrumentRow(instrument)
+            case .source(let i): sourceRow(i)
+            case .insert(let id): if let slot = plugins.slot(id) { insertRow(slot) }
             }
-            ForEach(plugins.slots) { slot in
-                HStack(spacing: 5) {
-                    Text(slot.title).font(Theme.label(9)).tracking(0.6).foregroundStyle(slot.insert == nil ? Zone.synth.color : Theme.dim)
-                        .frame(width: 74, alignment: .leading)
-                    Menu {
-                        if slot.loaded { Button("Remove") { plugins.remove(slot.id) }; Divider() }
-                        let vst = plugins.vst3Choices(for: slot)
-                        if !vst.isEmpty {
-                            Section("VST3") {
-                                ForEach(vst) { info in
-                                    Button((info.maker.isEmpty ? "" : info.maker + "  ·  ") + info.name) { plugins.load(slot.id, info) }
-                                }
-                            }
-                        }
-                        Section("Audio Unit") {
-                            ForEach(plugins.choices(for: slot)) { info in
-                                Button(info.maker + "  ·  " + info.name) { plugins.load(slot.id, info) }
-                            }
-                        }
-                    } label: {
-                        Text((slot.loading ? "opening…" : (slot.loaded ? slot.name : (slot.insert == nil ? "Puls synth" : "none"))) + " ▾")
-                            .font(Theme.label(10)).foregroundStyle(slot.loaded ? Theme.text : Theme.faint).lineLimit(1)
-                            .padding(.horizontal, 8).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                            .background(RoundedRectangle(cornerRadius: 6).fill(Theme.well))
-                            .contentShape(Rectangle())
-                    }
-                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
-                    .help(slot.insert == nil
-                          ? "The instrument the keyboard, the arpeggiator and the sequencer play. Pick a plug-in and it plays in place of Puls's own synth; the sound still goes through the SYNTH channel."
-                          : "The effect plug-in the \(slot.title) channel's sound goes through. It comes before the channel's EQ and the FX units.")
-                    Chip(text: slot.enabled ? "ON" : "OFF", on: slot.loaded && slot.enabled, tint: .green) { plugins.toggle(slot.id) }
-                        .frame(width: 52).opacity(slot.loaded ? 1 : 0.35)
-                        .help(slot.insert == nil ? "Off, Puls's own synth plays again" : "Off, the sound carries on without going through the plug-in")
-                    Chip(text: "WINDOW") { plugins.openWindow(slot.id) }.fixedSize().opacity(slot.loaded ? 1 : 0.35)
-                        .help("Open the plug-in's own settings window")
-                }
-                .frame(height: 24)
-                if !slot.problem.isEmpty {
-                    Text(slot.problem).font(Theme.label(9)).foregroundStyle(.red).lineLimit(1).padding(.leading, 79)
-                }
-            }
-            Spacer(minLength: 0)
         }
         .onAppear { plugins.scan() }
+    }
+
+    private func heading(_ title: String) -> some View {
+        let plugins = app.plugins
+        return HStack(spacing: 6) {
+            Text(title).font(Theme.label(8.5)).tracking(0.8).foregroundStyle(Theme.faint)
+            Spacer(minLength: 0)
+            if title == "INSTRUMENTS" {
+                Text(plugins.scanning ? "searching for VST3…" : (plugins.unreadable.isEmpty ? "" : "could not open: " + plugins.unreadable.joined(separator: ", ")))
+                    .font(Theme.label(8.5)).foregroundStyle(Theme.faint).lineLimit(1)
+                Chip(text: "RESCAN") { plugins.scan(fresh: true) }.fixedSize().frame(height: 18).opacity(plugins.scanning ? 0.35 : 1)
+                    .help("Finds VST3 plug-ins you have just installed (\(plugins.vst3.count) found; Audio Units: \(plugins.effects.count) effects, \(plugins.instruments.count) instruments). Each plug-in is looked at in a separate helper process; a broken one cannot take Puls down. New Audio Units appear after the app is reopened.")
+                Chip(text: "+ INSTRUMENT") { app.addInstrument() }.fixedSize().frame(height: 18).opacity(app.canAddInstrument ? 1 : 0.35)
+                    .help("Add an instrument: another Puls synth with settings of its own. A plug-in can then take its place. Pick KEYS on a row to play it and see it in the SYNTH panel.")
+            } else if title.hasPrefix("OUTS") {
+                Chip(text: "+ OUT") { app.addOut() }.fixedSize().frame(height: 18).opacity(app.canAddOut ? 1 : 0.35)
+                    .help("Add an out: a new mixer channel with its own EQ, filter, effect sends and fader")
+            }
+        }
+    }
+
+    /// The menu that picks the out something is sent to.
+    private func outMenu(_ current: Int, pick: @escaping (Int) -> Void) -> some View {
+        Menu {
+            ForEach(app.strips) { strip in
+                Button((strip.index == current ? "✓ " : "   ") + strip.name) { pick(strip.index) }
+            }
+        } label: {
+            Text("→ " + (app.strip(at: current)?.name ?? "?") + " ▾").font(Theme.label(9.5)).foregroundStyle(Theme.text).lineLimit(1)
+                .padding(.horizontal, 6).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .background(KeyFace())
+                .contentShape(Rectangle())
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+        .frame(width: 84)
+        .help("The out (mixer channel) this is sent to")
+    }
+
+    /// The menu that picks a plug-in for a place: VST3 first, then Audio Units.
+    private func pluginMenu(_ slot: PluginsModel.Slot, none: String) -> some View {
+        let plugins = app.plugins
+        return Menu {
+            Button((slot.loaded ? "   " : "✓ ") + none) { plugins.remove(slot.id) }
+            Divider()
+            let vst = plugins.vst3Choices(for: slot)
+            if !vst.isEmpty {
+                Section("VST3") {
+                    ForEach(vst) { info in
+                        Button((info.maker.isEmpty ? "" : info.maker + "  ·  ") + info.name) { plugins.load(slot.id, info) }
+                    }
+                }
+            }
+            Section("Audio Unit") {
+                ForEach(plugins.choices(for: slot)) { info in
+                    Button(info.maker + "  ·  " + info.name) { plugins.load(slot.id, info) }
+                }
+            }
+        } label: {
+            Text((slot.loading ? "opening…" : (slot.problem.isEmpty ? (slot.loaded ? slot.name : none) : slot.problem)) + " ▾")
+                .font(Theme.label(10)).foregroundStyle(slot.problem.isEmpty ? (slot.loaded ? Theme.text : Theme.faint) : Color.red).lineLimit(1)
+                .padding(.horizontal, 8).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 6).fill(Theme.well))
+                .contentShape(Rectangle())
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+    }
+
+    private func instrumentRow(_ instrument: InstrumentModel) -> some View {
+        let plugins = app.plugins
+        let slot = plugins.slot(instrument.pluginSlot)
+        return HStack(spacing: 5) {
+            Menu {
+                Button("Rename…") {
+                    if let name = TextPrompt.ask(title: "Rename instrument", info: "The name shown in the lists.", value: instrument.name) { app.renameInstrument(instrument.index, name) }
+                }
+                if instrument.removable { Button("Remove this instrument") { app.removeInstrument(instrument.index) } }
+            } label: {
+                Text(instrument.name).font(Theme.label(9)).tracking(0.4).foregroundStyle(Zone.synth.color).lineLimit(1)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading).contentShape(Rectangle())
+            }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+            .frame(width: 66)
+            .help("\(instrument.name): click to rename it" + (instrument.removable ? " or to remove it" : ""))
+            if let slot {
+                pluginMenu(slot, none: "Puls synth")
+                    .help("What this instrument sounds with: Puls's own synth, or a plug-in in its place. The keyboard, the arpeggiator and the sequencer play whichever is here.")
+            }
+            outMenu(instrument.out) { app.setOut(of: instrument.index, to: $0) }
+            Chip(text: "KEYS", on: app.keys == instrument.index, tint: Zone.synth.color) { app.setKeys(instrument.index) }
+                .frame(width: 40)
+                .help("Play this instrument from the keyboard (computer and MIDI) and show it in the SYNTH panel")
+            Chip(text: "WIN") { plugins.openWindow(instrument.pluginSlot) }.frame(width: 34).opacity(slot?.loaded == true ? 1 : 0.35)
+                .help("Open the plug-in's own settings window")
+        }
+    }
+
+    private func sourceRow(_ i: Int) -> some View {
+        HStack(spacing: 5) {
+            Text(AppModel.routeNames[i]).font(Theme.label(9)).tracking(0.4).foregroundStyle(Theme.dim).frame(width: 66, alignment: .leading)
+            Text(["The left deck", "The right deck", "Guitar, bass, microphone or line input", "The drum sounds the pads and the sequencer play"][i])
+                .font(Theme.label(9)).foregroundStyle(Theme.faint).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+            outMenu(app.routes[i]) { app.setRoute(i, to: $0) }
+        }
+    }
+
+    private func insertRow(_ slot: PluginsModel.Slot) -> some View {
+        let plugins = app.plugins
+        return HStack(spacing: 5) {
+            Text(slot.title).font(Theme.label(9)).tracking(0.4).foregroundStyle(Theme.dim).lineLimit(1).frame(width: 66, alignment: .leading)
+            pluginMenu(slot, none: "no effect")
+                .help("The effect plug-in the \(slot.title) out's sound goes through. It comes before the channel's EQ and the FX units.")
+            Chip(text: slot.enabled ? "ON" : "OFF", on: slot.loaded && slot.enabled, tint: .green) { plugins.toggle(slot.id) }
+                .frame(width: 40).opacity(slot.loaded ? 1 : 0.35)
+                .help("Off, the sound carries on without going through the plug-in")
+            Chip(text: "WIN") { plugins.openWindow(slot.id) }.frame(width: 34).opacity(slot.loaded ? 1 : 0.35)
+                .help("Open the plug-in's own settings window")
+        }
     }
 }
 

@@ -776,13 +776,13 @@ enum SelfTest {
                 check("plug-in effect", false, "AUDelay bulunamadı ya da açılamadı (\(effects.count) efekt bulundu)")
             }
             if let info = instruments.first(where: { $0.name == "DLSMusicDevice" }) ?? instruments.first, let unit = load(info) {
-                rack.setInstrument(unit)
                 let notes = UnsafeMutablePointer<UInt32>.allocate(capacity: 4)
                 notes[0] = UInt32(60) << 16 | UInt32(110) << 24
                 var peak: Float = 0
                 for b in 0..<(Int(sr * 0.6) / block) {
-                    let played = rack.play(notes: notes, count: b == 0 ? 1 : 0, l, r, block)
-                    if played { for i in 0..<block { peak = max(peak, abs(l[i]), abs(r[i])) } }
+                    if b == 0 { unit.note(60, velocity: 110, offset: 0) }
+                    unit.generate(l, r, block)
+                    for i in 0..<block { peak = max(peak, abs(l[i]), abs(r[i])) }
                 }
                 notes.deallocate()
                 check("plug-in instrument", peak > 0.01 && peak < 4, String(format: "%@: tepe %.3f", info.name, peak))
@@ -838,8 +838,6 @@ enum SelfTest {
                     check("vst3 effect", false, "test efekti açılamadı")
                 }
                 if let info = found.first(where: { $0.instrument }), let unit = try? PluginUnit(vst3: info, sampleRate: sr) {
-                    let vstRack = PluginRack()
-                    vstRack.setInstrument(unit)
                     let notes = UnsafeMutablePointer<UInt32>.allocate(capacity: 4)
                     var crossings = 0, samples = 0
                     var peak: Float = 0, tail: Float = 0, last: Float = 0
@@ -849,7 +847,8 @@ enum SelfTest {
                         var count = 0
                         if b == 0 { notes[0] = UInt32(69) << 16 | UInt32(100) << 24; count = 1 }
                         if b == blocks { notes[0] = UInt32(69) << 16; count = 1 }
-                        _ = vstRack.play(notes: notes, count: count, l, r, block)
+                        if count == 1 { unit.note(UInt8((notes[0] >> 16) & 0x7F), velocity: UInt8((notes[0] >> 24) & 0x7F), offset: 0) }
+                        unit.generate(l, r, block)
                         for i in 0..<block {
                             if b < blocks {
                                 peak = max(peak, abs(l[i]))
@@ -909,6 +908,126 @@ enum SelfTest {
         let tuned = PitchDetector.detect(ring: strip.tunerRing, sr: Float(sr))
         check("input strip", !iBad && iPeak > 0.05 && iPeak < 2, "tepe \(iPeak)")
         check("tuner", tuned != nil && tuned!.note == "A" && abs(tuned!.cents) < 5, "\(tuned?.note ?? "-") \(String(format: "%.1f", tuned?.cents ?? 0)) cent")
+
+        // Outs and instruments. A second synth sent to an out of its own sounds there and nowhere else;
+        // two sources sent to one out are added up; a source whose out is taken away falls back.
+        do {
+            let m = Mixer(sampleRate: sr)
+            func peaks(_ seconds: Double = 0.4) -> [Float] {
+                var best = [Float](repeating: 0, count: Mixer.maxOuts)
+                for _ in 0..<Int(sr * seconds) / block {
+                    m.render(block, l, r, cueL: nil, cueR: nil)
+                    for o in 0..<Mixer.maxOuts { best[o] = max(best[o], m.strips[o].peak) }
+                }
+                return best
+            }
+            let second = Synth(sr: Float(sr))
+            m.setOut(5, active: true)
+            m.setInstrument(1, Mixer.Instrument(engine: second, out: 5))
+            second.noteOn(57, velocity: 0.9)
+            var p = peaks()
+            check("a second synth plays on its own out", p[5] > 0.05 && p[2] < 0.0001, String(format: "OUT 6 %.3f, SYNTH %.4f", p[5], p[2]))
+            // The first synth beside it, on the SYNTH out: each on its own strip.
+            m.synth.noteOn(45, velocity: 0.9)
+            p = peaks()
+            check("two synths on two outs", p[5] > 0.05 && p[2] > 0.05, String(format: "OUT 6 %.3f, SYNTH %.3f", p[5], p[2]))
+            // Both sent to the same out: that strip carries more than either alone, the other is silent.
+            let alone = p[2]
+            m.instrument(1)?.out = 2
+            p = peaks()
+            // The level meter of the out that was left falls slowly: give it three seconds before reading it.
+            for _ in 0..<Int(sr * 3) / block { m.render(block, l, r, cueL: nil, cueR: nil) }
+            let after = peaks(0.2)
+            check("two sources add up on one out", p[2] > alone * 1.15 && after[5] < 0.01, String(format: "SYNTH %.3f (tek başına %.3f), OUT 6 %.4f", p[2], alone, after[5]))
+            // The out is taken away while something is still sent to it: the sound falls back to SYNTH.
+            m.instrument(1)?.out = 5
+            m.synth.allNotesOff()
+            for _ in 0..<Int(sr * 2) / block { m.render(block, l, r, cueL: nil, cueR: nil) }
+            m.setOut(5, active: false)
+            for _ in 0..<40 { m.render(block, l, r, cueL: nil, cueR: nil) }
+            p = peaks(0.2)
+            check("a removed out's source falls back", p[2] > 0.05, String(format: "SYNTH %.3f", p[2]))
+            // The drums sent to an out of their own, with a pattern running.
+            m.setOut(6, active: true)
+            m.routes[Mixer.routeDrums] = 6
+            m.drums.hit(0, velocity: 1)
+            p = peaks(0.2)
+            check("the drums go where they are sent", p[6] > 0.05 && p[4] < 0.0001, String(format: "OUT 7 %.3f, PAD %.4f", p[6], p[4]))
+            // What an extra synth costs: four more instruments, each holding four notes.
+            let base = Mixer(sampleRate: sr)
+            for n in [45, 52, 57, 60] { base.synth.noteOn(n, velocity: 0.8) }
+            func cost(_ mixer: Mixer) -> Double {
+                let began = Date()
+                for _ in 0..<Int(4 * sr) / block { mixer.render(block, l, r, cueL: nil, cueR: nil) }
+                return Date().timeIntervalSince(began) / 4
+            }
+            let one = cost(base)
+            for i in 1...4 {
+                let engine = Synth(sr: Float(sr))
+                base.setInstrument(i, Mixer.Instrument(engine: engine, out: 2))
+                for n in [45, 52, 57, 60] { engine.noteOn(n + i, velocity: 0.8) }
+            }
+            let five = cost(base)
+            print(String(format: "INFO  instruments: one synth holding four notes costs %.2f%% of real time; each further one adds %.2f%%", one * 100, (five - one) / 4 * 100))
+        }
+
+        // The same through the app's model: outs and instruments are added, sent, renamed and removed,
+        // their controls exist under their own names and are gone afterwards.
+        do {
+            let app = AppModel.shared
+            let before = (app.strips.count, app.instruments.count, Registry.shared.params.count)
+            let out = app.addOut()
+            let inst = app.addInstrument()
+            let made = out != nil && inst != nil && Registry.shared.params["mixer.out6.fader"] != nil && Registry.shared.params["synth2.cutoff"] != nil
+                && Registry.shared.triggers["synth2.arp"] != nil && app.plugins.slot("out6") != nil && app.plugins.slot("inst1") != nil
+            if let out, let inst {
+                app.setOut(of: inst.index, to: out.index)
+                app.setRoute(3, to: out.index)
+                app.renameOut(out.index, "bass bus")
+                app.setKeys(inst.index)
+            }
+            let sent = app.mixer.instrument(1)?.out == 5 && app.mixer.routes[Mixer.routeDrums] == 5 && app.sources(of: 5) == ["DRUMS", "SYNTH 2"]
+                && app.strip(at: 5)?.name == "BASS BUS" && app.keysSynth.index == 1 && app.mixer.scopeInstrument == 1
+            // The second synth's knob moves the second engine, not the first.
+            Registry.shared.params["synth2.cutoff"]?.set(0.9)
+            let own = abs((app.mixer.instrument(1)?.engine.params.cutoff ?? 0) - 0.9) < 0.001 && abs(app.mixer.synth.params.cutoff - 0.9) > 0.01
+            app.removeOut(5)
+            let back = app.mixer.instrument(1)?.out == Mixer.synthCh && app.routes[3] == Mixer.padCh && app.strip(at: 5) == nil && !app.mixer.outActive[5]
+            app.removeInstrument(1)
+            let gone = app.keys == 0 && app.mixer.instrument(1) == nil && Registry.shared.params["synth2.cutoff"] == nil && Registry.shared.params["mixer.out6.fader"] == nil
+                && (app.strips.count, app.instruments.count, Registry.shared.params.count) == before
+            check("outs and instruments through the model", made && sent && own && back && gone,
+                  "eklendi: \(made), yönlendi: \(sent), kendi düğmesi: \(own), out silinince geri döndü: \(back), silinince iz kalmadı: \(gone)")
+            // The first five outs and the first instrument stay.
+            app.removeOut(2); app.removeInstrument(0)
+            check("the first outs and instrument cannot be removed", app.strips.count == before.0 && app.instruments.count == before.1, "\(app.strips.count) out, \(app.instruments.count) enstrüman")
+        }
+
+        // A key of the computer keyboard connected to a button presses it; on a knob it holds it at full.
+        do {
+            let midi = AppModel.shared.midi
+            midi.learning = true
+            midi.learnTarget = "deckA.sync"
+            midi.learnKey(code: 49, name: "Space")
+            let sync = Registry.shared.triggers["deckA.sync"]
+            let was = AppModel.shared.decks[0].sync
+            _ = midi.key(code: 49, down: true, repeated: false); _ = midi.key(code: 49, down: false, repeated: false)
+            let toggled = AppModel.shared.decks[0].sync != was
+            _ = midi.key(code: 49, down: true, repeated: false); _ = midi.key(code: 49, down: false, repeated: false)
+            midi.learnTarget = "mixer.synth.fader"
+            midi.learnKey(code: 50, name: "<")
+            let fader = Registry.shared.params["mixer.synth.fader"]
+            fader?.set(0.4)
+            _ = midi.key(code: 50, down: true, repeated: false)
+            let full = fader?.value == 1
+            _ = midi.key(code: 50, down: false, repeated: false)
+            let restored = abs((fader?.value ?? 0) - 0.4) < 0.001
+            let unbound = !midi.key(code: 12, down: true, repeated: false)
+            midi.removeKey(49); midi.removeKey(50)
+            midi.learning = false
+            check("key learn", sync != nil && toggled && full && restored && unbound && midi.keyBindings.isEmpty,
+                  "tuş düğmeye bastı: \(toggled), fader tuş basılıyken tam: \(full), bırakınca eski yerine: \(restored)")
+        }
 
         // 9. Cost of a full mix with everything running.
         for u in mixer.fx { for c in 0..<Mixer.channelCount { u.setAssigned(c, true) }; for s in 0..<3 { u.slots[s].on = true; u.slots[s].amount = 0.6 } }

@@ -292,6 +292,7 @@ struct DeckView: View {
         HStack(spacing: 4) {
             ForEach(0..<8, id: \.self) { i in
                 Pad(trigger: model.hot[i], label: "\(i + 1)", tint: CueColors.all[i])
+                    .help(model.hotCues[i] == nil ? "Boş: basınca bulunduğun yeri bu numaraya kaydeder" : "Kayıtlı noktaya atlar. Deck duruyorsa oradan çalmaya başlar. SİL açıkken basarsan nokta silinir.")
             }
             Pad(trigger: model.deleteButton, label: "SİL", tint: .red).frame(width: 34)
         }

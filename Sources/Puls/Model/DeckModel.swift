@@ -302,6 +302,13 @@ final class DeckModel {
                 target += (phase > 0.5 ? phase - 1 : phase) * deck.beatLength
             }
             deck.seek(max(0, target))
+            // On a deck that is standing still a hot cue is "play from here": it jumps and keeps playing.
+            if !deck.playing {
+                if deck.sync { deck.phaseSyncRequest = true }
+                deck.playing = true
+                cuePreview = false
+                playing = true
+            }
         } else {
             let pos = deck.position
             hotCues[i] = quantize ? max(0, deck.snapToBeat(pos)) : pos

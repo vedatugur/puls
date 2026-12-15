@@ -119,6 +119,29 @@ enum UITest {
                   "çalıyor: \(deck.playing), iğne \(Int(deck.deck.position)) / \(deck.deck.frames)")
         }
 
+        // A hot cue on a deck that stands still jumps there and plays on; on an empty number it only stores the place.
+        if let hot = Registry.shared.triggers["deckA.hot1"], let empty = Registry.shared.triggers["deckA.hot2"], hot.frame.width > 0 {
+            let place = 96_000.0
+            steps.append {
+                if deck.playing { deck.togglePlay() }
+                deck.hotCues[0] = place
+                deck.hotCues[1] = nil
+                deck.deck.seek(4_000)
+            }
+            for _ in 0..<3 { steps.append {} }
+            click(CGPoint(x: empty.frame.midX, y: empty.frame.midY)) {}
+            for _ in 0..<3 { steps.append {} }
+            steps.append { check("boş hot cue yalnızca kaydeder", !deck.playing && deck.hotCues[1] != nil, "çalıyor: \(deck.playing), kayıt: \(deck.hotCues[1].map { Int($0) } ?? -1)") }
+            click(CGPoint(x: hot.frame.midX, y: hot.frame.midY)) {}
+            for _ in 0..<8 { steps.append {} }
+            steps.append {
+                let p = deck.deck.position
+                check("hot cue duran deck'i oradan çaldırır", deck.playing && p > place && p < place + 60_000, "çalıyor: \(deck.playing), iğne \(Int(p)) (nokta \(Int(place)))")
+                deck.togglePlay()
+                deck.hotCues[0] = nil; deck.hotCues[1] = nil
+            }
+        } else { check("hot cue", false, "ekranda yeri yok") }
+
         // The captions' layer covers the window exactly, so a highlight lands on what it names.
         steps.append {
             let o = Spots.shared.frames["tutor.overlay"] ?? .zero

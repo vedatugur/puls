@@ -148,7 +148,8 @@ swift test
 
 Dört yüz: **DİZİ** (seçili sesin 16 adımı; her adımın altındaki noktalar o adımda çalan diğer sesleri
 gösterir, **BÜYÜK ↗** sequencer ekranını açar), **DAVUL** (her pad bir ses), **FX** (efekt üniteleri),
-**SAHNE** (sahneler ve kayıtlı anlar). Hot cue'lar pad'lerde değil, her deck'in kendi 1-8 düğmelerindedir.
+**SAHNE** (sahneler ve kayıtlı anlar). Hot cue'lar pad'lerde değil, her deck'in kendi 1-8 düğmelerindedir: boş numara bulunduğun yeri
+kaydeder, dolu numara oraya atlar ve deck duruyorsa oradan çalmaya başlar.
 
 ## Hareketli parçalar nasıl çizilir
 

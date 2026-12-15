@@ -66,7 +66,7 @@ enum SelfTest {
               let ch = buf.floatChannelData else { print("yazılamadı"); return 1 }
         let started = Date()
         Show.shared.startNow()
-        let sectionFrames = Int(8 * sr * 60 / ShowStems.bpm)
+        let sectionFrames = Int(16 * sr * 60 / ShowStems.bpm)
         var sum = 0.0, peak: Float = 0, limit: Float = 0, inSection = 0, section = 0, blocks = 0
         var tail = 0
         var bad = false
@@ -83,7 +83,8 @@ enum SelfTest {
             }
             limit = max(limit, mixer.limiting)
             for c in 0..<3 { chPeak[c] = max(chPeak[c], mixer.strips[c].peak * mixer.strips[c].fader * mixer.strips[c].fader) }
-            if Show.shared.currentBeat > 96.5, mixer.decks[0].playing, mixer.decks[1].playing {
+            let at = Show.shared.currentBeat
+            if (at > 96.5 && at < 183.9) || at > 192.5, mixer.decks[0].playing, mixer.decks[1].playing {
                 drift = max(drift, abs(mixer.decks[0].position - mixer.decks[1].position))
             }
             memcpy(ch[0], l, block * 4); memcpy(ch[1], r, block * 4)
@@ -93,14 +94,14 @@ enum SelfTest {
             if inSection >= sectionFrames {
                 let rms = 10 * log10(max(1e-12, sum / Double(inSection)))
                 print(String(format: "bar %2d-%2d  rms %6.1f dB  tepe %.2f  limiter %%%2.0f   davul %.2f  melodi %.2f  synth %.2f",
-                             section * 2 + 1, section * 2 + 2, rms, peak, limit * 100, chPeak[0], chPeak[1], chPeak[2]))
+                             section * 4 + 1, section * 4 + 4, rms, peak, limit * 100, chPeak[0], chPeak[1], chPeak[2]))
                 sum = 0; peak = 0; limit = 0; inSection = 0; section += 1
                 chPeak = [0, 0, 0]
             }
             if !Show.shared.running { tail += 1 }
-            if blocks > Int(120 * sr) / block { print("bitmedi"); return 1 }
+            if blocks > Int(240 * sr) / block { print("bitmedi"); return 1 }
         }
-        print(String(format: "%.1f s ses, %.1f s'de çizildi; drop sonrası deck farkı en çok %.1f örnek%@",
+        print(String(format: "%.1f s ses, %.1f s'de çizildi; drop'lardan sonra deck farkı en çok %.1f örnek%@",
                      Double(blocks * block) / sr, Date().timeIntervalSince(started), drift, bad ? "; SAYI HATASI" : ""))
         return bad ? 1 : 0
     }

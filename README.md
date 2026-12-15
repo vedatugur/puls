@@ -13,7 +13,7 @@ Ekranın kendisi sahnedir: her düğme, tuş ve ses, arkadaki görsele ışık o
 open build/Puls.app
 ```
 
-Müzik dosyası olmadan denemek için üst çubuktaki **▶ GÖSTERİ**'ye bas: uygulama bir dakikalık
+Müzik dosyası olmadan denemek için üst çubuktaki **▶ GÖSTERİ**'ye bas: uygulama iki dakikalık
 bir melodic techno parçasını kendi deck'leri, synth'i ve efektleriyle çalar; düğmeler ekranda
 kendiliğinden döner. Aynısını açılışta başlatmak için:
 

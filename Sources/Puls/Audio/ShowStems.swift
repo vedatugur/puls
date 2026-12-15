@@ -5,22 +5,35 @@ import Foundation
 /// tempo, key and length so the decks can be mixed freely.
 enum ShowStems {
     static let bpm = 124.0
-    static let bars = 32
+    static let bars = 64
 
-    /// The harmony: A minor, F, C, G, two bars each.
-    static func chord(bar: Int) -> Int { (bar / 2) % 4 }
-    static let bassRoot = [33, 29, 36, 31]
-    static let pad: [[Int]] = [[45, 52, 57, 60, 64], [41, 53, 57, 60, 64], [48, 52, 55, 60, 64], [43, 50, 55, 59, 62]]
+    /// The harmony, two bars a chord. 0 A minor, 1 F, 2 C, 3 G, 4 E minor.
+    /// Bars 1-32 and 49-64 go Am F C G; the middle section turns it around to F G Am Em.
+    static func chord(bar: Int) -> Int {
+        if bar >= 32 && bar < 48 { return [1, 3, 0, 4][((bar - 32) / 2) % 4] }
+        return [0, 1, 2, 3][((bar % 32) / 2) % 4]
+    }
+    static let bassRoot = [33, 29, 36, 31, 28]
+    static let pad: [[Int]] = [[45, 52, 57, 60, 64], [41, 53, 57, 60, 64], [48, 52, 55, 60, 64], [43, 50, 55, 59, 62], [40, 52, 55, 59, 64]]
     /// The notes the synth's arpeggiator holds over each chord.
-    static let arp: [[Int]] = [[57, 60, 64], [57, 60, 65], [55, 60, 64], [55, 59, 62]]
+    static let arp: [[Int]] = [[57, 60, 64], [57, 60, 65], [55, 60, 64], [55, 59, 62], [55, 59, 64]]
     /// A two-bar phrase per chord, on a 3-3-2 rhythm.
     static let motif: [[[Int]]] = [
         [[76, 72, 69, 76, 72, 71], [76, 72, 69, 74, 72, 69]],
         [[77, 72, 69, 77, 72, 69], [76, 72, 69, 76, 74, 72]],
         [[79, 76, 72, 79, 76, 74], [79, 76, 72, 76, 74, 72]],
         [[74, 71, 67, 74, 71, 69], [74, 71, 67, 71, 74, 76]],
+        [[76, 71, 67, 76, 71, 69], [76, 71, 67, 71, 74, 76]],
     ]
     static let motifSteps = [0, 3, 6, 8, 11, 14]
+
+    /// How the drums are dressed in each part of the piece.
+    private enum Dress { case full, sparse, lifted }
+    private static func dress(bar: Int) -> Dress {
+        if bar >= 32 && bar < 44 { return .sparse }
+        if bar >= 48 { return .lifted }
+        return .full
+    }
 
     static func hz(_ midi: Int) -> Float { 440 * powf(2, Float(midi - 69) / 12) }
 
@@ -62,20 +75,38 @@ enum ShowStems {
                     return (v, v)
                 }
 
-                // Rolling bass on the three sixteenths after each kick.
-                for s in 1...3 {
-                    let f = s == 3 && b % 2 == 1 ? root * 2 : root
+                let look = dress(bar: bar)
+                if look == .sparse {
+                    // The middle section: one long bass note on the off-beat, an octave up every other beat.
+                    let f = b % 2 == 1 ? root * 2 : root
                     var p: Float = 0, lp1: Float = 0, lp2: Float = 0
-                    let len = Float(sixteenth / sr) * 0.92
-                    add(t, pos + Double(s) * sixteenth, Double(len)) { time in
+                    let len = Float(sixteenth * 2 / sr) * 0.9
+                    add(t, pos + 2 * sixteenth, Double(len)) { time in
                         p += f / fsr; if p >= 1 { p -= 1 }
-                        let x = (2 * p - 1) * 0.55 + sinf(2 * .pi * p) * 0.7
-                        let c = 1 - expf(-2 * .pi * (110 + 520 * expf(-time * 28)) / fsr)
+                        let x = (2 * p - 1) * 0.5 + sinf(2 * .pi * p) * 0.75
+                        let c = 1 - expf(-2 * .pi * (120 + 380 * expf(-time * 14)) / fsr)
                         lp1 += (x - lp1) * c
                         lp2 += (lp1 - lp2) * c
-                        let env = min(1, time / 0.004) * min(1, max(0, (len - time) / 0.012))
-                        let v = lp2 * env * 0.5
+                        let env = min(1, time / 0.005) * min(1, max(0, (len - time) / 0.02))
+                        let v = lp2 * env * 0.55
                         return (v, v)
+                    }
+                } else {
+                    // Rolling bass on the three sixteenths after each kick.
+                    for s in 1...3 {
+                        let f = s == 3 && b % 2 == 1 ? root * 2 : root
+                        var p: Float = 0, lp1: Float = 0, lp2: Float = 0
+                        let len = Float(sixteenth / sr) * 0.92
+                        add(t, pos + Double(s) * sixteenth, Double(len)) { time in
+                            p += f / fsr; if p >= 1 { p -= 1 }
+                            let x = (2 * p - 1) * 0.55 + sinf(2 * .pi * p) * 0.7
+                            let c = 1 - expf(-2 * .pi * (110 + 520 * expf(-time * 28)) / fsr)
+                            lp1 += (x - lp1) * c
+                            lp2 += (lp1 - lp2) * c
+                            let env = min(1, time / 0.004) * min(1, max(0, (len - time) / 0.012))
+                            let v = lp2 * env * 0.5
+                            return (v, v)
+                        }
                     }
                 }
 
@@ -94,8 +125,8 @@ enum ShowStems {
                     }
                 }
 
-                // Clap on two and four.
-                if b == 1 || b == 3 {
+                // Clap on two and four; the middle section leaves it out.
+                if (b == 1 || b == 3) && look != .sparse {
                     var hp = SVF(), lp = SVF()
                     hp.set(900, q: 0.8, sr: fsr); lp.set(3600, q: 0.8, sr: fsr)
                     add(t, pos, 0.22) { time in
@@ -122,8 +153,29 @@ enum ShowStems {
                 }
             }
 
-            // A short snare roll at the end of each eight-bar phrase.
-            if bar % 8 == 7 && bar != 23 {
+            // A shaker through the middle section, a ride through the last one.
+            if dress(bar: bar) != .full {
+                let lifted = dress(bar: bar) == .lifted
+                for k in 0..<(lifted ? 8 : 16) {
+                    var h: Float = 0, rp1: Float = 0, rp2: Float = 0
+                    let start = Double(bar * 4) * beat + Double(k) * (lifted ? sixteenth * 2 : sixteenth)
+                    let accent: Float = k % 2 == 0 ? 1 : 0.6
+                    add(t, start, lifted ? 0.28 : 0.04) { time in
+                        if lifted {
+                            rp1 += 5130 / fsr; rp2 += 7460 / fsr
+                            let x = noise.next(); let y = x - h; h = x
+                            let v = (sinf(2 * .pi * rp1) * sinf(2 * .pi * rp2) * 0.6 + y * 0.25) * expf(-time * 10) * 0.045 * accent
+                            return (v * 0.5, v)
+                        }
+                        let x = noise.next(); let y = x - h; h = x
+                        let v = y * min(1, time / 0.006) * expf(-time * 70) * 0.03 * accent
+                        return (v, v * 0.5)
+                    }
+                }
+            }
+
+            // A short snare roll at the end of each eight-bar phrase (the two drum rolls are played live instead).
+            if bar % 8 == 7 && bar != 23 && bar != 47 {
                 for k in 0..<8 {
                     var hp = SVF()
                     hp.set(700, q: 0.7, sr: fsr)
@@ -158,7 +210,7 @@ enum ShowStems {
 
         // Pad: detuned saws through a slow filter, ducking on every beat so it breathes with the kick.
         for seg in 0..<(bars / 2) {
-            let notes = pad[seg % 4]
+            let notes = pad[chord(bar: seg * 2)]
             let hold = Float(8 * beat / sr)
             var phases = [Float](repeating: 0, count: notes.count * 4)
             for i in phases.indices { phases[i] = noise.next() * 0.5 + 0.5 }
@@ -195,6 +247,8 @@ enum ShowStems {
         for bar in 0..<bars {
             let phrase = motif[chord(bar: bar)][bar % 2]
             for (k, step) in motifSteps.enumerated() {
+                // Under the second lead the motif thins to one note a bar, so the two do not crowd each other.
+                if bar >= 40 && bar < 44 && k != 0 { continue }
                 let f = hz(phrase[k])
                 let start = Double(bar * 16 + step) * sixteenth
                 for echo in 0..<4 {
@@ -212,6 +266,22 @@ enum ShowStems {
                         let v = lp2 * min(1, time / 0.002) * expf(-time * 7) * gain
                         return (v * panL, v * panR)
                     }
+                }
+            }
+        }
+        // The last section adds a high sixteenth-note shimmer over the chords.
+        for bar in 48..<bars {
+            let tones = arp[chord(bar: bar)]
+            let order = [0, 1, 2, 1]
+            for step in 0..<16 {
+                let f = hz(tones[order[step % 4]] + 24 + (step % 8 >= 4 ? 12 : 0))
+                var p: Float = 0, lp: Float = 0
+                let left = step % 2 == 0
+                add(t, Double(bar * 16 + step) * sixteenth, 0.14) { time in
+                    p += f / fsr; if p >= 1 { p -= 1 }
+                    lp += ((2 * p - 1) - lp) * 0.55
+                    let v = lp * min(1, time / 0.002) * expf(-time * 24) * 0.055
+                    return left ? (v, v * 0.35) : (v * 0.35, v)
                 }
             }
         }

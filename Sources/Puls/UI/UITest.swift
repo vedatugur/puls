@@ -166,8 +166,8 @@ enum UITest {
                   "1 iğnede: \(onTheOne), tempo adımı: \(stepped), analize dönüş: \(back)")
         }
 
-        // No two knobs or faders may sit on top of each other, on any tab. (The stage tab's macros once did.)
-        func overlaps() -> [String] {
+        /// Pairs of knobs or faders that sit on top of each other right now.
+        func overlapsNow() -> [String] {
             let shown = Registry.shared.params.values.filter { $0.frame.width > 0 }.sorted { $0.id < $1.id }
             var found: [String] = []
             for (i, a) in shown.enumerated() {
@@ -178,11 +178,36 @@ enum UITest {
             }
             return found
         }
+        // Blocks change places: the mixer and the tabs swap (the mixer is drawn smaller there), nothing
+        // overlaps afterwards, a block that would be unusably small is refused, and the default comes back.
+        do {
+            let layout = app.layout
+            var before = CGRect.zero
+            steps.append { layout.reset(); before = Registry.shared.params["mixer.xfader"]?.frame ?? .zero }
+            steps.append { _ = layout.swap(.mixer, .tabs) }
+            for _ in 0..<8 { steps.append {} }
+            steps.append {
+                let after = Registry.shared.params["mixer.xfader"]?.frame ?? .zero
+                let bad = overlapsNow()
+                check("bloklar yer değiştirir", layout.order.firstIndex(of: .mixer) == 8 && after.minY > before.minY + 40 && after.width > 100 && bad.isEmpty,
+                      "crossfader y \(Int(before.minY)) → \(Int(after.minY)), genişlik \(Int(before.width)) → \(Int(after.width)); üst üste binen \(bad.count)")
+                let refused = !layout.swap(.synth, .input) && !layout.swap(.pads, .fxLeft)
+                check("sığmayan takas reddedilir", refused, refused ? "synth↔giriş ve pad↔FX reddedildi" : "kabul edildi")
+                layout.reset()
+            }
+            for _ in 0..<8 { steps.append {} }
+            steps.append {
+                let back = Registry.shared.params["mixer.xfader"]?.frame ?? .zero
+                check("varsayılan düzen geri gelir", layout.isDefault && abs(back.minY - before.minY) < 1 && abs(back.width - before.width) < 1, "crossfader y \(Int(back.minY))")
+            }
+        }
+
+        // No two knobs or faders may sit on top of each other, on any tab. (The stage tab's macros once did.)
         for tab in [AppModel.Tab.stage, .library, .midi, .settings, .code] {
             steps.append { app.tab = tab }
             for _ in 0..<6 { steps.append {} }
             steps.append {
-                let bad = overlaps()
+                let bad = overlapsNow()
                 let count = Registry.shared.params.values.filter { $0.frame.width > 0 }.count
                 check("düğmeler üst üste binmiyor (\(tab.rawValue))", bad.isEmpty && count > 40, bad.isEmpty ? "\(count) kontrol" : bad.prefix(4).joined(separator: ", "))
             }

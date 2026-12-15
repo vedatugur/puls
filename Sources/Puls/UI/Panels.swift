@@ -243,8 +243,7 @@ struct SynthView: View {
 
     var body: some View {
         let _ = Debug.changes ? Self._printChanges() : ()
-        Panel("SYNTH + PAD", .synth, trailing: AnyView(HStack(spacing: 8) { KeyboardOwner(); presetMenu })) {
-            HStack(spacing: 10) {
+        Panel("SYNTH", .synth, trailing: AnyView(HStack(spacing: 8) { KeyboardOwner(); presetMenu })) {
                 VStack(spacing: 6) {
                     selectors.frame(height: 20)
                     arpRow.frame(height: 20)
@@ -264,9 +263,6 @@ struct SynthView: View {
                     }
                     KeyboardView(synth: synth).frame(minHeight: 60, maxHeight: .infinity).spot("keyboard")
                 }
-                Rectangle().fill(Theme.stroke).frame(width: 1)
-                PadsView().boxed().frame(width: 248)
-            }
         }
     }
 

@@ -167,6 +167,13 @@ struct PadsView: View {
     }
 }
 
+/// The pads as a block of their own.
+struct PadsPanel: View {
+    var body: some View {
+        Panel("PAD", .pads) { PadsView() }
+    }
+}
+
 /// The part of a pad that takes the hand: presses, drops, MIDI learn. It draws nothing.
 struct PadCell: View {
     let pad: Int

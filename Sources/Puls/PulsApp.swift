@@ -118,6 +118,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 if let i = DrumKit.kits.firstIndex(where: { $0.name.lowercased() == name.lowercased() }) { AppModel.shared.pads.setKit(i) }
             }
         }
+        if let pair = value("--swap") {
+            // Swaps two blocks by name, to look at an arrangement: --swap=deckB,tabs
+            let names = pair.split(separator: ",").compactMap { Block(rawValue: String($0)) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { if names.count == 2 { AppModel.shared.layout.swap(names[0], names[1]) } }
+        }
         if args.contains("--gridedit") { DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { AppModel.shared.decks[0].gridEdit = true; AppModel.shared.decks[0].zoom = 4 } }
         if args.contains("--learn") { DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { AppModel.shared.midi.learning = true } }
         if args.contains("--codewin") { DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { AppModel.shared.codeExpanded = true } }

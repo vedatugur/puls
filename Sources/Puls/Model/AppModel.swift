@@ -331,6 +331,7 @@ final class AppModel {
     let preview = Preview()
     let seq = Sequencer()
     let link = LinkModel()
+    let layout = Arrangement()
     /// The code panel can open large, over the decks, for writing.
     /// The code panel is open in its own window instead of the small tab.
     var codeExpanded = false { didSet { if codeExpanded != oldValue { CodeWindow.shared.sync(codeExpanded) } } }

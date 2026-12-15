@@ -62,7 +62,7 @@ struct BrowserView: View {
     private func column(_ title: String, _ key: Library.SortKey, width: CGFloat? = nil, alignment: Alignment = .leading) -> some View {
         Button { app.library.sort(by: key) } label: {
             HStack(spacing: 2) {
-                Text(title).font(Theme.label(8.5)).tracking(0.8)
+                Text(title).font(Theme.label(8.5)).tracking(0.8).lineLimit(1).fixedSize()
                 if app.library.sortKey == key {
                     Image(systemName: app.library.ascending ? "chevron.up" : "chevron.down").font(.system(size: 6, weight: .bold))
                 }
@@ -77,8 +77,8 @@ struct BrowserView: View {
 
     private var header: some View {
         HStack(spacing: 6) {
-            column("PARÇA", .title).padding(.leading, 9)
-            column("SANATÇI", .artist, width: 92)
+            column("PARÇA", .title).padding(.leading, 9).frame(minWidth: 50)
+            column("SANATÇI", .artist).frame(minWidth: 40)
             column("BPM", .bpm, width: 44, alignment: .trailing)
             column("TON", .key, width: 62, alignment: .leading)
             Text("İŞARET").font(Theme.label(8.5)).tracking(0.8).foregroundStyle(Theme.faint).frame(width: 50, alignment: .leading)
@@ -102,8 +102,8 @@ struct BrowserView: View {
                     .help(inKey ? "Çalan parçayla uyumlu tonda" : "")
                 Text(t.title).font(Theme.label(10.5)).foregroundStyle(Theme.text).lineLimit(1)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Text(t.artist).font(Theme.label(10.5)).foregroundStyle(Theme.dim).lineLimit(1).frame(width: 92, alignment: .leading)
+            .frame(minWidth: 50, maxWidth: .infinity, alignment: .leading)
+            Text(t.artist).font(Theme.label(10.5)).foregroundStyle(Theme.dim).lineLimit(1).frame(minWidth: 40, maxWidth: .infinity, alignment: .leading)
             Text(t.bpm > 0 ? String(format: "%.1f", t.bpm) : "…").font(Theme.mono(10))
                 .foregroundStyle(t.bpm <= 0 ? Theme.faint : (inTempo ? Color.green : Theme.dim)).frame(width: 44, alignment: .trailing)
                 .help(t.bpm <= 0 ? "Tempo henüz bulunmadı" : (inTempo ? "Çalan parçanın temposuna yakın (%6 içinde)" : "Tempo"))

@@ -260,6 +260,33 @@ struct TopBar: View {
                 .help("Uygulama iki dakikalık bir parçayı kendi kendine çalar")
             Pad(trigger: app.tutorialButton, label: app.tutorialButton.isOn ? "■ ÖĞRETİCİ" : "▶ ÖĞRETİCİ", tint: .yellow).frame(width: 84, height: 24)
                 .help("Dört dakikalık öğretici: uygulama çalar ve ne yaptığını ekranda yazar, oynayan kontrolü sarı çerçeveyle gösterir")
+            Menu {
+                // Saved arrangements of the blocks.
+                ForEach(app.layout.views.keys.sorted(), id: \.self) { name in
+                    Button((app.layout.current == name ? "✓ " : "   ") + name) { app.layout.apply(name) }
+                }
+                if !app.layout.views.isEmpty { Divider() }
+                Button("Bu düzeni kaydet…") {
+                    let alert = NSAlert()
+                    alert.messageText = "Görünümü kaydet"
+                    alert.informativeText = "Blokların şu anki yerleşimi bu adla saklanır."
+                    let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
+                    field.placeholderString = "ör. Canlı çalım"
+                    alert.accessoryView = field
+                    alert.addButton(withTitle: "Kaydet")
+                    alert.addButton(withTitle: "Vazgeç")
+                    alert.window.initialFirstResponder = field
+                    if alert.runModal() == .alertFirstButtonReturn { app.layout.save(as: field.stringValue) }
+                }
+                Button((app.layout.isDefault ? "✓ " : "   ") + "Varsayılan düzen") { app.layout.reset() }
+                if !app.layout.views.isEmpty {
+                    Menu("Kayıtlı görünümü sil") {
+                        ForEach(app.layout.views.keys.sorted(), id: \.self) { name in Button(name) { app.layout.delete(name) } }
+                    }
+                }
+            } label: { MenuChip(text: "GÖRÜNÜM") }
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().frame(height: 24)
+                .help("Blokların yerleşimi: bir bloğu başlığından tutup başka bir bloğun üstüne bırakınca ikisi yer değiştirir. Kurduğun düzeni buradan adlandırıp saklar, sonra tek tıkla geri çağırırsın.")
             Chip(text: "DİZİ", on: app.seq.open, tint: Zone.pads.color) { app.seq.open.toggle() }
                 .frame(width: 46, height: 24)
                 .help("Sequencer: davul satırları ve synth notaları aynı ölçü cetvelinde. Synth, pad ve sekmelerin yerine açılır; yine basınca kapanır.")
@@ -325,6 +352,8 @@ struct TopBar: View {
 
 struct RootView: View {
     @Environment(AppModel.self) private var app
+    /// The block a dragged block is over.
+    @State private var dropTarget: Block?
 
     /// The control surface is laid out for at least this width and scaled down to fit a smaller window.
     static let designWidth: CGFloat = 1512
@@ -384,35 +413,91 @@ struct RootView: View {
         let deckW = (w - mixerW - gap * 2) / 2
         let deckH = upperH - fxH - gap
         let inputW: CGFloat = 196
-        let synthW = max(830, size.width * 0.55)
-        let tabsW = max(200, w - synthW - inputW - gap * 2)
-        return VStack(spacing: gap) {
-            TopBar().boxed().frame(width: w, height: topH)
-            HStack(spacing: gap) {
-                VStack(spacing: gap) {
-                    DeckView(model: app.decks[0]).boxed().frame(width: deckW, height: deckH)
-                    FXUnitView(units: [app.fx[0], app.fx[2]]).boxed().frame(width: deckW, height: fxH)
-                }
-                MixerView().boxed().frame(width: mixerW, height: upperH).spot("mixer")
-                VStack(spacing: gap) {
-                    DeckView(model: app.decks[1]).boxed().frame(width: deckW, height: deckH)
-                    FXUnitView(units: [app.fx[1], app.fx[3]]).boxed().frame(width: deckW, height: fxH)
+        let padsW: CGFloat = 268
+        let synthW = max(830, size.width * 0.55) - padsW - gap
+        let tabsW = max(200, w - synthW - padsW - inputW - gap * 3)
+        // The places of the surface, in the order `Block.allCases` fills them by default.
+        let top = gap + topH + gap, low = top + upperH + gap
+        let rightX = gap + deckW + gap + mixerW + gap
+        let padsX = gap + synthW + gap, inputX = padsX + padsW + gap, tabsX = inputX + inputW + gap
+        let places = [CGRect(x: gap, y: top, width: deckW, height: deckH), CGRect(x: gap, y: top + deckH + gap, width: deckW, height: fxH),
+                      CGRect(x: gap + deckW + gap, y: top, width: mixerW, height: upperH),
+                      CGRect(x: rightX, y: top, width: deckW, height: deckH), CGRect(x: rightX, y: top + deckH + gap, width: deckW, height: fxH),
+                      CGRect(x: gap, y: low, width: synthW, height: lowerH), CGRect(x: padsX, y: low, width: padsW, height: lowerH),
+                      CGRect(x: inputX, y: low, width: inputW, height: lowerH), CGRect(x: tabsX, y: low, width: tabsW, height: lowerH)]
+        let _ = app.layout.places = places.map(\.size)
+        let order = app.layout.order
+        // Every block keeps its own spot in this list whatever place it sits in, and is only moved:
+        // it is the same view before and after a swap, so its controls stay registered and it glides over.
+        return ZStack(alignment: .topLeading) {
+            TopBar().boxed().frame(width: w, height: topH).offset(x: gap, y: gap)
+            ForEach(Block.allCases, id: \.self) { block in
+                let index = order.firstIndex(of: block) ?? 0
+                // The sequencer takes the whole lower row: the blocks sitting there step aside.
+                if !(app.seq.open && index >= 5) {
+                    place(block, places[index].size).offset(x: places[index].minX, y: places[index].minY)
                 }
             }
-            .frame(width: w, height: upperH)
-            HStack(spacing: gap) {
-                if app.seq.open {
-                    // The sequencer takes the whole lower row: the grid needs the width to be read.
-                    SequencerView().boxed().frame(width: w, height: lowerH)
-                } else {
-                    SynthView(synth: app.synth).boxed().frame(width: synthW, height: lowerH)
-                    InputView().boxed().frame(width: inputW, height: lowerH)
-                    TabsView().boxed().frame(width: tabsW, height: lowerH).spot("tabs")
-                }
+            if app.seq.open {
+                SequencerView().boxed().frame(width: w, height: lowerH).offset(x: gap, y: low)
             }
-            .frame(width: w, height: lowerH)
         }
-        .frame(width: size.width, height: size.height)
+        .frame(width: size.width, height: size.height, alignment: .topLeading)
+        .animation(.easeInOut(duration: 0.28), value: order)
+    }
+
+    @ViewBuilder private func content(_ block: Block) -> some View {
+        switch block {
+        case .deckA: DeckView(model: app.decks[0])
+        case .deckB: DeckView(model: app.decks[1])
+        case .fxLeft: FXUnitView(units: [app.fx[0], app.fx[2]])
+        case .fxRight: FXUnitView(units: [app.fx[1], app.fx[3]])
+        case .mixer: MixerView()
+        case .synth: SynthView(synth: app.synth)
+        case .pads: PadsPanel()
+        case .input: InputView()
+        case .tabs: TabsView()
+        }
+    }
+
+    /// One place of the surface with its block in it. A block that is too big for the place is laid
+    /// out at the size it needs and drawn smaller. Its title is a handle: dragged onto another block,
+    /// the two change places.
+    private func place(_ block: Block, _ size: CGSize) -> some View {
+        let scale = Arrangement.scale(block, in: size)
+        return content(block)
+            .boxed()
+            .frame(width: size.width / scale, height: size.height / scale)
+            .scaleEffect(scale)
+            .frame(width: size.width, height: size.height)
+            .spot(block.rawValue)
+            .overlay(alignment: .topLeading) {
+                Color.clear
+                    .frame(width: min(150, size.width * 0.5), height: 26 * scale)
+                    .contentShape(Rectangle())
+                    .draggable("puls.block." + block.rawValue) {
+                        Text(block.title).font(.system(size: 13, weight: .bold, design: .rounded)).foregroundStyle(.black)
+                            .padding(.horizontal, 12).padding(.vertical, 6)
+                            .background(Capsule().fill(Color.yellow))
+                    }
+                    .help("\(block.title): başlığından tutup başka bir bloğun üstüne bırak, ikisi yer değiştirir")
+            }
+            .overlay {
+                if dropTarget == block {
+                    RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(Color.yellow, lineWidth: 3)
+                        .background(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).fill(Color.yellow.opacity(0.12)))
+                        .allowsHitTesting(false)
+                }
+            }
+            .dropDestination(for: String.self) { items, _ in
+                guard let name = items.first, name.hasPrefix("puls.block."), let other = Block(rawValue: String(name.dropFirst(11))), other != block else { return false }
+                if !app.layout.swap(other, block) {
+                    app.tutor.show("\(other.title) ile \(block.title) yer değiştiremez: biri diğerinin yerine sığmıyor.", target: block.rawValue, seconds: 4)
+                }
+                return true
+            } isTargeted: { over in
+                if over { dropTarget = block } else if dropTarget == block { dropTarget = nil }
+            }
     }
 }
 

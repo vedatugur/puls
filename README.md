@@ -178,6 +178,13 @@ artık parçayı değil çizgileri kaydırır ve her vuruş numarasını göster
 **BPM − / +** tempoyu 0,01 adımla düzeltir (iğnenin altındaki vuruş yerinde kalır), **SIFIRLA** analize
 döner. Düzeltme parçayla birlikte saklanır.
 
+## Blokları taşımak ve görünümler
+
+Her blok (deck'ler, mixer, iki efekt paneli, synth, pad'ler, giriş, sekmeler) başlığından tutulup başka
+bir bloğun üstüne bırakılabilir: ikisi yer değiştirir. Yeri küçük gelen blok küçültülerek çizilir; hiç
+kullanılamayacak kadar küçülecekse takas reddedilir (örneğin pad'ler ince efekt şeridine sığmaz). Üst
+çubuktaki **GÖRÜNÜM** menüsü kurduğun düzeni adıyla saklar, geri çağırır ve varsayılana döndürür.
+
 ## Kısa notlar
 
 - **V** tuşu ve SAHNE sekmesindeki düğme, kontrollerin arkasındaki görseli açıp kapatır.

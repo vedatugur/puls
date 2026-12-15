@@ -18,6 +18,9 @@ final class InputStrip {
     var kind: InputKind = .guitar
     /// 0 = first input, 1 = second input, 2 = both as stereo. Line always uses both.
     var source = 0
+    /// Which input of the sound card this strip listens to (0 is the first). The mixer hands the
+    /// strip that channel and the one after it, so `source` stays 0.
+    var channel = 0
     var trimDB: Float = 0
     var gateAmount: Float = 0.25
     var compAmount: Float = 0.3

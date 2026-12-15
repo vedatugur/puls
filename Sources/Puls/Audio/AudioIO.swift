@@ -83,7 +83,7 @@ final class AudioIO {
     private var engine = AVAudioEngine()
     private var source: AVAudioSourceNode?
     private var sink: AVAudioSinkNode?
-    private let inRing = StereoRing(capacityPow2: 1 << 15)
+    private let inRing = ChannelRing(channels: Mixer.maxInputChannels, capacityPow2: 1 << 15)
     private var inRead: Double = 0
     private var inRate: Double = 48000
     private var inBlock = 128
@@ -199,10 +199,16 @@ final class AudioIO {
         let node = AVAudioSinkNode { [weak self] _, frameCount, abl -> OSStatus in
             let bufs = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: abl))
             let n = Int(frameCount)
-            guard bufs.count > 0, let d0 = bufs[0].mData else { return noErr }
-            let p0 = d0.assumingMemoryBound(to: Float.self)
-            let p1 = bufs.count > 1 ? (bufs[1].mData?.assumingMemoryBound(to: Float.self) ?? p0) : p0
-            for i in 0..<n { ring.write(p0[i], p1[i]) }
+            guard bufs.count > 0, bufs[0].mData != nil else { return noErr }
+            // Every input of the sound card, up to eight; a card with fewer repeats its last one, so
+            // "input 2" of a one-input microphone is still that microphone.
+            let at = ring.written
+            for c in 0..<ring.channels {
+                guard let from = bufs[min(c, bufs.count - 1)].mData?.assumingMemoryBound(to: Float.self) else { continue }
+                let to = ring.channel(c)
+                for i in 0..<n { to[(at &+ i) & ring.mask] = from[i] }
+            }
+            ring.written = at &+ n
             self?.inBlock = n
             return noErr
         }
@@ -226,7 +232,7 @@ final class AudioIO {
             inRead = Double(ring.written) - need - target
             if inRead < 0 {
                 inRead = Double(ring.written)
-                memset(mixer.inL, 0, n * 4); memset(mixer.inR, 0, n * 4)
+                memset(mixer.inBuf, 0, Mixer.maxInputChannels * Mixer.maxFrames * 4)
                 mixer.inputLive = true
                 return
             }
@@ -235,15 +241,16 @@ final class AudioIO {
         let rate = ratio * (1 + min(0.003, max(-0.003, error * 2e-5)))
         var pos = inRead
         let mask = ring.mask
-        let l = mixer.inL, r = mixer.inR
-        for i in 0..<n {
-            let ip = Int(pos)
-            let f = Float(pos - Double(ip))
-            let a0 = ring.l[ip & mask], a1 = ring.l[(ip + 1) & mask]
-            let b0 = ring.r[ip & mask], b1 = ring.r[(ip + 1) & mask]
-            l[i] = a0 + (a1 - a0) * f
-            r[i] = b0 + (b1 - b0) * f
-            pos += rate
+        for c in 0..<ring.channels {
+            let from = ring.channel(c), to = mixer.input(channel: c)
+            pos = inRead
+            for i in 0..<n {
+                let ip = Int(pos)
+                let f = Float(pos - Double(ip))
+                let a0 = from[ip & mask], a1 = from[(ip + 1) & mask]
+                to[i] = a0 + (a1 - a0) * f
+                pos += rate
+            }
         }
         inRead = pos
         mixer.inputLive = true

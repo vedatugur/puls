@@ -561,10 +561,10 @@ enum SelfTest {
             a.move(.synth, to: .deckA, .top); a.move(.input, to: .synth, .left); a.plan(in: area)
             check("layout: carry, swap, dock", beside && rowed && a.frames.count == 9 && covered(), "9 blok hâlâ ekranı tam döşüyor")
             a.close(.deckB); a.close(.fxRight); a.plan(in: area)
-            let fewer = a.frames.count == 7 && covered() && a.closed == [.deckB, .fxRight]
+            let fewer = a.frames.count == 7 && covered() && a.closed.contains(.deckB) && a.closed.contains(.fxRight)
             a.open(.deckB); a.open(.fxRight); a.plan(in: area)
-            check("layout: close and bring back", fewer && a.frames.count == 9 && covered() && a.closed.isEmpty, "7 blok, sonra yine 9")
-            for b in Block.allCases where b != .seq && b != .mixer { a.close(b) }
+            check("layout: close and bring back", fewer && a.frames.count == 9 && covered() && !a.closed.contains(.deckB) && !a.closed.contains(.fxRight), "7 blok, sonra yine 9")
+            for b in Block.standard where b != .mixer { a.close(b) }
             a.close(.mixer); a.plan(in: area)
             check("layout: the last block stays", a.frames.count == 1 && a.frames[.mixer] == area, "\(a.frames.count) blok")
             a.reset(); a.plan(in: area)
@@ -987,7 +987,7 @@ enum SelfTest {
                 app.setKeys(inst.index)
             }
             let sent = app.mixer.instrument(1)?.out == 5 && app.mixer.routes[Mixer.routeDrums] == 5 && app.sources(of: 5) == ["DRUMS", "SYNTH 2"]
-                && app.strip(at: 5)?.name == "BASS BUS" && app.keysSynth.index == 1 && app.mixer.scopeInstrument == 1
+                && app.strip(at: 5)?.name == "BASS BUS" && app.keysSynth.index == 1
             // The second synth's knob moves the second engine, not the first.
             Registry.shared.params["synth2.cutoff"]?.set(0.9)
             let own = abs((app.mixer.instrument(1)?.engine.params.cutoff ?? 0) - 0.9) < 0.001 && abs(app.mixer.synth.params.cutoff - 0.9) > 0.01
@@ -1001,6 +1001,50 @@ enum SelfTest {
             // The first five outs and the first instrument stay.
             app.removeOut(2); app.removeInstrument(0)
             check("the first outs and instrument cannot be removed", app.strips.count == before.0 && app.instruments.count == before.1, "\(app.strips.count) out, \(app.instruments.count) enstrüman")
+        }
+
+        // Two inputs listening to two inputs of the sound card, sent to two outs: each arrives only on its own.
+        do {
+            let m = Mixer(sampleRate: sr)
+            m.setOut(5, active: true)
+            m.inputActive[1] = true
+            m.inputStrips[0].channel = 0; m.inputStrips[1].channel = 1
+            // Voices: a voice listens to one input (a line listens to a pair).
+            for strip in m.inputStrips { strip.kind = .vocal; strip.gateAmount = 0; strip.compAmount = 0; strip.monitor = true }
+            m.inputOut[0] = Mixer.inputCh; m.inputOut[1] = 5
+            m.inputLive = true
+            func run(first: Float, second: Float) -> (Float, Float) {
+                var a: Float = 0, b: Float = 0
+                var phase = 0.0
+                for _ in 0..<Int(sr * 3) / block { m.render(block, l, r, cueL: nil, cueR: nil) }     // let the meters fall
+                for _ in 0..<Int(sr * 0.3) / block {
+                    for i in 0..<block {
+                        let v = Float(sin(2 * .pi * phase)); phase += 330 / sr
+                        m.input(channel: 0)[i] = v * first
+                        m.input(channel: 1)[i] = v * second
+                        m.input(channel: 2)[i] = v * second
+                    }
+                    m.render(block, l, r, cueL: nil, cueR: nil)
+                    a = max(a, m.strips[Mixer.inputCh].peak); b = max(b, m.strips[5].peak)
+                }
+                for c in 0..<3 { memset(m.input(channel: c), 0, block * 4) }
+                return (a, b)
+            }
+            let onlyFirst = run(first: 0.5, second: 0), onlySecond = run(first: 0, second: 0.5)
+            check("two inputs go to two outs", onlyFirst.0 > 0.05 && onlyFirst.1 < 0.01 && onlySecond.1 > 0.05 && onlySecond.0 < 0.01,
+                  String(format: "1. giriş çalarken INPUT %.3f, OUT 6 %.3f; 2. giriş çalarken INPUT %.3f, OUT 6 %.3f", onlyFirst.0, onlyFirst.1, onlySecond.0, onlySecond.1))
+            // Through the model: an added input has its own controls and falls back when its out goes.
+            let app = AppModel.shared
+            let added = app.addInput()
+            let out = app.addOut()
+            if let added, let out { app.setOut(ofInput: added.index, to: out.index) }
+            let made = added != nil && Registry.shared.params["input2.trim"] != nil && app.mixer.inputActive[1] && app.mixer.inputOut[1] == 5 && app.sources(of: 5) == ["INPUT 2"]
+                && Arrangement.known.contains(.input(of: 1))
+            app.removeOut(5)
+            let back = app.mixer.inputOut[1] == Mixer.inputCh
+            app.removeInput(1)
+            check("inputs through the model", made && back && Registry.shared.params["input2.trim"] == nil && !app.mixer.inputActive[1] && app.inputs.count == 1,
+                  "eklendi: \(made), out silinince geri döndü: \(back)")
         }
 
         // A key of the computer keyboard connected to a button presses it; on a knob it holds it at full.

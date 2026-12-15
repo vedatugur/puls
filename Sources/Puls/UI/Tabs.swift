@@ -526,6 +526,7 @@ struct PluginsPanel: View {
         case heading(String)
         case instrument(InstrumentModel)
         case source(Int)
+        case input(InputModel)
         case insert(String)
     }
     private struct Line: Identifiable {
@@ -537,8 +538,10 @@ struct PluginsPanel: View {
         let plugins = app.plugins
         var lines: [Line] = [Line(id: "h.instruments", kind: .heading("INSTRUMENTS"))]
         for instrument in app.instruments { lines.append(Line(id: "i\(instrument.index)", kind: .instrument(instrument))) }
+        lines.append(Line(id: "h.inputs", kind: .heading("INPUTS")))
+        for input in app.inputs { lines.append(Line(id: "n\(input.index)", kind: .input(input))) }
         lines.append(Line(id: "h.sources", kind: .heading("OTHER SOURCES")))
-        for i in app.routes.indices { lines.append(Line(id: "s\(i)", kind: .source(i))) }
+        for i in app.routes.indices where i != Mixer.routeInput { lines.append(Line(id: "s\(i)", kind: .source(i))) }
         lines.append(Line(id: "h.outs", kind: .heading("OUTS  ·  INSERT EFFECT")))
         for slot in plugins.slots where slot.insert != nil { lines.append(Line(id: "o" + slot.id, kind: .insert(slot.id))) }
         return RowList(items: lines, id: \.id, rowHeight: 24, spacing: 3) { line in
@@ -546,6 +549,7 @@ struct PluginsPanel: View {
             case .heading(let title): heading(title)
             case .instrument(let instrument): instrumentRow(instrument)
             case .source(let i): sourceRow(i)
+            case .input(let input): inputRow(input)
             case .insert(let id): if let slot = plugins.slot(id) { insertRow(slot) }
             }
         }
@@ -562,8 +566,11 @@ struct PluginsPanel: View {
                     .font(Theme.label(8.5)).foregroundStyle(Theme.faint).lineLimit(1)
                 Chip(text: "RESCAN") { plugins.scan(fresh: true) }.fixedSize().frame(height: 18).opacity(plugins.scanning ? 0.35 : 1)
                     .help("Finds VST3 plug-ins you have just installed (\(plugins.vst3.count) found; Audio Units: \(plugins.effects.count) effects, \(plugins.instruments.count) instruments). Each plug-in is looked at in a separate helper process; a broken one cannot take Puls down. New Audio Units appear after the app is reopened.")
-                Chip(text: "+ INSTRUMENT") { app.addInstrument() }.fixedSize().frame(height: 18).opacity(app.canAddInstrument ? 1 : 0.35)
-                    .help("Add an instrument: another Puls synth with settings of its own. A plug-in can then take its place. Pick KEYS on a row to play it and see it in the SYNTH panel.")
+                Chip(text: "+ INSTRUMENT") { app.addInstrument(show: true) }.fixedSize().frame(height: 18).opacity(app.canAddInstrument ? 1 : 0.35)
+                    .help("Add an instrument: another Puls synth with settings of its own; its panel comes onto the surface. A plug-in can then take its place. + BLOCK in the top bar brings its panel or a keyboard for it back.")
+            } else if title == "INPUTS" {
+                Chip(text: "+ INPUT") { app.addInput(show: true) }.fixedSize().frame(height: 18).opacity(app.canAddInput ? 1 : 0.35)
+                    .help("Add an input: another strip for a microphone or instrument on another input of the sound card, with its own gate, compressor and tone, sent to an out of its own.")
             } else if title.hasPrefix("OUTS") {
                 Chip(text: "+ OUT") { app.addOut() }.fixedSize().frame(height: 18).opacity(app.canAddOut ? 1 : 0.35)
                     .help("Add an out: a new mixer channel with its own EQ, filter, effect sends and fader")
@@ -640,9 +647,29 @@ struct PluginsPanel: View {
             outMenu(instrument.out) { app.setOut(of: instrument.index, to: $0) }
             Chip(text: "KEYS", on: app.keys == instrument.index, tint: Zone.synth.color) { app.setKeys(instrument.index) }
                 .frame(width: 40)
-                .help("Play this instrument from the keyboard (computer and MIDI) and show it in the SYNTH panel")
+                .help("Play this instrument from the computer keyboard and MIDI")
             Chip(text: "WIN") { plugins.openWindow(instrument.pluginSlot) }.frame(width: 34).opacity(slot?.loaded == true ? 1 : 0.35)
                 .help("Open the plug-in's own settings window")
+        }
+    }
+
+    private func inputRow(_ input: InputModel) -> some View {
+        HStack(spacing: 5) {
+            Menu {
+                Button("Rename…") {
+                    if let name = TextPrompt.ask(title: "Rename input", info: "The name shown in the lists.", value: input.name) { app.renameInput(input.index, name) }
+                }
+                if input.removable { Button("Remove this input") { app.removeInput(input.index) } }
+            } label: {
+                Text(input.name).font(Theme.label(9)).tracking(0.4).foregroundStyle(Zone.input.color).lineLimit(1)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading).contentShape(Rectangle())
+            }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+            .frame(width: 66)
+            .help("\(input.name): click to rename it" + (input.removable ? " or to remove it" : ""))
+            Text(input.kind.title + "  ·  sound card input \(input.source + 1)" + (input.enabled ? "" : "  ·  closed"))
+                .font(Theme.label(9)).foregroundStyle(Theme.faint).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+            outMenu(input.out) { app.setOut(ofInput: input.index, to: $0) }
         }
     }
 

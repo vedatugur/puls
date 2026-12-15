@@ -348,14 +348,17 @@ struct TopBar: View {
                 Chip(text: "↙ ALL BLOCKS", on: true, tint: .yellow) { app.layout.zoomed = nil }.fixedSize().frame(height: 24)
                     .help("Puts the zoomed block back to its size; the other blocks return")
             }
-            if !app.layout.closed.isEmpty || app.layout.hasStash {
-                Menu {
-                    ForEach(app.layout.closed, id: \.self) { block in Button(block.title) { app.layout.open(block) } }
-                    if app.layout.hasStash { Button("The bottom row the sequencer replaced") { app.layout.restoreStash() } }
-                } label: { MenuChip(text: "+ BLOCK") }
-                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().frame(height: 24)
-                    .help("Brings back blocks you have closed")
-            }
+            Menu {
+                // Blocks that are not on the surface: ones that were closed, and a synth panel or a
+                // keyboard for every instrument, a panel for every input.
+                ForEach(app.layout.closed, id: \.self) { block in Button(block.title) { app.layout.open(block) } }
+                if app.layout.hasStash { Button("The bottom row the sequencer replaced") { app.layout.restoreStash() } }
+                Divider()
+                Button("New instrument (a synth of its own; the synth block turns to it)") { app.addInstrument(show: true) }.disabled(!app.canAddInstrument)
+                Button("New input (another microphone or instrument; the input block turns to it)") { app.addInput(show: true) }.disabled(!app.canAddInput)
+            } label: { MenuChip(text: "+ BLOCK") }
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().frame(height: 24)
+                .help("Put a block on the surface: one you closed, a synth panel or a keyboard for an instrument, a panel for an input. Also adds a new instrument or input.")
             Chip(text: "SEQ", on: app.seq.open, tint: Zone.pads.color) { app.seq.open.toggle() }
                 .frame(width: 46, height: 24)
                 .help("Sequencer: drum lanes and synth notes on one bar ruler. It opens in place of the bottom row and can be moved and resized like any block. Press again to close it.")
@@ -497,7 +500,7 @@ struct RootView: View {
         // same view before and after a change, so its controls stay registered and it glides over.
         return ZStack(alignment: .topLeading) {
             TopBar().boxed().frame(width: w, height: topH).offset(x: gap, y: gap)
-            ForEach(Block.allCases, id: \.self) { block in
+            ForEach(Array(frames.keys).sorted { $0.rawValue < $1.rawValue }, id: \.self) { block in
                 if let f = frames[block] {
                     place(block, f.size).offset(x: f.minX, y: f.minY)
                 }
@@ -514,15 +517,21 @@ struct RootView: View {
     }
 
     @ViewBuilder private func content(_ block: Block) -> some View {
-        switch block {
+        switch block.kind {
         case .deckA: DeckView(model: app.decks[0])
         case .deckB: DeckView(model: app.decks[1])
         case .fxLeft: FXUnitView(units: [app.fx[0], app.fx[2]])
         case .fxRight: FXUnitView(units: [app.fx[1], app.fx[3]])
         case .mixer: MixerView()
-        case .synth: SynthView(synth: app.keysSynth).id(app.keys)
+        case .synth:
+            // The main synth block shows the instrument its header is turned to; a block added for an instrument shows that one.
+            if block.n == 0 { SynthView(synth: (app.instrument(app.synthPage) ?? app.instruments[0]).synth, pages: true).id(app.synthPage) }
+            else if let instrument = app.instrument(block.n) { SynthView(synth: instrument.synth) }
+        case .keys: if let instrument = app.instrument(block.n) { KeysBlock(instrument: instrument) }
         case .pads: PadsPanel()
-        case .input: InputView()
+        case .input:
+            if block.n == 0 { InputView(input: app.input(at: app.inputPage) ?? app.input, pages: true).id(app.inputPage) }
+            else if let input = app.input(at: block.n) { InputView(input: input) }
         case .tabs: TabsView()
         case .seq: SequencerView()
         }

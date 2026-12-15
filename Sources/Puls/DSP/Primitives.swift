@@ -150,6 +150,23 @@ struct Smooth {
 
 /// Single-producer single-consumer ring of stereo frames. The writer and the reader
 /// each own one index, so no lock is needed between two threads.
+/// The last moments of sound on several channels at once: written by one thread, read by another.
+final class ChannelRing {
+    let channels: Int
+    let mask: Int
+    let data: UnsafeMutablePointer<Float>
+    /// Total frames ever written. Read by the consumer to find the newest data.
+    var written: Int = 0
+
+    init(channels: Int, capacityPow2: Int) {
+        self.channels = channels
+        mask = capacityPow2 - 1
+        data = allocFloats(channels * capacityPow2)
+    }
+
+    @inline(__always) func channel(_ c: Int) -> UnsafeMutablePointer<Float> { data + c * (mask + 1) }
+}
+
 final class StereoRing {
     let capacity: Int
     let mask: Int

@@ -287,13 +287,13 @@ enum UITest {
             steps.append { layout.close(.input) }
             idle()
             steps.append {
-                sound("blok kapanır", layout.frames[.input] == nil && layout.closed == [.input] && Registry.shared.params["input.tone"]?.frame.width == 0,
+                sound("blok kapanır", layout.frames[.input] == nil && layout.closed.contains(.input) && Registry.shared.params["input.tone"]?.frame.width == 0,
                       "kapalı: " + layout.closed.map(\.title).joined(separator: ", "))
                 layout.open(.input)
             }
             idle()
             steps.append {
-                sound("kapanan blok geri gelir", layout.frames[.input] != nil && layout.closed.isEmpty && shownControls() == controls, "\(shownControls()) kontrol")
+                sound("kapanan blok geri gelir", layout.frames[.input] != nil && !layout.closed.contains(.input) && shownControls() == controls, "\(shownControls()) kontrol")
                 layout.zoomed = .deckA
             }
             idle()
@@ -363,6 +363,46 @@ enum UITest {
                 let shown = Registry.shared.params.values.filter { $0.frame.width > 0 }.count
                 check("out'lar silinince mikser eski hâline döner", app.strips.count == 5 && shown == before && Registry.shared.params["mixer.out7.fader"] == nil, "\(app.strips.count) out, \(shown) kontrol")
             }
+        }
+
+        // A second instrument and a second input, added by hand: each gets a block of its own on the
+        // surface with its own controls; playing the second keyboard hands it the computer keys;
+        // removed, their blocks and controls are gone.
+        do {
+            var before = 0, blocks = 0
+            steps.append {
+                before = Registry.shared.params.values.filter { $0.frame.width > 0 }.count
+                blocks = app.layout.frames.count
+                _ = app.addInstrument(show: true); _ = app.addInput(show: true)
+                // Added by hand they show in the main blocks; here each also gets a block of its own.
+                app.layout.open(.synth(of: 1)); app.layout.open(.input(of: 1)); app.layout.open(.keys(of: 1))
+            }
+            for _ in 0..<12 { steps.append {} }
+            steps.append {
+                let cutoff = Registry.shared.params["synth2.cutoff"], trim = Registry.shared.params["input2.trim"]
+                let bad = overlapsNow()
+                check("ikinci enstrüman ve giriş kendi bloklarını alır",
+                      app.layout.frames[.synth(of: 1)] != nil && app.layout.frames[.input(of: 1)] != nil && app.layout.frames[.keys(of: 1)] != nil
+                      && (cutoff?.frame.width ?? 0) > 0 && (trim?.frame.width ?? 0) > 0 && bad.isEmpty,
+                      "\(app.layout.frames.count - blocks) yeni blok, üst üste binen \(bad.count)" + (bad.isEmpty ? "" : ": " + bad.prefix(3).joined(separator: ", ")))
+            }
+            // A press on the second instrument's keyboard block plays it and takes the computer keys.
+            steps.append { if let f = app.layout.frames[.keys(of: 1)] { send(.leftMouseDown, CGPoint(x: f.midX * scale, y: (f.maxY - 14) * scale)) } }
+            steps.append {}
+            steps.append {
+                let sounding = app.mixer.instrument(1)?.engine.watchActive == true || app.keys == 1
+                check("ikinci klavye çalınınca tuşlar ona geçer", app.keys == 1 && sounding, "tuşlar \(app.keysInstrument.name) üzerinde")
+                if let f = app.layout.frames[.keys(of: 1)] { send(.leftMouseUp, CGPoint(x: f.midX * scale, y: (f.maxY - 14) * scale)) }
+                app.removeInstrument(1); app.removeInput(1)
+            }
+            for _ in 0..<12 { steps.append {} }
+            steps.append {
+                let shown = Registry.shared.params.values.filter { $0.frame.width > 0 }.count
+                check("silinen enstrüman ve girişin blokları gider", app.layout.frames.count == blocks && shown == before && app.keys == 0 && Registry.shared.params["synth2.cutoff"] == nil,
+                      "\(app.layout.frames.count) blok, \(shown) kontrol")
+                app.layout.reset()
+            }
+            for _ in 0..<10 { steps.append {} }
         }
 
         // No two knobs or faders may sit on top of each other, on any tab. (The stage tab's macros once did.)

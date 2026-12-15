@@ -2,29 +2,69 @@ import Foundation
 import Observation
 import CoreGraphics
 
-/// The blocks of the control surface.
-enum Block: String, CaseIterable, Codable {
-    case deckA, fxLeft, mixer, deckB, fxRight, synth, pads, input, tabs, seq
+/// A block of the control surface. Most there is one of (the decks, the mixer); a synth panel, a
+/// keyboard and an input panel exist once for every instrument and every input.
+struct Block: Hashable, Codable {
+    enum Kind: String, CaseIterable, Codable { case deckA, fxLeft, mixer, deckB, fxRight, synth, pads, input, tabs, seq, keys }
+
+    var kind: Kind
+    /// Which instrument (synth, keys) or which input this block is for; 0 for the first, and for blocks there is one of.
+    var n = 0
+
+    static let deckA = Block(kind: .deckA), deckB = Block(kind: .deckB), fxLeft = Block(kind: .fxLeft), fxRight = Block(kind: .fxRight)
+    static let mixer = Block(kind: .mixer), pads = Block(kind: .pads), tabs = Block(kind: .tabs), seq = Block(kind: .seq)
+    /// The first instrument's synth panel and the first input's panel.
+    static let synth = Block(kind: .synth), input = Block(kind: .input)
+    static func synth(of instrument: Int) -> Block { Block(kind: .synth, n: instrument) }
+    static func keys(of instrument: Int) -> Block { Block(kind: .keys, n: instrument) }
+    static func input(of input: Int) -> Block { Block(kind: .input, n: input) }
+
+    /// The nine blocks the surface starts with, in the order the standard arrangement places them.
+    static let standard: [Block] = [.deckA, .fxLeft, .mixer, .deckB, .fxRight, .synth, .pads, .input, .tabs]
+
+    /// The name the block is stored and pointed at by: "mixer", "synth", "synth:2" (the third instrument's).
+    var rawValue: String { n == 0 ? kind.rawValue : "\(kind.rawValue):\(n)" }
+
+    init(kind: Kind, n: Int = 0) { self.kind = kind; self.n = n }
+
+    init?(rawValue: String) {
+        let parts = rawValue.split(separator: ":", maxSplits: 1).map(String.init)
+        guard let first = parts.first, let kind = Kind(rawValue: first) else { return nil }
+        self.kind = kind
+        n = parts.count > 1 ? (Int(parts[1]) ?? 0) : 0
+    }
+
+    init(from decoder: Decoder) throws {
+        let name = try decoder.singleValueContainer().decode(String.self)
+        guard let block = Block(rawValue: name) else { throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "unknown block \(name)")) }
+        self = block
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        try c.encode(rawValue)
+    }
 
     var title: String {
-        switch self {
-        case .deckA: "Deck A"
-        case .deckB: "Deck B"
-        case .fxLeft: "FX 1 / 3"
-        case .fxRight: "FX 2 / 4"
-        case .mixer: "Mixer"
-        case .synth: "Synth"
-        case .pads: "Pad'ler"
-        case .input: "Instrument input"
-        case .tabs: "Sekmeler"
-        case .seq: "Dizi"
+        switch kind {
+        case .deckA: return "Deck A"
+        case .deckB: return "Deck B"
+        case .fxLeft: return "FX 1 / 3"
+        case .fxRight: return "FX 2 / 4"
+        case .mixer: return "Mixer"
+        case .pads: return "Pads"
+        case .tabs: return "Tabs"
+        case .seq: return "Sequencer"
+        case .synth: return "Synth panel: " + (AppModel.shared.instrument(n)?.name ?? "SYNTH")
+        case .keys: return "Keyboard: " + (AppModel.shared.instrument(n)?.name ?? "SYNTH")
+        case .input: return "Input: " + (AppModel.shared.input(at: n)?.name ?? "INPUT")
         }
     }
 
     /// The smallest size the block is laid out at. In a smaller place it is laid out at this size
     /// and drawn smaller to fit; the lines between blocks stop at `Arrangement.floor` of it.
     var least: CGSize {
-        switch self {
+        switch kind {
         case .deckA, .deckB: CGSize(width: 520, height: 360)
         case .fxLeft, .fxRight: CGSize(width: 500, height: 100)
         case .mixer: CGSize(width: 400, height: 470)
@@ -33,6 +73,7 @@ enum Block: String, CaseIterable, Codable {
         case .input: CGSize(width: 190, height: 320)
         case .tabs: CGSize(width: 420, height: 320)
         case .seq: CGSize(width: 1220, height: 300)
+        case .keys: CGSize(width: 420, height: 130)
         }
     }
 }
@@ -112,29 +153,30 @@ struct Pane: Codable, Equatable {
 
     /// Puts a block on one side of another: in the same row when the row runs that way, otherwise
     /// the two share the place the other had.
-    mutating func insert(_ new: Block, beside target: Block, _ edge: Arrangement.Edge) -> Bool {
+    mutating func insert(_ new: Block, beside target: Block, _ edge: Arrangement.Edge, share: Double = 0.5) -> Bool {
         let need: Axis = edge == .left || edge == .right ? .row : .column
         let first = edge == .left || edge == .top
+        let share = min(0.8, max(0.2, share))
         if block == target {
-            self = .split(need, weight, first ? [.leaf(new), .leaf(target)] : [.leaf(target), .leaf(new)])
+            self = .split(need, weight, first ? [.leaf(new, share), .leaf(target, 1 - share)] : [.leaf(target, 1 - share), .leaf(new, share)])
             return true
         }
         for i in children.indices {
             if children[i].block == target, axis == need {
-                let half = children[i].weight / 2
-                children[i].weight = half
-                children.insert(.leaf(new, half), at: first ? i : i + 1)
+                let whole = children[i].weight
+                children[i].weight = whole * (1 - share)
+                children.insert(.leaf(new, whole * share), at: first ? i : i + 1)
                 return true
             }
-            if children[i].insert(new, beside: target, edge) { return true }
+            if children[i].insert(new, beside: target, edge, share: share) { return true }
         }
         return false
     }
 
     /// The arrangement the app starts with, with the nine first blocks in a given order
     /// (the order the old fixed places listed them in).
-    static func standard(_ order: [Block] = Array(Block.allCases.prefix(9))) -> Pane {
-        let b = order.count == 9 ? order : Array(Block.allCases.prefix(9))
+    static func standard(_ order: [Block] = Block.standard) -> Pane {
+        let b = order.count == 9 ? order : Block.standard
         return .split(.column, 1, [
             .split(.row, 478, [
                 .split(.column, 527, [.leaf(b[0], 366), .leaf(b[1], 104)]),
@@ -237,10 +279,34 @@ final class Arrangement {
     // MARK: What is where
 
     var shown: [Block] { tree.blocks }
-    /// Blocks that were closed and can be brought back.
+    /// Every block there could be right now: the nine first, and a synth panel and a keyboard for
+    /// every instrument, an input panel for every input. (The sequencer comes and goes with its own button.)
+    static var known: [Block] {
+        let app = AppModel.shared
+        var all = Block.standard
+        for instrument in app.instruments {
+            if instrument.index > 0 { all.append(.synth(of: instrument.index)) }
+            all.append(.keys(of: instrument.index))
+        }
+        for input in app.inputs where input.index > 0 { all.append(.input(of: input.index)) }
+        return all
+    }
+
+    /// Blocks that are not on the surface and can be brought to it.
     var closed: [Block] {
         let here = Set(tree.blocks + (stash?.blocks ?? []))
-        return Block.allCases.filter { !here.contains($0) && $0 != .seq }
+        return Arrangement.known.filter { !here.contains($0) }
+    }
+
+    /// Takes a block off the surface because what it showed is gone (an instrument or input was removed).
+    func forget(_ block: Block) {
+        if tree.blocks.contains(block) { close(block) }
+    }
+
+    /// After a session is read: blocks of instruments and inputs that are not there are taken off.
+    func reconcile() {
+        let known = Set(Arrangement.known + [.seq])
+        for block in tree.blocks where !known.contains(block) { close(block) }
     }
     /// The bottom row is put aside under the sequencer.
     var hasStash: Bool { stash != nil }
@@ -477,13 +543,24 @@ final class Arrangement {
         commit(next)
     }
 
-    /// Brings a closed block back: it shares the place of the biggest block on screen.
+    /// Brings a block onto the surface. It shares the place of a block of its own kind when there
+    /// is one (a keyboard goes under its synth panel, a second input beside the first), otherwise
+    /// of the biggest block, and takes the share of that place that fits its size.
     func open(_ block: Block) {
         guard !tree.blocks.contains(block), stash?.blocks.contains(block) != true else { return }
         var next = tree
-        let biggest = frames.filter { next.blocks.contains($0.key) }.max { $0.value.width * $0.value.height < $1.value.width * $1.value.height }
-        guard let host = biggest ?? next.blocks.first.map({ ($0, CGRect(x: 0, y: 0, width: 2, height: 1)) }) else { return }
-        _ = next.insert(block, beside: host.0, host.1.width >= host.1.height * 1.2 ? .right : .bottom)
+        let here = frames.filter { next.blocks.contains($0.key) }
+        let family: [Block.Kind] = block.kind == .keys ? [.synth, .keys] : [block.kind]
+        let kin = here.filter { family.contains($0.key.kind) }.max { $0.value.width * $0.value.height < $1.value.width * $1.value.height }
+        let biggest = here.max { $0.value.width * $0.value.height < $1.value.width * $1.value.height }
+        guard let host = kin ?? biggest ?? next.blocks.first.map({ ($0, CGRect(x: 0, y: 0, width: 2, height: 1)) }) else { return }
+        // Under the host when that leaves both closer to their own shape, beside it otherwise.
+        let a = block.least, b = host.0.least, place = host.1.size
+        let stacked = min(place.width / max(a.width, b.width), place.height / (a.height + b.height))
+        let sideBySide = min(place.width / (a.width + b.width), place.height / max(a.height, b.height))
+        let below = stacked >= sideBySide
+        _ = next.insert(block, beside: host.0, below ? .bottom : .right,
+                        share: below ? Double(a.height / (a.height + b.height)) : Double(a.width / (a.width + b.width)))
         next.tidy()
         commit(next)
     }

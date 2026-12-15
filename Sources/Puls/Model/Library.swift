@@ -253,6 +253,9 @@ struct SavedInstrument: Codable {
     var octave: Int
 }
 
+/// An input that was added, as the session remembers it. Its knobs are with all the others, by id.
+struct SavedInput: Codable { var index: Int; var name: String; var kind: Int; var source: Int; var out: Int }
+
 struct Session: Codable {
     var params: [String: Float] = [:]
     var midi: [MIDIBinding] = []
@@ -282,6 +285,7 @@ struct Session: Codable {
     var instruments: [SavedInstrument] = []
     var routes: [Int] = [0, 1, 3, 4]
     var keys = 0
+    var inputs: [SavedInput] = []
     var keyMap: [MIDIManager.KeyBinding] = []
 
     init() {}
@@ -294,6 +298,7 @@ struct Session: Codable {
         instruments = get(.instruments, instruments)
         routes = get(.routes, routes)
         keys = get(.keys, keys)
+        inputs = get(.inputs, inputs)
         keyMap = get(.keyMap, keyMap)
         params = get(.params, params)
         midi = get(.midi, midi)

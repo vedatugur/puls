@@ -251,6 +251,22 @@ struct KeyboardView: View {
         return low + (wi / 7) * 12 + KeyboardView.whiteOffsets[wi % 7]
     }
 
+    /// Where this keyboard is on screen, in window points (it may be drawn smaller than laid out).
+    private final class Shown { var rect: CGRect = .zero }
+    @State private var shown = Shown()
+
+    /// A press or a slide at a point of the window: plays the key under it, and hands this
+    /// instrument the computer keyboard.
+    private func press(_ point: CGPoint) {
+        let rect = shown.rect
+        guard rect.width > 1, rect.height > 1 else { return }
+        let local = CGPoint(x: point.x - rect.minX, y: point.y - rect.minY)
+        let n = note(at: local, rect.size)
+        let velocity = Float(min(1, max(0.3, 0.35 + local.y / rect.height * 0.65)))
+        if AppModel.shared.keys != synth.index { AppModel.shared.setKeys(synth.index) }
+        synth.glide(to: n, velocity: velocity)
+    }
+
     var body: some View {
         let _ = Debug.changes ? Self._printChanges() : ()
         GeometryReader { geo in
@@ -283,18 +299,15 @@ struct KeyboardView: View {
                         }
                     }
             }
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { g in
-                        let n = note(at: g.location, geo.size)
-                        let velocity = Float(min(1, max(0.3, 0.35 + g.location.y / max(1, geo.size.height) * 0.65)))
-                        synth.glide(to: n, velocity: velocity)
-                    }
-                    .onEnded { _ in synth.noteUp(key: SynthModel.pointerKey) }
-            )
+            // The keys take the mouse the way knobs do (straight from the window), so a press never
+            // waits on the layout around it. Where it lands is worked out from where the keyboard is on screen.
+            .overlay {
+                Island(touch: Touch(down: { point, _, _ in press(point) }, move: { point in press(point) },
+                                    up: { _ in synth.noteUp(key: SynthModel.pointerKey) })) { Color.clear }
+            }
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
-                VisualBus.shared.keyboardFrame = frame
+                shown.rect = frame
+                if AppModel.shared.keys == synth.index { VisualBus.shared.keyboardFrame = frame }
             }
             .onChange(of: synth.octave, initial: true) { _, _ in
                 VisualBus.shared.keyboardLow = low
@@ -307,6 +320,26 @@ struct KeyboardView: View {
 
 struct SynthView: View {
     let synth: SynthModel
+    /// The main synth block: its header turns it to any of the instruments.
+    var pages = false
+
+    /// Turns the main synth block to another instrument, or adds one.
+    private var pager: some View {
+        let app = AppModel.shared
+        return Menu {
+            ForEach(app.instruments) { instrument in
+                Button((instrument.index == synth.index ? "✓ " : "   ") + instrument.name + "  →  " + (app.strip(at: instrument.out)?.name ?? "?")) { app.synthPage = instrument.index }
+            }
+            Divider()
+            Button("Add an instrument") { app.addInstrument(show: true) }.disabled(!app.canAddInstrument)
+        } label: {
+            Text("\(app.instruments.firstIndex { $0.index == synth.index }.map { $0 + 1 } ?? 1) / \(app.instruments.count) ▾").font(Theme.label(9.5)).foregroundStyle(Theme.text).lineLimit(1)
+                .padding(.horizontal, 6).frame(height: 16).background(KeyFace())
+                .contentShape(Rectangle())
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        .help("Turn this block to another instrument, or add one. Each instrument has its own settings and its own out (see the ROUTING tab); + BLOCK in the top bar gives one a panel of its own.")
+    }
 
     private func group(_ title: String, _ keys: [String]) -> some View {
         VStack(spacing: 2) {
@@ -321,7 +354,7 @@ struct SynthView: View {
 
     var body: some View {
         let _ = Debug.changes ? Self._printChanges() : ()
-        Panel("SYNTH", .synth, trailing: AnyView(HStack(spacing: 8) { KeyboardOwner(); instrumentMenu; presetMenu })) {
+        Panel(AppModel.shared.instrument(synth.index)?.name ?? "SYNTH", .synth, trailing: AnyView(HStack(spacing: 8) { if pages { pager }; KeyboardOwner(index: synth.index); presetMenu })) {
                 VStack(spacing: 6) {
                     selectors.frame(height: 20)
                     arpRow.frame(height: 20)
@@ -339,7 +372,7 @@ struct SynthView: View {
                         Spacer(minLength: 0)
                         group("OUTPUT", ["glide", "volume"])
                     }
-                    if let plug = AppModel.shared.plugins.slot(AppModel.shared.keysInstrument.pluginSlot), plug.loaded, plug.enabled {
+                    if let plug = AppModel.shared.plugins.slot("inst\(synth.index)"), plug.loaded, plug.enabled {
                         // A plug-in sounds in this synth's place: the knobs above are not what is heard.
                         HStack(spacing: 8) {
                             Text("This instrument sounds with the plug-in \(plug.name); the knobs above are not heard.")
@@ -354,24 +387,6 @@ struct SynthView: View {
                     KeyboardView(synth: synth).frame(minHeight: 52, maxHeight: .infinity).spot("keyboard")
                 }
         }
-    }
-
-    /// Which instrument this panel shows and the keyboard plays.
-    private var instrumentMenu: some View {
-        let app = AppModel.shared
-        return Menu {
-            ForEach(app.instruments) { instrument in
-                Button((instrument.index == app.keys ? "✓ " : "   ") + instrument.name + "  →  " + (app.strip(at: instrument.out)?.name ?? "?")) { app.setKeys(instrument.index) }
-            }
-            Divider()
-            Button("Add an instrument") { if let added = app.addInstrument() { app.setKeys(added.index) } }.disabled(!app.canAddInstrument)
-        } label: {
-            Text(app.keysInstrument.name + " ▾").font(Theme.label(10)).foregroundStyle(Theme.text).lineLimit(1)
-                .padding(.horizontal, 7).frame(height: 18).background(KeyFace())
-                .contentShape(Rectangle())
-        }
-        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-        .help("The instrument this panel shows and the keyboard (computer and MIDI) plays. Each instrument has its own settings and goes to its own out; see the ROUTING tab.")
     }
 
     private var presetMenu: some View {
@@ -549,21 +564,22 @@ struct SynthScope: View {
                 let r = area(3)
                 let mixer = AppModel.shared.mixer
                 let mask = Mixer.synthScopeMask
-                let end = mixer.synthScopeAt
+                let end = mixer.synthScopeAt[synth.index]
+                let ring = mixer.synthScope(synth.index)
                 let period = e.watchActive && e.watchFreq > 20 ? Int(Float(mixer.sr) / e.watchFreq) : 400
                 let span = min(2400, max(240, period * 3))
                 var start = end - span - 8
                 // Back to the nearest place the wave rises through zero, so the picture does not run.
                 var back = 0
-                while back < min(1500, period * 2), !(mixer.synthScope[(start - 1) & mask] < 0 && mixer.synthScope[start & mask] >= 0) { start -= 1; back += 1 }
+                while back < min(1500, period * 2), !(ring[(start - 1) & mask] < 0 && ring[start & mask] >= 0) { start -= 1; back += 1 }
                 var line = Path()
                 let count = max(24, Int(r.width))
                 var loud: Float = 0
-                for i in 0..<count { loud = max(loud, abs(mixer.synthScope[(start + i * span / count) & mask])) }
+                for i in 0..<count { loud = max(loud, abs(ring[(start + i * span / count) & mask])) }
                 // A quiet note is drawn larger so its shape can still be read; silence stays a flat line.
                 let gain = 0.92 / max(0.12, loud)
                 for i in 0..<count {
-                    let v = mixer.synthScope[(start + i * span / count) & mask] * gain
+                    let v = ring[(start + i * span / count) & mask] * gain
                     let pt = CGPoint(x: r.minX + CGFloat(i) / CGFloat(count - 1) * r.width, y: r.midY - CGFloat(max(-1, min(1, v))) * r.height * 0.5)
                     if i == 0 { line.move(to: pt) } else { line.addLine(to: pt) }
                 }
@@ -577,12 +593,34 @@ struct SynthScope: View {
 // MARK: Instrument input
 
 struct InputView: View {
+    let input: InputModel
+    /// The main input block: its header turns it to any of the inputs.
+    var pages = false
     @Environment(AppModel.self) private var app
+
+    private var pager: some View {
+        Menu {
+            ForEach(app.inputs) { other in
+                Button((other.index == input.index ? "✓ " : "   ") + other.name + "  →  " + (app.strip(at: other.out)?.name ?? "?")) { app.inputPage = other.index }
+            }
+            Divider()
+            Button("Add an input") { app.addInput(show: true) }.disabled(!app.canAddInput)
+        } label: {
+            Text("\(app.inputs.firstIndex { $0.index == input.index }.map { $0 + 1 } ?? 1) / \(app.inputs.count) ▾").font(Theme.label(9.5)).foregroundStyle(Theme.text).lineLimit(1)
+                .padding(.horizontal, 6).frame(height: 16).background(KeyFace())
+                .contentShape(Rectangle())
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        .help("Turn this block to another input, or add one (a microphone beside a guitar). Each input has its own settings and its own out.")
+    }
 
     var body: some View {
         let _ = Debug.changes ? Self._printChanges() : ()
-        let input = app.input
-        Panel("INSTRUMENT INPUT", .input) {
+        Panel(input.index == 0 ? "INPUT" : input.name, .input, trailing: AnyView(HStack(spacing: 6) {
+            Text("→ " + (app.strip(at: input.out)?.name ?? "?")).font(Theme.label(9)).foregroundStyle(Theme.faint).lineLimit(1)
+                .help("The out this input goes to; change it in the ROUTING tab")
+            if pages { pager }
+        })) {
             VStack(spacing: 7) {
                 Segments(options: InputKind.allCases.map(\.title), selected: input.kind.rawValue, tint: Zone.input.color) {
                     input.setKind(InputKind(rawValue: $0) ?? .guitar)
@@ -595,8 +633,16 @@ struct InputView: View {
                     Pad(trigger: input.monitor, label: "MONITOR").frame(width: 46)
                         .help("Send the input to the speakers. A microphone near the speakers will howl; switch this on with headphones.")
                     if input.kind != .line {
-                        Segments(options: ["1", "2"], selected: min(1, input.source), tint: Zone.input.color) { input.setSource($0) }
-                            .help("The input the instrument is plugged into")
+                        Menu {
+                            ForEach(0..<Mixer.maxInputChannels, id: \.self) { c in
+                                Button((c == input.source ? "✓ " : "   ") + "Input \(c + 1)") { input.setSource(c) }
+                            }
+                        } label: {
+                            Text("IN \(input.source + 1) ▾").font(Theme.label(9.5)).foregroundStyle(Theme.text)
+                                .padding(.horizontal, 6).frame(maxHeight: .infinity).background(KeyFace()).contentShape(Rectangle())
+                        }
+                        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                        .help("The input of the sound card this is plugged into. A card with fewer inputs repeats its last one.")
                     }
                 }
                 .frame(height: 22)
@@ -618,12 +664,12 @@ struct InputView: View {
 
     private var levelRow: some View {
         Drawn(fps: 30) { ctx, size, _ in
-                let db = linToDb(app.input.strip.level)
+                let db = linToDb(input.strip.level)
                 let v = CGFloat(min(1, max(0, (db + 54) / 54)))
                 ctx.fill(Path(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 3), with: .color(Theme.well))
                 ctx.fill(Path(roundedRect: CGRect(x: 0, y: 0, width: size.width * v, height: size.height), cornerRadius: 3),
                          with: .color(db > -3 ? .red : Zone.input.color))
-                let gr = CGFloat(min(1, -app.input.strip.reduction / 18))
+                let gr = CGFloat(min(1, -input.strip.reduction / 18))
                 if gr > 0.01 {
                     ctx.fill(Path(CGRect(x: size.width * (1 - gr), y: size.height - 3, width: size.width * gr, height: 3)), with: .color(.yellow))
                 }
@@ -633,7 +679,7 @@ struct InputView: View {
     /// The tuner listens only while the input is open, and draws in a canvas.
     private var tuner: some View {
         Drawn(fps: 10) { ctx, size, _ in
-                guard app.input.enabled else {
+                guard input.enabled else {
                     // Closed: say what opening it does, instead of an empty tuner.
                     let hint = Text("Press OPEN INPUT: your guitar, microphone or line input goes through these effects to the mixer's INPUT channel. While it is open a tuner is shown here.")
                         .font(.system(size: 10, weight: .medium)).foregroundStyle(Theme.faint)
@@ -660,15 +706,43 @@ struct InputView: View {
 }
 
 /// Says where the computer keyboard goes right now: to the synth, or into a text field.
+/// Says whether the keyboard (computer and MIDI) is on this instrument, and hands it over when clicked.
 struct KeyboardOwner: View {
+    var index = 0
     @Environment(AppModel.self) private var app
 
     var body: some View {
-        Text(app.typing ? "KEYS: TYPING · Esc returns them to the synth" : "KEYS: SYNTH")
-            .font(Theme.label(8.5))
-            .foregroundStyle(app.typing ? Color.orange : Zone.synth.color.opacity(0.8))
-            .lineLimit(1)
-            .fixedSize()
-            .help("A S D F G H J K L are the white keys, W E T Y U O P the black keys, Z and X the octave. While in a text field, Esc or a click outside gives the keyboard back to the synth.")
+        let mine = app.keys == index
+        Button { app.setKeys(index) } label: {
+            Text(app.typing && mine ? "KEYS: TYPING · Esc returns them" : (mine ? "KEYS HERE" : "TAKE KEYS"))
+                .font(Theme.label(8.5))
+                .foregroundStyle(app.typing && mine ? Color.orange : (mine ? Zone.synth.color : Theme.dim))
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.horizontal, 6).frame(height: 16)
+                .background(KeyFace(on: false, edge: mine ? Zone.synth.color : nil))
+        }
+        .buttonStyle(.plain)
+        .help(mine ? "The computer keyboard and MIDI notes play this instrument. A S D F G H J K L are the white keys, W E T Y U O P the black keys, Z and X the octave. While in a text field, Esc or a click outside gives the keyboard back."
+                   : "Click to play this instrument from the computer keyboard and MIDI")
+    }
+}
+
+/// A keyboard on its own for an instrument: for one that sounds with a plug-in, or to have a
+/// second keyboard on screen without its synth panel.
+struct KeysBlock: View {
+    let instrument: InstrumentModel
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        let slot = app.plugins.slot(instrument.pluginSlot)
+        Panel(instrument.name, .synth, trailing: AnyView(HStack(spacing: 6) {
+            Text(slot?.loaded == true ? (slot?.name ?? "") : "Puls synth").font(Theme.label(9)).foregroundStyle(Theme.dim).lineLimit(1)
+            Text("→ " + (app.strip(at: instrument.out)?.name ?? "?")).font(Theme.label(9)).foregroundStyle(Theme.faint).lineLimit(1)
+            if slot?.loaded == true { Chip(text: "WINDOW") { app.plugins.openWindow(instrument.pluginSlot) }.fixedSize().frame(height: 18) }
+            KeyboardOwner(index: instrument.index)
+        })) {
+            KeyboardView(synth: instrument.synth).frame(minHeight: 44, maxHeight: .infinity)
+        }
     }
 }

@@ -165,6 +165,9 @@ final class Mixer {
     /// Room is set aside for this many outs and instruments, so adding one never allocates while sound runs.
     static let maxOuts = 12
     static let maxInstruments = 8
+    /// Inputs of the sound card that are read, and input strips that can listen to them.
+    static let maxInputChannels = 8
+    static let maxInputs = 4
 
     /// Something that makes sound from notes: a synth engine, which also keeps the notes (held keys,
     /// the arpeggiator, notes scheduled ahead), and optionally a plug-in that sounds in its place.
@@ -185,19 +188,19 @@ final class Mixer {
     /// Audio Unit plug-ins: an insert on every channel and the master, and an instrument for the synth channel.
     let plugins = PluginRack()
     /// The last 4096 samples the synth channel's instrument produced, for the synth panel's scope.
+    /// The last 4096 samples every instrument produced, one ring each, for the synth panels' scopes.
     static let synthScopeMask = 4095
-    let synthScope = allocFloats(4096)
-    private(set) var synthScopeAt = 0
+    let synthScopes = allocFloats(4096 * Mixer.maxInstruments)
+    let synthScopeAt: UnsafeMutablePointer<Int> = { let p = UnsafeMutablePointer<Int>.allocate(capacity: Mixer.maxInstruments); p.initialize(repeating: 0, count: Mixer.maxInstruments); return p }()
+    @inline(__always) func synthScope(_ instrument: Int) -> UnsafeMutablePointer<Float> { synthScopes + 4096 * min(max(0, instrument), Mixer.maxInstruments - 1) }
     /// One strip for every out there is room for; `outActive` says which are in use.
     let strips: [ChannelStrip]
     let outActive: UnsafeMutablePointer<Bool>
-    /// Where the sources that are not instruments go: deck A, deck B, the input, the drums.
+    /// Where the sources that are not instruments go: deck A, deck B, (the first input: see `inputOut`), the drums.
     let routes: UnsafeMutablePointer<Int>
     static let routeDeckA = 0, routeDeckB = 1, routeInput = 2, routeDrums = 3
     private var instrumentLock = os_unfair_lock_s()
     private var instruments = [Instrument?](repeating: nil, count: Mixer.maxInstruments)
-    /// The instrument whose sound the synth panel's scope shows.
-    var scopeInstrument = 0
     let fx: [FXUnit]
     let recorder = Recorder()
 
@@ -228,8 +231,14 @@ final class Mixer {
     let scope = StereoRing(capacityPow2: 16384)
 
     // The audio I/O layer fills these before calling render.
-    let inL = allocFloats(Mixer.maxFrames), inR = allocFloats(Mixer.maxFrames)
+    let inBuf = allocFloats(Mixer.maxInputChannels * Mixer.maxFrames)
+    @inline(__always) func input(channel: Int) -> UnsafeMutablePointer<Float> { inBuf + min(max(0, channel), Mixer.maxInputChannels - 1) * Mixer.maxFrames }
     var inputLive = false
+    /// The input strips: the first is always there (`input`), the others are brought into use as
+    /// inputs are added. Each listens to one input of the sound card and goes to an out.
+    let inputStrips: [InputStrip]
+    let inputActive: UnsafeMutablePointer<Bool>
+    let inputOut: UnsafeMutablePointer<Int>
 
     private let chL = allocFloats(Mixer.maxFrames), chR = allocFloats(Mixer.maxFrames)
     /// One stereo bus per out: the sources sent to an out are added up here before its strip.
@@ -250,7 +259,13 @@ final class Mixer {
         sr = sampleRate
         decks = [Deck(index: 0, sr: sampleRate), Deck(index: 1, sr: sampleRate)]
         synth = Synth(sr: Float(sampleRate))
-        input = InputStrip(sr: Float(sampleRate))
+        inputStrips = (0..<Mixer.maxInputs).map { _ in InputStrip(sr: Float(sampleRate)) }
+        input = inputStrips[0]
+        inputActive = .allocate(capacity: Mixer.maxInputs)
+        inputActive.initialize(repeating: false, count: Mixer.maxInputs)
+        inputActive[0] = true
+        inputOut = .allocate(capacity: Mixer.maxInputs)
+        inputOut.initialize(repeating: Mixer.inputCh, count: Mixer.maxInputs)
         drums = DrumMachine(sr: sampleRate)
         strips = (0..<Mixer.maxOuts).map { _ in ChannelStrip() }
         outActive = .allocate(capacity: Mixer.maxOuts)
@@ -311,7 +326,7 @@ final class Mixer {
         sr = v
         decks.forEach { $0.setSampleRate(v) }
         for i in 0..<Mixer.maxInstruments { instrument(i)?.engine.setSampleRate(Float(v)) }
-        input.setSampleRate(Float(v))
+        inputStrips.forEach { $0.setSampleRate(Float(v)) }
         drums.setSampleRate(v)
     }
 
@@ -478,18 +493,20 @@ final class Mixer {
                     }
                     plugin.generate(chL, chR, n)
                 }
-                if i == scopeInstrument {
-                    var at = synthScopeAt
-                    for k in 0..<n { synthScope[at & Mixer.synthScopeMask] = (chL[k] + chR[k]) * 0.5; at &+= 1 }
-                    synthScopeAt = at
-                }
+                let ring = synthScope(i)
+                var at = synthScopeAt[i]
+                for k in 0..<n { ring[at & Mixer.synthScopeMask] = (chL[k] + chR[k]) * 0.5; at &+= 1 }
+                synthScopeAt[i] = at
                 deliver(instrument.out, n, fallback: Mixer.synthCh)
             }
             os_unfair_lock_unlock(&instrumentLock)
         }
         if inputLive {
-            input.process(inL, inR, chL, chR, n)
-            deliver(routes[Mixer.routeInput], n, fallback: Mixer.inputCh)
+            for k in 0..<Mixer.maxInputs where inputActive[k] {
+                let strip = inputStrips[k]
+                strip.process(input(channel: strip.channel), input(channel: strip.channel + 1), chL, chR, n)
+                deliver(inputOut[k], n, fallback: Mixer.inputCh)
+            }
         }
         drums.render(chL, chR, n, clock: clock)
         deliver(routes[Mixer.routeDrums], n, fallback: Mixer.padCh)

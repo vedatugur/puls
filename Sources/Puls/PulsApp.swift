@@ -148,7 +148,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // --outs=3 adds three outs and three synths, each synth sent to its own out.
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
                 let app = AppModel.shared
-                for _ in 0..<count { if let out = app.addOut(), let inst = app.addInstrument() { app.setOut(of: inst.index, to: out.index) } }
+                for _ in 0..<count { if let out = app.addOut(), let inst = app.addInstrument(show: args.contains("--blocks")) { app.setOut(of: inst.index, to: out.index) } }
+                if args.contains("--blocks") { _ = app.addInput(show: true); app.layout.open(.keys(of: 1)); app.layout.open(.synth(of: 1)) }
                 app.tab = .plugins
             }
         }

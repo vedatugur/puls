@@ -570,8 +570,8 @@ final class AppModel {
         if current != on { t.press(); t.release() }
     }
 
-    func setArp(_ on: Bool) { flip(synth.arp, synth.engine.params.arpOn, on) }
-    func setLatch(_ on: Bool) { flip(synth.latch, synth.engine.params.arpLatch, on) }
+    func setArp(_ on: Bool, instrument: Int = 0) { let s = (self.instrument(instrument) ?? instruments[0]).synth; flip(s.arp, s.engine.params.arpOn, on) }
+    func setLatch(_ on: Bool, instrument: Int = 0) { let s = (self.instrument(instrument) ?? instruments[0]).synth; flip(s.latch, s.engine.params.arpLatch, on) }
     func setSlot(_ unit: Int, _ index: Int, on: Bool) { flip(fx[unit].slots[index].on, fx[unit].unit.slots[index].on, on) }
     func setPower(_ unit: Int, on: Bool) { flip(fx[unit].power, fx[unit].unit.on, on) }
 

@@ -117,11 +117,18 @@ struct CodePanel: View {
       synth.arpSet({ mode: 'updown', rate: '1/16', octaves: 2 })
       synth.patch({ reso: 0.4, env: 0.5 }, ['saw','sqr'])   synth.allOff()
 
+    INSTRUMENTS and OUTS (an instrument is a synth of its own; an out is a mixer channel)
+      const bass = inst('BASS')        the instrument of that name, added when there is none; inst(2) is the second
+      bass.note('a1')   bass.seq('a1 ~ a1 [~ e2]', { cycle: 4 })   bass.patch({ cutoff: 0.3 }, ['saw','sqr'])
+      bass.set('cutoff', 0.4)   ramp(bass.id('cutoff'), 0, 8, 0.2, 0.7)   bass.arp(true)   bass.chord(['a2','c3'])
+      bass.to('LOW')                   send it to the out of that name (added when there is none)
+      out('LOW').set('fader', 0.8)   ramp(out('LOW').id('filter'), 0, 8, 0.5, 0.2)   out('LOW').take('drums')
+
     DRUMS (kick kick2 bass sub snare clap snare2 perc tom1 tom2 rim shaker crash ride oh hat)
       drums.seq('kick*4, ~ clap ~ clap, hat*8', { cycle: 4 })   drums.stop()
       drums.hit('crash', { at: 16 })
       drums.steps('kick', 'x...x...x...x...')   drums.run(true)   drums.clear()
-      drums.mode('steps')     the face the pads show: drum, fx, stage, steps
+      drums.mode('steps')     the face the pads show: drum, notes, fx, stage, steps
       drums.kit('Hard')       kits: Classic Deep Hard Minimal Bright Metallic
       drums.sound('hat', 'Metallic')   one sound's character: Classic Deep Bright Hard Short Metallic
 

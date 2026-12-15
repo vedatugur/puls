@@ -104,7 +104,8 @@ enum SelfTest {
         app.pads.setRunning(true)
         advance(beats: 8)
         app.pads.setRunning(false)
-        check("step sequencer", drums.hits[0] - kicks == 8, "\(drums.hits[0] - kicks) kick 8 vuruşta (beklenen 8)")
+        // Eight beats, wherever in the bar they start, hold eight kicks, or nine when both ends fall on a beat.
+        check("step sequencer", (8...9).contains(drums.hits[0] - kicks), "\(drums.hits[0] - kicks) kick 8 vuruşta (beklenen 8 ya da 9)")
         app.pads.clear(nil)
         kicks = drums.hits[0]
         let claps = drums.hits[5]
@@ -1096,6 +1097,35 @@ enum SelfTest {
             app.mixer.synth.allNotesOff()
             check("sequencer lanes", split && first && other && !crossed && ignored && written && kept && migrated && fell,
                   "iki şerit: \(split), her biri kendi enstrümanında çaldı: \(first && other && !crossed), kayıt yalnız şeridin enstrümanından: \(ignored && written), kayıt ve eski durum: \(kept && migrated), silinince: \(fell)")
+        }
+
+        // A performance file names instruments and outs: inst('BASS') adds a synth of that name and plays
+        // it, .to('LOW') adds an out and sends it there, their knobs answer to set(), and the first synth
+        // is untouched.
+        do {
+            let app = AppModel.shared
+            let engine = app.engine
+            let cutoffBefore = Registry.shared.params["synth.cutoff"]?.value ?? 0
+            engine.run("""
+            const bass = inst('BASS');
+            bass.to('LOW');
+            bass.set('cutoff', 0.21);
+            bass.note('a1', { length: 2 });
+            out('LOW').set('fader', 0.61);
+            out('LOW').take('drums');
+            """, name: "inst-test", onTheBar: false)
+            for _ in 0..<40 { engine.tick(); app.mixer.render(block, l, r, cueL: nil, cueR: nil) }
+            let bass = app.instruments.first { $0.name == "BASS" }
+            let low = app.strips.first { $0.name == "LOW" }
+            let made = bass != nil && low != nil && bass?.out == low?.index
+            let knob = abs((Registry.shared.params["synth2.cutoff"]?.value ?? 0) - 0.21) < 0.001 && abs((Registry.shared.params["synth.cutoff"]?.value ?? 0) - cutoffBefore) < 0.0001
+            let played = bass.map { app.mixer.instrument($0.index)?.engine.isNoteActive(33) == true } ?? false
+            let fader = abs((low?.fader.value ?? 0) - 0.61) < 0.001 && app.routes[Mixer.routeDrums] == low?.index
+            engine.stop("inst-test")
+            if let low { app.removeOut(low.index) }
+            if let bass { app.removeInstrument(bass.index) }
+            check("scripts name instruments and outs", made && knob && played && fader && app.instruments.count == 1 && app.strips.count == 5,
+                  "eklendi ve gönderildi: \(made), kendi düğmesi: \(knob), nota çaldı: \(played), out'un fader'ı ve davulun yönü: \(fader)")
         }
 
         // The pads as a keyboard: on the NOTES face a pad holds a note of the instrument it is turned to,

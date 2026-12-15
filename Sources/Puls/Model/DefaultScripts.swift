@@ -482,9 +482,12 @@ enum DefaultScripts {
     chapter(408, '9 · Finale');
     cap(408.5, "Finale: a ride, a shimmer on top, a three-octave arpeggio.", 'deckB.wave', 8);
     cap(424, "REC at the top right records what comes out: into Puls in your Music folder.", 'master.rec', 10);
+    at(434, () => tab('routing'));
+    cap(434, "ROUTING adds instruments, inputs and outs, and sends each to a mixer channel of its own.", 'tabs', 6);
     cap(440, "HIDE (Tab) takes the controls away and leaves the stage full screen. 2ND SCREEN sends the stage to a projector.", 'stage.hideUI', 12);
     cap(456, "The filters close, the delays die away.", 'mixer.a.filter', 8);
     chapter(472, 'Your turn');
+    at(472, () => tab('library'));
     // The decks are done: the sequencer's pattern A and the bass play the close, then fade.
     at(472.4, () => {
       synth.allOff(); synth.patch(bassPatch, ['saw', 'sqr']);

@@ -268,6 +268,12 @@ final class Assistant {
             "synth": ["waves": [SynthModel.waveNames[app.synth.wave1], SynthModel.waveNames[app.synth.wave2]],
                       "arp": mixer.synth.params.arpOn, "latch": mixer.synth.params.arpLatch],
         ]
+        s["instruments"] = app.instruments.map { i -> [String: Any] in
+            ["name": i.name, "number": i.index + 1, "knobs": SynthModel.prefix(i.index) + ".*", "out": app.strip(at: i.out)?.name ?? "",
+             "plugin": app.plugins.slot(i.pluginSlot)?.name ?? "", "keyboardIsHere": app.keys == i.index]
+        }
+        s["outs"] = app.strips.map { ["name": $0.name, "ids": "mixer.\($0.key).*", "plays": app.sources(of: $0.index)] as [String: Any] }
+        s["sequencerLanes"] = app.seq.laneInstruments.map { app.instrument($0)?.name ?? "SYNTH" }
         s["decks"] = app.decks.map { d -> [String: Any] in
             ["deck": d.letter, "loaded": d.loaded, "title": d.title, "playing": d.deck.playing, "bpm": d.deck.effectiveBPM,
              "key": d.key, "beat": d.deck.beatLength > 0 ? ((d.deck.position - d.deck.gridOffset) / d.deck.beatLength).rounded() : 0,

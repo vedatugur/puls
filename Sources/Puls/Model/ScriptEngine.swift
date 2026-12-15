@@ -227,31 +227,65 @@ final class ScriptEngine {
             self.app.tutor.title = text
         } as @convention(block) (String) -> Void)
 
-        // Synth.
-        put("_note", { [weak self, weak run] (note: Double, vel: Double, beat: Double, length: Double) in
-            guard let self, let run else { return }
+        // Instruments. Every call names the instrument by its place; `synth` in a file is the first.
+        func model(_ i: Double) -> InstrumentModel { self.app.instrument(Int(i)) ?? self.app.instruments[0] }
+        put("_note", { [weak self, weak run] (i: Double, note: Double, vel: Double, beat: Double, length: Double) in
+            guard self != nil, let run else { return }
             let n = min(127, max(0, Int(note.rounded())))
-            self.app.mixer.synth.schedule(note: n, velocity: Float(vel), at: run.origin + beat, length: length)
+            model(i).synth.engine.schedule(note: n, velocity: Float(vel), at: run.origin + beat, length: length)
+        } as @convention(block) (Double, Double, Double, Double, Double) -> Void)
+        put("_chord", { [weak self] (i: Double, notes: [Double]) in
+            guard self != nil else { return }
+            let synth = model(i).synth
+            for (k, n) in notes.enumerated() { synth.noteDown(key: 800 + k, note: Int(n), velocity: 0.8) }
+            for k in notes.indices { synth.noteUp(key: 800 + k) }
+        } as @convention(block) (Double, [Double]) -> Void)
+        put("_allOff", { [weak self] (i: Double) in if self != nil { model(i).synth.engine.allNotesOff() } } as @convention(block) (Double) -> Void)
+        put("_arp", { [weak self] (i: Double, on: Bool) in self?.app.setArp(on, instrument: Int(i)) } as @convention(block) (Double, Bool) -> Void)
+        put("_latch", { [weak self] (i: Double, on: Bool) in self?.app.setLatch(on, instrument: Int(i)) } as @convention(block) (Double, Bool) -> Void)
+        put("_arpSet", { [weak self] (i: Double, mode: Double, rate: Double, octaves: Double) in
+            guard self != nil else { return }
+            model(i).synth.setArp(mode: mode < 0 ? nil : Int(mode), rate: rate < 0 ? nil : Int(rate), octaves: octaves < 0 ? nil : Int(octaves))
         } as @convention(block) (Double, Double, Double, Double) -> Void)
-        put("_chord", { [weak self] (notes: [Double]) in
-            guard let self else { return }
-            for (i, n) in notes.enumerated() { self.app.synth.noteDown(key: 800 + i, note: Int(n), velocity: 0.8) }
-            for i in notes.indices { self.app.synth.noteUp(key: 800 + i) }
-        } as @convention(block) ([Double]) -> Void)
-        put("_allOff", { [weak self] () in self?.app.synth.engine.allNotesOff() } as @convention(block) () -> Void)
-        put("_arp", { [weak self] (on: Bool) in self?.app.setArp(on) } as @convention(block) (Bool) -> Void)
-        put("_latch", { [weak self] (on: Bool) in self?.app.setLatch(on) } as @convention(block) (Bool) -> Void)
-        put("_arpSet", { [weak self] (mode: Double, rate: Double, octaves: Double) in
-            self?.app.synth.setArp(mode: mode < 0 ? nil : Int(mode), rate: rate < 0 ? nil : Int(rate), octaves: octaves < 0 ? nil : Int(octaves))
-        } as @convention(block) (Double, Double, Double) -> Void)
-        put("_wave", { [weak self] (osc: Double, wave: Double) in self?.app.synth.setWave(Int(osc), Int(wave)) } as @convention(block) (Double, Double) -> Void)
-        put("_patch", { [weak self] (values: JSValue) in
-            guard let self, let dict = values.toDictionary() as? [String: Any] else { return }
+        put("_wave", { [weak self] (i: Double, osc: Double, wave: Double) in if self != nil { model(i).synth.setWave(Int(osc), Int(wave)) } } as @convention(block) (Double, Double, Double) -> Void)
+        put("_patch", { [weak self] (i: Double, values: JSValue) in
+            guard self != nil, let dict = values.toDictionary() as? [String: Any] else { return }
             // A patch names what it cares about; everything else goes back to its default.
-            for (key, k) in self.app.synth.knobs where key != "volume" && key != "cutoff" {
+            for (key, k) in model(i).synth.knobs where key != "volume" && key != "cutoff" {
                 k.set((dict[key] as? NSNumber)?.floatValue ?? k.def)
             }
-        } as @convention(block) (JSValue) -> Void)
+        } as @convention(block) (Double, JSValue) -> Void)
+        // An instrument by name or number; with `make`, one of that name is added when there is none. -1: no such instrument.
+        put("_inst", { [weak self] (which: JSValue, make: Bool) -> Double in
+            guard let self else { return -1 }
+            if which.isNumber { let i = Int(which.toInt32()) - 1; return self.app.instrument(i) != nil ? Double(i) : -1 }
+            let name = (which.toString() ?? "").uppercased()
+            if let found = self.app.instruments.first(where: { $0.name == name }) { return Double(found.index) }
+            guard make, let added = self.app.addInstrument(name: name) else { return -1 }
+            return Double(added.index)
+        } as @convention(block) (JSValue, Bool) -> Double)
+        // An out by name; with `make`, one of that name is added when there is none. Answers the part of its
+        // controls' ids that names it ("synth", "out6"), or "" when there is no such out.
+        put("_out", { [weak self] (name: String, make: Bool) -> String in
+            guard let self else { return "" }
+            let wanted = name.uppercased()
+            if let found = self.app.strips.first(where: { $0.name == wanted || $0.key == name.lowercased() }) { return found.key }
+            guard make, let added = self.app.addOut(name: wanted) else { return "" }
+            return added.key
+        } as @convention(block) (String, Bool) -> String)
+        // Sends an instrument (a number), a deck ("a", "b"), the drums or the input to an out.
+        put("_send", { [weak self] (what: JSValue, out: String) in
+            guard let self, let strip = self.app.strips.first(where: { $0.key == out }) else { return }
+            if what.isNumber { self.app.setOut(of: Int(what.toInt32()), to: strip.index); return }
+            switch (what.toString() ?? "").lowercased() {
+            case "a", "decka": self.app.setRoute(Mixer.routeDeckA, to: strip.index)
+            case "b", "deckb": self.app.setRoute(Mixer.routeDeckB, to: strip.index)
+            case "drums", "pads", "pad": self.app.setRoute(Mixer.routeDrums, to: strip.index)
+            case "input": self.app.setRoute(Mixer.routeInput, to: strip.index)
+            default: self.say("? \(layer): nothing called \(what.toString() ?? "") to send")
+            }
+        } as @convention(block) (JSValue, String) -> Void)
+        put("_instPrefix", { (i: Double) -> String in SynthModel.prefix(Int(i)) } as @convention(block) (Double) -> String)
 
         // Drums.
         put("_drum", { [weak self, weak run] (pad: Double, vel: Double, beat: Double) in
@@ -320,7 +354,7 @@ final class ScriptEngine {
         put("_forget", { [weak self] (name: String) in self?.app.snapshots.delete(name) } as @convention(block) (String) -> Void)
         put("_tab", { [weak self] (name: String) in
             guard let self, self.app.tutor.guiding else { return }
-            let wanted = ["library": AppModel.Tab.library, "kitaplik": .library, "stage": .stage, "sahne": .stage, "code": .code, "kod": .code, "midi": .midi, "settings": .settings, "ayar": .settings]
+            let wanted = ["library": AppModel.Tab.library, "routing": .plugins, "plugins": .plugins, "kitaplik": .library, "stage": .stage, "sahne": .stage, "code": .code, "kod": .code, "midi": .midi, "settings": .settings, "ayar": .settings]
             if let t = wanted[name.lowercased()] { self.app.tab = t }
         } as @convention(block) (String) -> Void)
 
@@ -391,7 +425,7 @@ final class ScriptEngine {
     }
 
     private func channel(_ name: String) -> Int? {
-        if let i = app.strips.firstIndex(where: { $0.name.lowercased() == name.lowercased() }) { return i }
+        if let i = app.strips.firstIndex(where: { $0.name.lowercased() == name.lowercased() || $0.key == name.lowercased() }) { return i }
         say("? no such channel: \(name)")
         return nil
     }
@@ -542,28 +576,55 @@ enum ScriptPrelude {
     const __waves = { saw: 0, sqr: 1, square: 1, tri: 2, sin: 3, sine: 3 };
     const __rates = { '1/4': 0, '1/8': 1, '1/16': 2, '1/32': 3 };
     const __modes = { up: 0, down: 1, updown: 2, random: 3 };
-    const synth = {
-      /// One note. `at` is a beat on the timeline (default: now), `length` in beats.
-      note: (n, o = {}) => _note(midi(n), o.velocity ?? 0.85, o.at ?? __now, o.length ?? 0.5),
-      /// A looping line: synth.seq('a3 c4 [e4 g4] ~', { cycle: 4 }) repeats every four beats.
-      seq: (src, o = {}) => {
-        const cycle = o.cycle ?? 4, gate = o.gate ?? 0.8, vel = o.velocity ?? 0.85, shift = 12 * (o.octave ?? 0);
-        __loop(o.name ?? 'synth', pattern(src), cycle, (e, beat) => _note(midi(e.value) + shift, vel, beat, e.dur * cycle * gate));
-      },
-      stop: name => { delete __patterns[name ?? 'synth']; },
-      chord: notes => _chord(notes.map(midi)),
-      allOff: () => _allOff(),
-      arp: on => _arp(!!on),
-      latch: on => _latch(!!on),
-      arpSet: (o = {}) => _arpSet(o.mode === undefined ? -1 : __modes[o.mode] ?? o.mode, o.rate === undefined ? -1 : __rates[o.rate] ?? o.rate, o.octaves ?? -1),
-      patch: (values, waves) => { _patch(values || {}); if (waves) { _wave(0, __waves[waves[0]] ?? 0); _wave(1, __waves[waves[1]] ?? 0); } },
-      wave: (osc, w) => _wave(osc - 1, __waves[w] ?? 0),
+    /// What a file can do with an instrument. `synth` is the first one; inst('BASS') is one by name
+    /// (added when there is none), inst(2) the second.
+    function __instrument(i) {
+      const loop = 'synth' + (i === 0 ? '' : i + 1);
+      return {
+        /// One note. `at` is a beat on the timeline (default: now), `length` in beats.
+        note: (n, o = {}) => _note(i, midi(n), o.velocity ?? 0.85, o.at ?? __now, o.length ?? 0.5),
+        /// A looping line: synth.seq('a3 c4 [e4 g4] ~', { cycle: 4 }) repeats every four beats.
+        seq: (src, o = {}) => {
+          const cycle = o.cycle ?? 4, gate = o.gate ?? 0.8, vel = o.velocity ?? 0.85, shift = 12 * (o.octave ?? 0);
+          __loop(o.name ?? loop, pattern(src), cycle, (e, beat) => _note(i, midi(e.value) + shift, vel, beat, e.dur * cycle * gate));
+        },
+        stop: name => { delete __patterns[name ?? loop]; },
+        chord: notes => _chord(i, notes.map(midi)),
+        allOff: () => _allOff(i),
+        arp: on => _arp(i, !!on),
+        latch: on => _latch(i, !!on),
+        arpSet: (o = {}) => _arpSet(i, o.mode === undefined ? -1 : __modes[o.mode] ?? o.mode, o.rate === undefined ? -1 : __rates[o.rate] ?? o.rate, o.octaves ?? -1),
+        patch: (values, waves) => { _patch(i, values || {}); if (waves) { _wave(i, 0, __waves[waves[0]] ?? 0); _wave(i, 1, __waves[waves[1]] ?? 0); } },
+        wave: (osc, w) => _wave(i, osc - 1, __waves[w] ?? 0),
+        /// The id of one of its knobs, for set() and ramp(): inst('BASS').id('cutoff')
+        id: knob => _instPrefix(i) + '.' + knob,
+        set: (knob, v) => _set(_instPrefix(i) + '.' + knob, v),
+        /// Sends its sound to an out, by name (added when there is none): inst('BASS').to('LOW')
+        to: name => { const key = _out(String(name), true); if (key) _send(i, key); },
+      };
+    }
+    const synth = __instrument(0);
+    const inst = which => {
+      const i = _inst(which, typeof which === 'string');
+      if (i < 0) throw new Error('no such instrument: ' + which);
+      return __instrument(i);
+    };
+    /// An out of the mixer by name (added when there is none): out('LOW').set('fader', 0.8), out('LOW').id('filter')
+    const out = name => {
+      const key = _out(String(name), true);
+      if (!key) throw new Error('no room for another out: ' + name);
+      return {
+        id: knob => 'mixer.' + key + '.' + knob,
+        set: (knob, v) => _set('mixer.' + key + '.' + knob, v),
+        /// Sends a deck ('a', 'b'), the drums or the input here: out('DRUMS BUS').take('drums')
+        take: what => _send(String(what), key),
+      };
     };
     const __drumNames = _drumNames();
     function __pad(x) {
       if (typeof x === 'number') return x - 1;
       const p = __drumNames[String(x).toLowerCase()];
-      if (p === undefined) throw new Error('davul sesi yok: ' + x);
+      if (p === undefined) throw new Error('no such drum sound: ' + x);
       return p;
     }
     const drums = {

@@ -17,7 +17,7 @@ struct WaveformView: View {
 
     var body: some View {
         GeometryReader { geo in
-            TimelineView(.animation(minimumInterval: 1.0 / 60, paused: !model.loaded)) { _ in
+            TimelineView(.animation(minimumInterval: 1.0 / 60, paused: model.analysis == nil)) { _ in
                 Canvas { ctx, size in draw(&ctx, size) }
             }
             .contentShape(Rectangle())

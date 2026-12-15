@@ -29,6 +29,16 @@ final class ScriptFiles {
         let recordURL = folder.appendingPathComponent(".hazir.json")
         var written = (try? JSONDecoder().decode([String: String].self, from: Data(contentsOf: recordURL))) ?? [:]
         let firstCheck = !FileManager.default.fileExists(atPath: recordURL.path)
+        // The built-in files were renamed when the app turned to English. An old copy the performer
+        // never changed is taken away (the new name replaces it); one they changed stays, as theirs.
+        for (old, _) in DefaultScripts.renamed {
+            let file = url(old)
+            if let onDisk = try? String(contentsOf: file, encoding: .utf8), written[old] == onDisk {
+                try? FileManager.default.removeItem(at: file)
+                if current == old { current = "" }
+            }
+            written[old] = nil
+        }
         for (name, source) in DefaultScripts.all {
             let file = url(name)
             let onDisk = try? String(contentsOf: file, encoding: .utf8)
@@ -121,13 +131,13 @@ final class ScriptFiles {
     }
 
     func create(in dir: String = "") {
-        write("// Yeni katman. ⌘S ile kaydet, ▶ ile başlat: bir sonraki ölçüde devreye girer.\n\n", as: dir.isEmpty ? "yeni" : dir + "/yeni")
+        write("// A new layer. Save with ⌘S, start with ▶: it comes in on the next bar.\n\n", as: dir.isEmpty ? "new" : dir + "/new")
     }
 
     func createFolder() {
         var n = 1
-        while FileManager.default.fileExists(atPath: folder.appendingPathComponent("klasor-\(n)").path) { n += 1 }
-        create(in: "klasor-\(n)")
+        while FileManager.default.fileExists(atPath: folder.appendingPathComponent("folder-\(n)").path) { n += 1 }
+        create(in: "folder-\(n)")
     }
 
     func delete(_ name: String) {
@@ -184,8 +194,8 @@ final class ScriptFiles {
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = false
         panel.allowedContentTypes = [UTType(filenameExtension: "js") ?? .plainText, .json]
-        panel.prompt = "İçe aktar"
-        panel.message = "Performans dosyalarını (.js) ya da ayar anlarını (.json) seç"
+        panel.prompt = "Import"
+        panel.message = "Choose performance files (.js) or snapshots (.json)"
         guard panel.runModal() == .OK else { return }
         var last: String?
         for file in panel.urls {
@@ -208,7 +218,7 @@ final class ScriptFiles {
         save()
         let panel = NSSavePanel()
         panel.nameFieldStringValue = (current as NSString).lastPathComponent + ".js"
-        panel.prompt = "Dışa aktar"
+        panel.prompt = "Export"
         guard panel.runModal() == .OK, let target = panel.url else { return }
         try? text.write(to: target, atomically: true, encoding: .utf8)
     }

@@ -116,7 +116,7 @@ enum SelfTest {
 
         // A broken script stops with the user's own line number.
         engine.run("bpm(120);\nset('mixer.a.filter', 0.5);\nthis is not javascript", name: "bozuk")
-        check("script error", !engine.isRunning("bozuk") && (engine.console.last ?? "").contains("satır 3"), engine.console.last ?? "")
+        check("script error", !engine.isRunning("bozuk") && (engine.console.last ?? "").contains("line 3"), engine.console.last ?? "")
         engine.stopAll()
 
         // The pattern sequencer: a two-bar pattern plays its drums and its synth notes on the grid,

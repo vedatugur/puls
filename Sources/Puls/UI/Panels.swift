@@ -36,7 +36,7 @@ struct StripView: View {
             .frame(maxHeight: .infinity)
             Segments(options: ["A", "•", "B"], selected: strip.xfSide + 1, tint: Zone.mixer.color) { strip.setSide($0 - 1) }
                 .frame(height: 17)
-                .help("Crossfader tarafı")
+                .help("Crossfader side")
         }
     }
 }
@@ -83,8 +83,8 @@ struct MixerView: View {
                 Knob(param: app.cueVolume, size: 30)
             }
             .opacity(app.cueAvailable ? 1 : 0.35)
-            .help(app.cueAvailable ? "Kulaklık ön dinleme" : "Ön dinleme için en az 4 çıkışlı ses kartı gerekir")
-            Pad(trigger: app.record, label: app.recording ? "● KAYIT" : "REC", tint: .red).frame(height: 22)
+            .help(app.cueAvailable ? "Headphone cue" : "Headphone cue needs a sound card with at least 4 outputs")
+            Pad(trigger: app.record, label: app.recording ? "● REC" : "REC", tint: .red).frame(height: 22)
         }
     }
 }
@@ -103,11 +103,11 @@ struct FXUnitView: View {
         Panel("FX \(unit.index + 1)", unit.zone, trailing: AnyView(
             Segments(options: units.map { "FX \($0.index + 1)" }, selected: page, tint: unit.zone.color) { page = $0 }
                 .frame(height: 17)
-                .help("Bu panelde hangi efekt ünitesi görünsün")
+                .help("Which effect unit this panel shows")
         )) {
             HStack(spacing: 4) {
                 VStack(spacing: 4) {
-                    Pad(trigger: unit.power, label: "AÇIK").frame(width: 40, height: 20)
+                    Pad(trigger: unit.power, label: "ON").frame(width: 40, height: 20)
                     Knob(param: unit.mix, size: 32)
                 }
                 ForEach(unit.slots) { slot in
@@ -135,9 +135,9 @@ struct FXUnitView: View {
                 .menuIndicator(.hidden)
                 .frame(height: 20)
                 .background(RoundedRectangle(cornerRadius: 6).fill(Theme.well))
-                .help(slot.type.hint + " Tıkla: başka bir efekt seç.")
-                Pad(trigger: slot.on, label: slot.type == .beatRepeat ? "TUT" : "ON").frame(height: 22)
-                    .help(slot.type == .beatRepeat ? "Açınca son dilimi yakalayıp tekrarlar, kapatınca müzik kaldığı yerden sürer" : "Bu efekti aç ya da kapat")
+                .help(slot.type.hint + " Click: pick another effect.")
+                Pad(trigger: slot.on, label: slot.type == .beatRepeat ? "HOLD" : "ON").frame(height: 22)
+                    .help(slot.type == .beatRepeat ? "On, it catches the last slice and repeats it; off, the music carries on from where it was" : "Switch this effect on or off")
             }
             .frame(width: 60)
             Knob(param: slot.amount, size: 32, label: "AMOUNT")
@@ -248,18 +248,18 @@ struct SynthView: View {
                     selectors.frame(height: 20)
                     arpRow.frame(height: 20)
                     HStack(alignment: .top, spacing: 8) {
-                        group("OSİLATÖR", ["mix", "semi", "detune", "pw", "sub", "noise", "unison", "spread"])
+                        group("OSCILLATORS", ["mix", "semi", "detune", "pw", "sub", "noise", "unison", "spread"])
                         Spacer(minLength: 0)
-                        group("FİLTRE", ["cutoff", "reso", "env", "key"])
+                        group("FILTER", ["cutoff", "reso", "env", "key"])
                     }
                     HStack(alignment: .top, spacing: 8) {
-                        group("FİLTRE ZARFI", ["fa", "fd", "fs", "fr"])
+                        group("FILTER ENVELOPE", ["fa", "fd", "fs", "fr"])
                         Spacer(minLength: 0)
-                        group("SES ZARFI", ["aa", "ad", "as", "ar"])
+                        group("AMP ENVELOPE", ["aa", "ad", "as", "ar"])
                         Spacer(minLength: 0)
                         group("LFO", ["lfoRate", "lfoPitch", "lfoCut"])
                         Spacer(minLength: 0)
-                        group("ÇIKIŞ", ["glide", "volume"])
+                        group("OUTPUT", ["glide", "volume"])
                     }
                     SynthScope(synth: synth).frame(minHeight: 44, maxHeight: 120).spot("synth.scope")
                         .help("How the sound is made, left to right: the wave the oscillators produce, what the filter lets through (it moves with the filter envelope while a note sounds), the two envelopes with a dot where the note is, and the sound that comes out.")
@@ -289,7 +289,7 @@ struct SynthView: View {
             Segments(options: SynthModel.waveNames, selected: synth.wave2, tint: Zone.synth.color) { synth.setWave(1, $0) }
             Spacer(minLength: 4)
             Chip(text: "−") { synth.shiftOctave(-1) }
-            Text("OKTAV \(synth.octave >= 0 ? "+" : "")\(synth.octave)").font(Theme.mono(9)).foregroundStyle(Theme.dim).fixedSize()
+            Text("OCTAVE \(synth.octave >= 0 ? "+" : "")\(synth.octave)").font(Theme.mono(9)).foregroundStyle(Theme.dim).fixedSize()
             Chip(text: "+") { synth.shiftOctave(1) }
         }
     }
@@ -299,7 +299,7 @@ struct SynthView: View {
             Pad(trigger: synth.arp).frame(width: 40)
             Segments(options: SynthModel.arpModes, selected: synth.arpMode, tint: Zone.synth.color) { synth.setArp(mode: $0) }
             Segments(options: Synth.arpNames, selected: synth.arpRate, tint: Zone.synth.color) { synth.setArp(rate: $0) }
-            Chip(text: "\(synth.arpOctaves) OKTAV") { synth.setArp(octaves: synth.arpOctaves % 3 + 1) }
+            Chip(text: "\(synth.arpOctaves) OCT") { synth.setArp(octaves: synth.arpOctaves % 3 + 1) }
             Pad(trigger: synth.latch).frame(width: 52)
             Spacer(minLength: 0)
         }
@@ -476,21 +476,21 @@ struct InputView: View {
     var body: some View {
         let _ = Debug.changes ? Self._printChanges() : ()
         let input = app.input
-        Panel("ENSTRÜMAN GİRİŞİ", .input) {
+        Panel("INSTRUMENT INPUT", .input) {
             VStack(spacing: 7) {
                 Segments(options: InputKind.allCases.map(\.title), selected: input.kind.rawValue, tint: Zone.input.color) {
                     input.setKind(InputKind(rawValue: $0) ?? .guitar)
                 }
                 .frame(height: 22)
                 HStack(spacing: 4) {
-                    Chip(text: input.enabled ? "GİRİŞ AÇIK" : "GİRİŞİ AÇ", on: input.enabled, tint: Zone.input.color) {
+                    Chip(text: input.enabled ? "INPUT ON" : "OPEN INPUT", on: input.enabled, tint: Zone.input.color) {
                         app.setInputEnabled(!input.enabled)
                     }
-                    Pad(trigger: input.monitor, label: "DUY").frame(width: 46)
-                        .help("Girişi hoparlöre ver. Mikrofon hoparlöre yakınsa ötme yapar; kulaklıkla aç.")
+                    Pad(trigger: input.monitor, label: "MONITOR").frame(width: 46)
+                        .help("Send the input to the speakers. A microphone near the speakers will howl; switch this on with headphones.")
                     if input.kind != .line {
                         Segments(options: ["1", "2"], selected: min(1, input.source), tint: Zone.input.color) { input.setSource($0) }
-                            .help("Enstrümanın takılı olduğu giriş")
+                            .help("The input the instrument is plugged into")
                     }
                 }
                 .frame(height: 22)
@@ -529,7 +529,7 @@ struct InputView: View {
         Drawn(fps: 10) { ctx, size, _ in
                 guard app.input.enabled else {
                     // Closed: say what opening it does, instead of an empty tuner.
-                    let hint = Text("GİRİŞİ AÇ'a bas: gitarın, mikrofonun ya da hat girişin bu efektlerden geçip mixer'daki INPUT kanalına gelir. Açıkken burada akort göstergesi durur.")
+                    let hint = Text("Press OPEN INPUT: your guitar, microphone or line input goes through these effects to the mixer's INPUT channel. While it is open a tuner is shown here.")
                         .font(.system(size: 10, weight: .medium)).foregroundStyle(Theme.faint)
                     ctx.draw(ctx.resolve(hint), in: CGRect(x: 4, y: 6, width: size.width - 8, height: size.height - 12))
                     return
@@ -558,11 +558,11 @@ struct KeyboardOwner: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
-        Text(app.typing ? "KLAVYE: YAZI · Esc ile synth'e dön" : "KLAVYE: SYNTH")
+        Text(app.typing ? "KEYS: TYPING · Esc returns them to the synth" : "KEYS: SYNTH")
             .font(Theme.label(8.5))
             .foregroundStyle(app.typing ? Color.orange : Zone.synth.color.opacity(0.8))
             .lineLimit(1)
             .fixedSize()
-            .help("A S D F G H J K L beyaz tuşlar, W E T Y U O P siyah tuşlar, Z ve X oktav. Bir yazı alanındayken Esc ya da dışarı tık klavyeyi synth'e geri verir.")
+            .help("A S D F G H J K L are the white keys, W E T Y U O P the black keys, Z and X the octave. While in a text field, Esc or a click outside gives the keyboard back to the synth.")
     }
 }

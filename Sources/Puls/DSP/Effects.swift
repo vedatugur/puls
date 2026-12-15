@@ -25,16 +25,16 @@ enum FXType: Int, CaseIterable, Codable {
     /// One sentence on what the effect does and what its two knobs are, for the tooltip.
     var hint: String {
         switch self {
-        case .filter: "FILTER: sesi kısar. AMOUNT ortada kapalıdır; sola alçak geçiren (boğuk), sağa yüksek geçiren (ince). RESO kesim noktasını vurgular."
-        case .delay: "DELAY: sesi tempoya kilitli yankılatır. AMOUNT yankının miktarı, TIME aralığı."
-        case .reverb: "REVERB: sese mekân verir. AMOUNT miktarı, SIZE odanın büyüklüğü."
-        case .flanger: "FLANGER: jet gibi süpüren bir ses. AMOUNT miktarı, diğer düğme süpürme hızı."
-        case .phaser: "PHASER: dönen, dalgalanan bir ses. AMOUNT miktarı, RATE hızı."
-        case .chorus: "CHORUS: sesi kalınlaştırır ve yayar. AMOUNT miktarı, diğer düğme hızı."
-        case .gater: "GATER: sesi tempoya kilitli kesip açar. AMOUNT ne kadar keseceği, TIME hızı."
-        case .crush: "CRUSH: sesi kırıp eski bir makine gibi yapar. AMOUNT miktarı, diğer düğme kırılma derecesi."
-        case .beatRepeat: "REPEAT (kekeleme): ON'a bastığın anda son çalınan dilimi yakalar ve OFF'a kadar tekrar tekrar çalar. TIME dilimin uzunluğu (1/4 - 1/32), AMOUNT tekrarın ne kadar duyulacağı. Yükselişlerde ve geçişlerde kullanılır."
-        case .drive: "DRIVE: sesi bozup sertleştirir. AMOUNT miktarı, diğer düğme tonu."
+        case .filter: "FILTER: thins the sound out. AMOUNT is off in the middle; left is a low-pass (muffled), right a high-pass (thin). RESO brings out the cut-off point."
+        case .delay: "DELAY: echoes the sound in time with the tempo. AMOUNT is how much echo, TIME the spacing."
+        case .reverb: "REVERB: puts the sound in a room. AMOUNT is how much, SIZE how big the room is."
+        case .flanger: "FLANGER: a sweeping, jet-like sound. AMOUNT is how much, the other knob the sweep speed."
+        case .phaser: "PHASER: a turning, rippling sound. AMOUNT is how much, RATE the speed."
+        case .chorus: "CHORUS: thickens and widens the sound. AMOUNT is how much, the other knob the speed."
+        case .gater: "GATER: chops the sound in time with the tempo. AMOUNT is how deep the cut is, TIME the speed."
+        case .crush: "CRUSH: breaks the sound up like an old machine. AMOUNT is how much, the other knob how coarse."
+        case .beatRepeat: "REPEAT (stutter): the moment you press HOLD it catches the slice that just played and plays it again and again until you let go. TIME is the length of the slice (1/4 to 1/32), AMOUNT how much of the repeat is heard. Used in builds and transitions."
+        case .drive: "DRIVE: distorts and hardens the sound. AMOUNT is how much, the other knob the tone."
         case .pitch: "PITCH: moves the sound up or down in pitch without changing its speed. SHIFT is how far, in semitones (centre is no shift, up to an octave either way); AMOUNT is how much of the shifted sound replaces the original."
         }
     }

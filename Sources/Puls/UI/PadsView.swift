@@ -24,9 +24,9 @@ struct PadsView: View {
                         ForEach(DrumKit.kits.indices, id: \.self) { i in
                             Button((pads.kit == i ? "✓ " : "   ") + DrumKit.kits[i].name + "  —  " + DrumKit.kits[i].hint) { pads.setKit(i) }
                         }
-                    } label: { MenuChip(text: "KİT: " + pads.kitName.uppercased()) }
+                    } label: { MenuChip(text: "KIT: " + pads.kitName.uppercased()) }
                         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-                        .help("Bütün davul seslerini hazır bir kitle değiştir. Kendi yüklediğin sesler yerinde kalır.")
+                        .help("Replace all the drum sounds with a ready-made kit. Sounds you loaded yourself stay.")
                 }
             }
             .frame(height: 16)
@@ -129,24 +129,24 @@ struct PadsView: View {
         HStack(spacing: 4) {
             if pads.mode == .fx {
                 // Nothing here plays: the row holds what is useful on this face instead.
-                Chip(text: "HEPSİNİ KAPAT") {
+                Chip(text: "ALL OFF") {
                     for unit in app.fx.indices { for slot in 0..<3 { app.setSlot(unit, slot, on: false) } }
                 }
-                .fixedSize().help("Dört ünitedeki bütün efektleri kapat")
-                Text("ayarları FX panellerinde").font(.system(size: 9.5, weight: .medium)).foregroundStyle(Theme.faint).lineLimit(1)
+                .fixedSize().help("Switch off every effect in the four units")
+                Text("settings are in the FX panels").font(.system(size: 9.5, weight: .medium)).foregroundStyle(Theme.faint).lineLimit(1)
                 Spacer(minLength: 0)
             } else if pads.mode == .stage {
-                Text("GEÇİŞ").font(Theme.label(8.5)).foregroundStyle(Theme.faint)
+                Text("MORPH").font(Theme.label(8.5)).foregroundStyle(Theme.faint)
                 Segments(options: ["0", "1", "2", "4", "8", "16"], selected: [0, 1, 2, 4, 8, 16].firstIndex(of: Int(app.snapshots.morphBeats)) ?? 2, tint: .white) {
                     app.snapshots.morphBeats = Double([0, 1, 2, 4, 8, 16][$0])
                 }
-                .help("Bir ana kaç vuruşta geçilsin: 0 anında, 8 iki ölçüde kayarak")
-                Text("vuruş").font(.system(size: 9.5, weight: .medium)).foregroundStyle(Theme.faint)
+                .help("How many beats a change of snapshot takes: 0 at once, 8 gliding over two bars")
+                Text("beats").font(.system(size: 9.5, weight: .medium)).foregroundStyle(Theme.faint)
             } else {
-            Pad(trigger: pads.run, label: pads.running ? "■ DUR" : "▶ ÇAL").frame(width: 50)
-                .help("Diziyi döndür ya da durdur; tempoyu çalan deck'ten alır")
+            Pad(trigger: pads.run, label: pads.running ? "■ STOP" : "▶ PLAY").frame(width: 50)
+                .help("Run or stop the sequencer; it takes its tempo from the playing deck")
             if pads.mode == .steps {
-                Chip(text: "◀") { pads.selectSound(-1) }.frame(width: 22).help("Önceki ses")
+                Chip(text: "◀") { pads.selectSound(-1) }.frame(width: 22).help("Previous sound")
                 // The sound whose steps are shown; press it to give that sound another character.
                 Menu {
                     ForEach(DrumKit.variants.indices, id: \.self) { v in
@@ -160,16 +160,16 @@ struct PadsView: View {
                         .contentShape(Rectangle())
                 }
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
-                .help("Adımları gösterilen ses. Tıkla: bu sesin karakterini seç (Klasik, Derin, Parlak, Sert, Kısa, Metalik)")
-                Chip(text: "▶") { pads.selectSound(1) }.frame(width: 22).help("Sonraki ses")
-                Chip(text: "SİL") { pads.clear(pads.selected) }.fixedSize().help("Bu sesin adımlarını temizle")
-                Chip(text: "BÜYÜK ↗", tint: Zone.pads.color) { app.seq.open = true }.fixedSize()
-                    .help("Bütün sesleri ve synth notalarını tek ekranda gör: DİZİ ekranını açar")
+                .help("The sound whose steps are shown. Click: pick this sound's character (Classic, Deep, Bright, Hard, Short, Metallic)")
+                Chip(text: "▶") { pads.selectSound(1) }.frame(width: 22).help("Next sound")
+                Chip(text: "CLEAR") { pads.clear(pads.selected) }.fixedSize().help("Clear this sound's steps")
+                Chip(text: "BIG ↗", tint: Zone.pads.color) { app.seq.open = true }.fixedSize()
+                    .help("See all the sounds and the synth notes on one screen: opens the sequencer")
             } else {
-                Chip(text: "TEKRAR", on: pads.repeatOn, tint: Zone.pads.color) { pads.setRepeat(on: !pads.repeatOn) }
-                    .help("Açıkken basılı tutulan davul pad'i tempoya kilitli tekrar eder")
+                Chip(text: "REPEAT", on: pads.repeatOn, tint: Zone.pads.color) { pads.setRepeat(on: !pads.repeatOn) }
+                    .help("On, a drum pad held down repeats in time with the tempo")
                 Segments(options: PadsModel.repeatNames, selected: pads.repeatRate, tint: .white) { pads.setRepeat(rate: $0) }
-                    .help("Tekrarın hızı")
+                    .help("How fast it repeats")
             }
             }
         }
@@ -220,12 +220,12 @@ struct PadCell: View {
             .contextMenu {
                 if pads.mode == .drum {
                     if pads.custom[pad].isEmpty {
-                        Text(DrumKit.names[pad] + " sesinin karakteri")
+                        Text(DrumKit.names[pad] + ": character")
                         ForEach(DrumKit.variants.indices, id: \.self) { v in
                             Button((pads.variants[pad] == v ? "✓ " : "   ") + DrumKit.variants[v]) { pads.setVariant(pad, v) }
                         }
                     } else {
-                        Button("Kendi sesimi kaldır, hazır sese dön") { pads.resetSound(pad) }
+                        Button("Remove my own sound and go back to the built-in one") { pads.resetSound(pad) }
                     }
                 }
             }

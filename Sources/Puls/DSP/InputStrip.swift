@@ -6,8 +6,8 @@ enum InputKind: Int, CaseIterable, Codable {
 
     var title: String {
         switch self {
-        case .guitar: "GİTAR / BAS"
-        case .vocal: "VOKAL"
+        case .guitar: "GUITAR / BASS"
+        case .vocal: "VOCAL"
         case .line: "LINE"
         }
     }

@@ -28,11 +28,12 @@ Dört kavram, birbirinden ayrı:
 | Kavram | Ne | Örnek | Eklenir / silinir |
 |---|---|---|---|
 | Enstrüman | Notadan ses üretir | Puls synth (her kopya kendi ayarıyla), Davul kiti, VST3 / Audio Unit | evet |
+| Giriş | Dışarıdan ses alır | Vokal mikrofonu, gitar, hat girişi | evet |
 | Out | Mikser kanalı: GAIN, EQ, FILTER, FX gönderimleri, fader, efekt eklentisi | LEAD, BAS, DAVUL | evet |
 | Kontrolcü | Nota gönderir, hedef enstrümanını seçer | Klavye bloğu, Keypad (pad'ler), dizi şeridi, bilgisayar klavyesi, MIDI girişi | evet |
 | Blok | Ekrandaki kutu: bir enstrümanın paneli, bir kontrolcü, deck, mikser, FX, sekmeler | SYNTH 2 paneli, KLAVYE 2 | evet |
 
-Zincir: **Kontrolcü → Enstrüman → Out → MASTER.** Her kontrolcü bloğunun başlığında "hedef enstrüman",
+Zincir: **Kontrolcü → Enstrüman → Out → MASTER**, girişler için **Giriş → Out → MASTER.** Her kontrolcü bloğunun başlığında "hedef enstrüman",
 her enstrüman bloğunun başlığında "out" seçimi durur. Deck'ler ve enstrüman girişi de out seçer.
 
 Sınırlar (ses kesilmesin diye yer baştan ayrılır): en çok 8 enstrüman, 12 out.
@@ -66,6 +67,10 @@ kanıtı).
   kanalları yan yana gösterir, sığmazsa kaydırır.
 - Enstrümanlar bir liste olur: Puls synth kopyaları ve eklentiler (VST3 / Audio Unit) yan yana çalar;
   eklenti artık synth'in yerine geçmez. Her enstrüman bir out seçer.
+- Girişler de kaynaktır (2026-12-16 isteği): ENSTRÜMAN GİRİŞİ tek değil, eklenip silinen bir listedir.
+  Her giriş ses kartının bir girişini, bir türü (gitar / bas, vokal, hat) ve bir out'u seçer; böylece
+  vokal bir kanala, gitar başka bir kanala gider, her biri kendi EQ ve efektleriyle. A3'te her giriş
+  kendi bloğunu alır.
 - İlk synth bugünkü adlarını korur (`synth.cutoff` gibi): eski oturumlar, MIDI eşlemeleri ve kod dosyaları
   olduğu gibi çalışır. Sonrakiler `synth2.*`, `synth3.*` olur.
 - Bu aşamada ekranda yeni bir şey azdır (mikserde kanal ekle/sil, EKLENTİ sekmesinde enstrüman listesi);

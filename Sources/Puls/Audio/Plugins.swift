@@ -220,7 +220,7 @@ final class PluginUnit {
     func prepare(sampleRate: Double) throws {
         if let vst {
             ready = vst3_prepare(vst, sampleRate, Int32(PluginUnit.maxFrames)) == 1
-            if !ready { throw NSError(domain: "Puls", code: 3, userInfo: [NSLocalizedDescriptionKey: "eklenti bu ses biçimini kabul etmedi"]) }
+            if !ready { throw NSError(domain: "Puls", code: 3, userInfo: [NSLocalizedDescriptionKey: "the plug-in did not accept this audio format"]) }
             return
         }
         guard let au else { return }
@@ -228,17 +228,17 @@ final class PluginUnit {
         guard let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 2) else { throw NSError(domain: "Puls", code: 1) }
         var asbd = format.streamDescription.pointee
         let size = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
-        try check(AudioUnitSetProperty(au, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Output, 0, &asbd, size), "çıkış biçimi")
+        try check(AudioUnitSetProperty(au, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Output, 0, &asbd, size), "output format")
         if !info.instrument {
-            try check(AudioUnitSetProperty(au, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0, &asbd, size), "giriş biçimi")
+            try check(AudioUnitSetProperty(au, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0, &asbd, size), "input format")
             // The unit asks for its input through this; it is handed the block the mixer set aside.
             var callback = AURenderCallbackStruct(inputProc: pluginInput, inputProcRefCon: Unmanaged.passUnretained(self).toOpaque())
             try check(AudioUnitSetProperty(au, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, 0, &callback,
-                                           UInt32(MemoryLayout<AURenderCallbackStruct>.size)), "giriş bağlantısı")
+                                           UInt32(MemoryLayout<AURenderCallbackStruct>.size)), "input connection")
         }
         var frames = UInt32(PluginUnit.maxFrames)
         _ = AudioUnitSetProperty(au, kAudioUnitProperty_MaximumFramesPerSlice, kAudioUnitScope_Global, 0, &frames, UInt32(MemoryLayout<UInt32>.size))
-        try check(AudioUnitInitialize(au), "başlatma")
+        try check(AudioUnitInitialize(au), "start-up")
         ready = true
     }
 

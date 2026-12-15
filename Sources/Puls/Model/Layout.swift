@@ -15,7 +15,7 @@ enum Block: String, CaseIterable, Codable {
         case .mixer: "Mixer"
         case .synth: "Synth"
         case .pads: "Pad'ler"
-        case .input: "Enstrüman girişi"
+        case .input: "Instrument input"
         case .tabs: "Sekmeler"
         case .seq: "Dizi"
         }

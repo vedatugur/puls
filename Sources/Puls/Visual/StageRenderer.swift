@@ -79,15 +79,15 @@ final class StageRenderer: NSObject, MTKViewDelegate {
     func loadScenes() {
         guard let device else { return }
         var sources: [(String, String, String)] = [
-            ("NEON", "Lazer ve neon ışık", Shaders.neon),
-            ("AKIŞ", "Akışkan mürekkep", Shaders.flow),
-            ("GEO", "Tek renk geometri", Shaders.geo),
+            ("NEON", "Lasers and neon light", Shaders.neon),
+            ("FLOW", "Flowing ink", Shaders.flow),
+            ("GEO", "One-colour geometry", Shaders.geo),
         ]
         let folder = Store().scenesFolder
         if let files = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) {
             for f in files.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) where f.pathExtension == "metal" {
                 if let text = try? String(contentsOf: f, encoding: .utf8) {
-                    sources.append((f.deletingPathExtension().lastPathComponent.uppercased(), "Senin sahnen", text))
+                    sources.append((f.deletingPathExtension().lastPathComponent.uppercased(), "Your scene", text))
                 }
             }
         }
@@ -404,17 +404,17 @@ final class StageRenderer: NSObject, MTKViewDelegate {
     /// Renders each scene for a few seconds with pretend music and controls, and saves a PNG.
     /// Used from the command line to look at scenes without opening the app.
     func renderStills(to dir: URL, width: Int = 1512, height: Int = 945, seconds: Double = 4) -> [String] {
-        guard let device, let queue else { return ["Metal yok"] }
+        guard let device, let queue else { return ["No Metal"] }
         var out: [String] = []
         let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
         d.usage = [.renderTarget, .shaderRead]
         d.storageMode = .shared
-        guard let final = device.makeTexture(descriptor: d) else { return ["doku yok"] }
+        guard let final = device.makeTexture(descriptor: d) else { return ["no texture"] }
         let bus = VisualBus.shared
         bus.windowSize = CGSize(width: width, height: height)
         bus.keyboardFrame = CGRect(x: 20, y: Double(height) - 130, width: Double(width) * 0.42, height: 120)
         for (i, info) in scenes.enumerated() {
-            if let e = info.error { out.append("\(info.name): DERLENMEDİ\n\(e)"); continue }
+            if let e = info.error { out.append("\(info.name): DID NOT COMPILE\n\(e)"); continue }
             AppModel.shared.stage.scene = i
             shown = i; from = i; transition = 1; time = 0
             let frames = Int(seconds * 60)
@@ -457,7 +457,7 @@ final class StageRenderer: NSObject, MTKViewDelegate {
                 CGImageDestinationFinalize(dest)
                 out.append("\(info.name): \(url.path)")
             } else {
-                out.append("\(info.name): kaydedilemedi")
+                out.append("\(info.name): could not be saved")
             }
         }
         return out

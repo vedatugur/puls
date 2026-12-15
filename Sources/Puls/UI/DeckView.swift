@@ -73,10 +73,10 @@ struct WaveformView: View {
     private func draw(_ ctx: inout GraphicsContext, _ size: CGSize) {
         let w = size.width, h = size.height, mid = h / 2
         guard let an = model.analysis, !an.low.isEmpty else {
-            ctx.draw(Text(model.loading ? "Yükleniyor…" : "Parçayı buraya sürükle").font(Theme.label(12)).foregroundStyle(Theme.dim),
+            ctx.draw(Text(model.loading ? "Loading…" : "Drag a track here").font(Theme.label(12)).foregroundStyle(Theme.dim),
                      at: CGPoint(x: w / 2, y: mid - 8))
             if !model.loading {
-                ctx.draw(Text("ya da KİTAPLIK'tan seç · denemek için sağ üstteki DEMO PARÇA").font(Theme.label(9)).foregroundStyle(Theme.faint),
+                ctx.draw(Text("or pick one from the LIBRARY · to try things out, DEMO TRACK at the top right").font(Theme.label(9)).foregroundStyle(Theme.faint),
                          at: CGPoint(x: w / 2, y: mid + 10))
             }
             return
@@ -135,9 +135,9 @@ struct WaveformView: View {
         ctx.fill(midShape, with: .color(Spectrum.mid.opacity(0.92)))
         ctx.fill(highShape, with: .color(Spectrum.high))
         // What the colours mean, small in the corner.
-        ctx.draw(Text("● bas").font(Theme.label(8)).foregroundStyle(Spectrum.low), at: CGPoint(x: w - 96, y: h - 8), anchor: .leading)
-        ctx.draw(Text("● orta").font(Theme.label(8)).foregroundStyle(Spectrum.mid), at: CGPoint(x: w - 64, y: h - 8), anchor: .leading)
-        ctx.draw(Text("● tiz").font(Theme.label(8)).foregroundStyle(Spectrum.high), at: CGPoint(x: w - 28, y: h - 8), anchor: .leading)
+        ctx.draw(Text("● bass").font(Theme.label(8)).foregroundStyle(Spectrum.low), at: CGPoint(x: w - 96, y: h - 8), anchor: .leading)
+        ctx.draw(Text("● mid").font(Theme.label(8)).foregroundStyle(Spectrum.mid), at: CGPoint(x: w - 64, y: h - 8), anchor: .leading)
+        ctx.draw(Text("● high").font(Theme.label(8)).foregroundStyle(Spectrum.high), at: CGPoint(x: w - 28, y: h - 8), anchor: .leading)
 
         func x(_ frame: Double) -> CGFloat { CGFloat((frame - start) / framesPerPx) }
 
@@ -282,9 +282,9 @@ struct DeckView: View {
         HStack(spacing: 4) {
             if let e = model.error { Text(e).font(Theme.label(9)).foregroundStyle(.red).lineLimit(1) }
             if model.loaded {
-                Chip(text: "ÇIKAR") { model.eject() }.frame(height: 18)
+                Chip(text: "EJECT") { model.eject() }.frame(height: 18)
             } else {
-                Chip(text: "DEMO PARÇA") { model.loadDemo() }.frame(height: 18)
+                Chip(text: "DEMO TRACK") { model.loadDemo() }.frame(height: 18)
             }
         }
     }
@@ -292,10 +292,10 @@ struct DeckView: View {
     private var info: some View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 1) {
-                Text(model.title.isEmpty ? "Boş" : model.title)
+                Text(model.title.isEmpty ? "Empty" : model.title)
                     .font(.system(size: 14, weight: .semibold, design: .rounded)).foregroundStyle(Theme.text).lineLimit(1)
                 if model.drifting {
-                    Text("Tempo diğer deck'ten farklı, kayar: SYNC'e bas").font(Theme.label(10)).foregroundStyle(.orange).lineLimit(1)
+                    Text("Tempo differs from the other deck and will drift: press SYNC").font(Theme.label(10)).foregroundStyle(.orange).lineLimit(1)
                 } else {
                     Text(model.artist.isEmpty ? " " : model.artist).font(Theme.label(10)).foregroundStyle(Theme.dim).lineLimit(1)
                 }
@@ -327,7 +327,7 @@ struct DeckView: View {
                 model.setTempoRange(model.tempoRange == 0.08 ? 0.16 : (model.tempoRange == 0.16 ? 0.5 : 0.08))
             }
             .frame(height: 18)
-            .help("Tempo aralığı")
+            .help("Tempo range")
             VFader(param: model.tempo, inverted: true).frame(maxHeight: .infinity)
             Island {
                 Text(model.tempo.display).font(Theme.mono(9)).foregroundStyle(Theme.dim).lineLimit(1).minimumScaleFactor(0.7)
@@ -345,7 +345,7 @@ struct DeckView: View {
             Pad(trigger: model.cue, tint: .orange).frame(width: 46)
             Pad(trigger: model.syncButton)
                 .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.orange, lineWidth: 1.5).opacity(model.drifting ? 1 : 0).allowsHitTesting(false))
-                .help("Bu deck'in temposunu ve vuruşunu diğer deck'e uydurur. İki parçanın temposu farklıyken SYNC kapalıysa vuruşlar birbirinin üstünden kayar.")
+                .help("Matches this deck's tempo and beat to the other deck. With two tracks at different tempos and SYNC off, the beats drift over each other.")
             Pad(trigger: model.keyButton)
             Pad(trigger: model.quantButton)
             Spacer(minLength: 2)
@@ -367,38 +367,38 @@ struct DeckView: View {
         HStack(spacing: 4) {
             ForEach(0..<8, id: \.self) { i in
                 Pad(trigger: model.hot[i], label: "\(i + 1)", tint: CueColors.all[i])
-                    .help(model.hotCues[i] == nil ? "Boş: basınca bulunduğun yeri bu numaraya kaydeder" : "Kayıtlı noktaya atlar. Deck duruyorsa oradan çalmaya başlar. SİL açıkken basarsan nokta silinir.")
+                    .help(model.hotCues[i] == nil ? "Empty: press to save where you are under this number" : "Jumps to the saved point. If the deck is stopped it starts playing from there. Pressed while DEL is on, the point is deleted.")
             }
-            Pad(trigger: model.deleteButton, label: "SİL", tint: .red).frame(width: 34)
+            Pad(trigger: model.deleteButton, label: "DEL", tint: .red).frame(width: 34)
         }
     }
 
     private var gridRow: some View {
         HStack(spacing: 4) {
-            Chip(text: model.gridEdit ? "✓ BİTTİ" : "IZGARAYI DÜZELT", on: model.gridEdit, tint: .yellow) { model.gridEdit.toggle() }
+            Chip(text: model.gridEdit ? "✓ DONE" : "FIX GRID", on: model.gridEdit, tint: .yellow) { model.gridEdit.toggle() }
                 .fixedSize()
-                .help("Vuruş çizgileri parçayla örtüşmüyorsa aç: dalga formunu sürükleyince çizgiler kayar (parça değil), her vuruş numarasını gösterir. Düzeltme bu parça için saklanır.")
+                .help("Switch on if the beat lines do not sit on the track: dragging the waveform then moves the lines (not the track), and every beat shows its number. The correction is kept for this track.")
             if model.gridEdit {
-                Chip(text: "1 BURADA", tint: .yellow) { model.downbeatHere() }.fixedSize()
-                    .help("İğnenin durduğu yeri ölçünün ilk vuruşu (1) yap. İlk kick'in üstünde dur ve bas.")
-                Chip(text: "◀1") { model.shiftBar(-1) }.fixedSize().help("Ölçü başını (1) bir vuruş geri al; vuruş çizgileri yerinde kalır")
-                Chip(text: "1▶") { model.shiftBar(1) }.fixedSize().help("Ölçü başını (1) bir vuruş ileri al")
-                Chip(text: "BPM −") { model.nudgeBPM(-0.01) }.fixedSize().help("Tempoyu 0,01 düşür. Çizgiler parça ilerledikçe geriye kayıyorsa kullan. Shift ile sürükleme ince ayardır.")
-                Chip(text: "BPM +") { model.nudgeBPM(0.01) }.fixedSize().help("Tempoyu 0,01 artır. Çizgiler parça ilerledikçe öne kayıyorsa kullan.")
-                Chip(text: "/2") { model.scaleBPM(0.5) }.help("Tempoyu yarıya indir (analiz iki katını bulduysa)")
-                Chip(text: "×2") { model.scaleBPM(2) }.help("Tempoyu ikiye katla (analiz yarısını bulduysa)")
-                Chip(text: "TAP") { model.tap() }.fixedSize().help("Parçayla birlikte dört kez vur: tempo ve vuruş senin vuruşuna göre kurulur")
-                Chip(text: "SIFIRLA") { model.resetGrid() }.fixedSize().opacity(model.gridEdited ? 1 : 0.4)
-                    .help("Elle yaptığın düzeltmeleri at, analizin bulduğu tempo ve ızgaraya dön")
+                Chip(text: "1 HERE", tint: .yellow) { model.downbeatHere() }.fixedSize()
+                    .help("Make where the needle is the first beat of the bar (1). Stop on the first kick and press.")
+                Chip(text: "◀1") { model.shiftBar(-1) }.fixedSize().help("Move the start of the bar (1) one beat back; the beat lines stay where they are")
+                Chip(text: "1▶") { model.shiftBar(1) }.fixedSize().help("Move the start of the bar (1) one beat forward")
+                Chip(text: "BPM −") { model.nudgeBPM(-0.01) }.fixedSize().help("Tempo down by 0.01. Use it if the lines fall behind as the track goes on. Dragging with Shift is the fine adjustment.")
+                Chip(text: "BPM +") { model.nudgeBPM(0.01) }.fixedSize().help("Tempo up by 0.01. Use it if the lines run ahead as the track goes on.")
+                Chip(text: "/2") { model.scaleBPM(0.5) }.help("Halve the tempo (if the analysis found double)")
+                Chip(text: "×2") { model.scaleBPM(2) }.help("Double the tempo (if the analysis found half)")
+                Chip(text: "TAP") { model.tap() }.fixedSize().help("Tap four times along with the track: tempo and beat are set from your taps")
+                Chip(text: "RESET") { model.resetGrid() }.fixedSize().opacity(model.gridEdited ? 1 : 0.4)
+                    .help("Drop your own corrections and go back to the tempo and grid the analysis found")
                 Spacer(minLength: 0)
             } else {
-                Chip(text: "◀") { model.nudgeGrid(-1) }.help("Izgarayı 5 ms geri al")
-                Chip(text: "▶") { model.nudgeGrid(1) }.help("Izgarayı 5 ms ileri al")
+                Chip(text: "◀") { model.nudgeGrid(-1) }.help("Move the grid 5 ms back")
+                Chip(text: "▶") { model.nudgeGrid(1) }.help("Move the grid 5 ms forward")
                 Spacer()
-                Text("YAKINLIK").font(Theme.label(8.5)).foregroundStyle(Theme.faint)
+                Text("ZOOM").font(Theme.label(8.5)).foregroundStyle(Theme.faint)
             }
-            Chip(text: "−") { model.zoom = min(32, model.zoom * 2) }.help("Dalga formunu uzaklaştır")
-            Chip(text: "+") { model.zoom = max(1, model.zoom / 2) }.help("Dalga formunu yakınlaştır: vuruşu ince ayarlarken işe yarar")
+            Chip(text: "−") { model.zoom = min(32, model.zoom * 2) }.help("Zoom the waveform out")
+            Chip(text: "+") { model.zoom = max(1, model.zoom / 2) }.help("Zoom the waveform in: useful when fine-tuning the beat")
         }
     }
 }

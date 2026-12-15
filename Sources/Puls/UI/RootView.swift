@@ -49,7 +49,7 @@ final class StageWindow: NSObject, NSWindowDelegate {
             // One display: open a movable window, ready to drag to a projector when one is plugged in.
             w = NSWindow(contentRect: NSRect(x: 120, y: 120, width: 960, height: 540),
                          styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
-            w.title = "Puls — Sahne"
+            w.title = "Puls — Stage"
         }
         w.isReleasedWhenClosed = false
         w.backgroundColor = .black
@@ -92,7 +92,7 @@ final class CodeWindow: NSObject, NSWindowDelegate {
             w.appearance = NSAppearance(named: .darkAqua)
             w.contentMinSize = NSSize(width: 640, height: 420)
             w.delegate = self
-            w.contentView = NSHostingView(rootView: Panel("KOD", .stage) { CodePanel() }.padding(8)
+            w.contentView = NSHostingView(rootView: Panel("CODE", .stage) { CodePanel() }.padding(8)
                 .environment(AppModel.shared).preferredColorScheme(.dark))
             w.center()
             w.makeKeyAndOrderFront(nil)
@@ -296,63 +296,63 @@ struct TopBar: View {
                 }
             }
             .frame(height: 24)
-            Pad(trigger: app.showButton, label: app.showButton.isOn ? "■ GÖSTERİ" : "▶ GÖSTERİ", tint: .white).frame(width: 82, height: 24)
-                .help("Uygulama iki dakikalık bir parçayı kendi kendine çalar")
-            Pad(trigger: app.tutorialButton, label: app.tutorialButton.isOn ? "■ ÖĞRETİCİ" : "▶ ÖĞRETİCİ", tint: .yellow).frame(width: 84, height: 24)
-                .help("Dört dakikalık öğretici: uygulama çalar ve ne yaptığını ekranda yazar, oynayan kontrolü sarı çerçeveyle gösterir")
+            Pad(trigger: app.showButton, label: app.showButton.isOn ? "■ SHOW" : "▶ SHOW", tint: .white).frame(width: 82, height: 24)
+                .help("The app plays a two-minute piece by itself")
+            Pad(trigger: app.tutorialButton, label: app.tutorialButton.isOn ? "■ TUTORIAL" : "▶ TUTORIAL", tint: .yellow).frame(width: 84, height: 24)
+                .help("A four-minute tutorial: the app plays and writes on screen what it is doing, with a yellow frame around the control it moves")
             Menu {
                 // Saved arrangements of the blocks.
                 ForEach(app.layout.views.keys.sorted(), id: \.self) { name in
                     Button((app.layout.current == name ? "✓ " : "   ") + name) { app.layout.apply(name) }
                 }
                 if !app.layout.views.isEmpty { Divider() }
-                Button("Bu düzeni kaydet…") {
+                Button("Save this arrangement…") {
                     let alert = NSAlert()
-                    alert.messageText = "Görünümü kaydet"
-                    alert.informativeText = "Blokların şu anki yerleşimi bu adla saklanır."
+                    alert.messageText = "Save view"
+                    alert.informativeText = "The blocks' current arrangement is kept under this name."
                     let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
-                    field.placeholderString = "ör. Canlı çalım"
+                    field.placeholderString = "e.g. Live set"
                     alert.accessoryView = field
-                    alert.addButton(withTitle: "Kaydet")
-                    alert.addButton(withTitle: "Vazgeç")
+                    alert.addButton(withTitle: "Save")
+                    alert.addButton(withTitle: "Cancel")
                     alert.window.initialFirstResponder = field
                     if alert.runModal() == .alertFirstButtonReturn { app.layout.save(as: field.stringValue) }
                 }
-                Button((app.layout.isDefault ? "✓ " : "   ") + "Varsayılan düzen") { app.layout.reset() }
+                Button((app.layout.isDefault ? "✓ " : "   ") + "Standard arrangement") { app.layout.reset() }
                 if !app.layout.views.isEmpty {
-                    Menu("Kayıtlı görünümü sil") {
+                    Menu("Delete a saved view") {
                         ForEach(app.layout.views.keys.sorted(), id: \.self) { name in Button(name) { app.layout.delete(name) } }
                     }
                 }
-            } label: { MenuChip(text: "GÖRÜNÜM") }
+            } label: { MenuChip(text: "VIEW") }
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().frame(height: 24)
-                .help("Blokların yerleşimi: bir bloğu başlığının solundaki noktalardan tutup başka bir bloğun kenarına bırakınca oraya yerleşir, ortasına bırakınca ikisi yer değiştirir; bloklar arasındaki çizgiyi sürükleyince boyutları değişir. Kurduğun düzeni buradan adlandırıp saklar, sonra tek tıkla geri çağırırsın.")
+                .help("The arrangement of the blocks: pick a block up by the dots left of its title and drop it on the edge of another block to put it there, or on its middle to make the two change places; drag the line between blocks to resize them. Name and save your arrangement here, and bring it back with one click.")
             if app.layout.zoomed != nil {
-                Chip(text: "↙ TÜM BLOKLAR", on: true, tint: .yellow) { app.layout.zoomed = nil }.fixedSize().frame(height: 24)
-                    .help("Büyütülen bloğu eski boyutuna döndürür, öbür bloklar geri gelir")
+                Chip(text: "↙ ALL BLOCKS", on: true, tint: .yellow) { app.layout.zoomed = nil }.fixedSize().frame(height: 24)
+                    .help("Puts the zoomed block back to its size; the other blocks return")
             }
             if !app.layout.closed.isEmpty || app.layout.hasStash {
                 Menu {
                     ForEach(app.layout.closed, id: \.self) { block in Button(block.title) { app.layout.open(block) } }
-                    if app.layout.hasStash { Button("Dizinin yerini aldığı alt satır") { app.layout.restoreStash() } }
-                } label: { MenuChip(text: "+ BLOK") }
+                    if app.layout.hasStash { Button("The bottom row the sequencer replaced") { app.layout.restoreStash() } }
+                } label: { MenuChip(text: "+ BLOCK") }
                     .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().frame(height: 24)
-                    .help("Kapattığın blokları geri getirir")
+                    .help("Brings back blocks you have closed")
             }
-            Chip(text: "DİZİ", on: app.seq.open, tint: Zone.pads.color) { app.seq.open.toggle() }
+            Chip(text: "SEQ", on: app.seq.open, tint: Zone.pads.color) { app.seq.open.toggle() }
                 .frame(width: 46, height: 24)
-                .help("Sequencer: davul satırları ve synth notaları aynı ölçü cetvelinde. Alt satırın yerine açılır; her blok gibi taşınır ve boyutlanır. Yine basınca kapanır.")
-            Pad(trigger: app.hideUI, label: "GİZLE").frame(width: 54, height: 24).help("Arayüzü gizle, sahne tam ekran kalsın (Tab)")
-            Chip(text: app.stage.stageWindowOpen ? "2. EKRAN AÇIK" : "2. EKRAN", on: app.stage.stageWindowOpen, tint: Zone.stage.color) {
+                .help("Sequencer: drum lanes and synth notes on one bar ruler. It opens in place of the bottom row and can be moved and resized like any block. Press again to close it.")
+            Pad(trigger: app.hideUI, label: "HIDE").frame(width: 54, height: 24).help("Hide the controls and leave the stage full screen (Tab)")
+            Chip(text: app.stage.stageWindowOpen ? "2ND SCREEN ON" : "2ND SCREEN", on: app.stage.stageWindowOpen, tint: Zone.stage.color) {
                 StageWindow.shared.toggle()
             }
             .frame(height: 24)
-            Chip(text: "MIDI ÖĞREN", on: app.midi.learning, tint: .yellow) {
+            Chip(text: "MIDI LEARN", on: app.midi.learning, tint: .yellow) {
                 app.midi.learning.toggle()
                 if app.midi.learning { app.tab = .midi }
             }
             .frame(height: 24)
-            Pad(trigger: app.record, label: app.recording ? "● KAYIT" : "REC", tint: .red).frame(width: 60, height: 24)
+            Pad(trigger: app.record, label: app.recording ? "● REC" : "REC", tint: .red).frame(width: 60, height: 24)
             Circle().fill(app.audioRunning ? Color.green : Color.red).frame(width: 7, height: 7)
                 .help(app.audioError.isEmpty ? app.audioSummary : app.audioError)
         }
@@ -377,7 +377,7 @@ struct TopBar: View {
                         ctx.fill(Path(roundedRect: r, cornerRadius: 2),
                                  with: .color(i == beatInBar ? (i == 0 ? Color.white : Zone.stage.color) : Color.white.opacity(0.14)))
                     }
-                    let label = master >= 0 ? "MASTER \(master == 0 ? "A" : "B")" : "SERBEST"
+                    let label = master >= 0 ? "MASTER \(master == 0 ? "A" : "B")" : "FREE"
                     let color = master == 0 ? Zone.deckA.color : (master == 1 ? Zone.deckB.color : Theme.faint)
                     ctx.draw(ctx.resolve(Text(label).font(Theme.label(8.5)).foregroundStyle(color)),
                              at: CGPoint(x: 174, y: size.height / 2 + 1), anchor: .leading)
@@ -387,15 +387,15 @@ struct TopBar: View {
                 app.link.enabled.toggle()
             }
             .frame(width: 50, height: 22)
-            .help("Ableton Link: aynı ağdaki Link uygulamalarıyla (Ableton Live, Traktor, başka bir Puls) tempo ve ölçü paylaşır. Sayı bağlı uygulama sayısıdır. Deck çalarken tempoyu Puls verir, deck çalmıyorken Puls ortak tempoyu izler.")
+            .help("Ableton Link: shares tempo and bar position with Link apps on the same network (Ableton Live, Traktor, another Puls). The number is how many apps are connected. While a deck plays Puls sets the tempo; with no deck playing Puls follows the shared tempo.")
             if !app.decks[0].playing && !app.decks[1].playing {
                 HStack(spacing: 3) {
-                    Chip(text: "−") { app.setManualBPM(app.manualBPM - 1) }.frame(width: 24).help("Tempoyu 1 BPM düşür")
-                    Chip(text: "+") { app.setManualBPM(app.manualBPM + 1) }.frame(width: 24).help("Tempoyu 1 BPM artır")
-                    Chip(text: "TAP") { app.tapTempo() }.fixedSize().help("Tempoyu vurarak ver: birkaç kez ritimle bas")
+                    Chip(text: "−") { app.setManualBPM(app.manualBPM - 1) }.frame(width: 24).help("Tempo down 1 BPM")
+                    Chip(text: "+") { app.setManualBPM(app.manualBPM + 1) }.frame(width: 24).help("Tempo up 1 BPM")
+                    Chip(text: "TAP") { app.tapTempo() }.fixedSize().help("Tap the tempo: press a few times in rhythm")
                 }
                 .frame(height: 22)
-                .help("Deck çalmıyorken arpej ve efektlerin tempoyu aldığı yer")
+                .help("Where the arpeggiator and the effects take their tempo from while no deck is playing")
             }
         }
     }
@@ -436,7 +436,7 @@ struct RootView: View {
                 } else {
                     VStack {
                         Spacer()
-                        Text("Tab ya da Esc: arayüzü geri getir").font(Theme.label(10)).foregroundStyle(Color.white.opacity(0.35)).padding(10)
+                        Text("Tab or Esc: bring the controls back").font(Theme.label(10)).foregroundStyle(Color.white.opacity(0.35)).padding(10)
                     }
                 }
             }
@@ -535,7 +535,7 @@ struct RootView: View {
                         .padding(.leading, 1)
                 }
                 .frame(width: min(96 * scale, size.width * 0.4), height: 30 * scale)
-                .help("\(block.title): tutup sürükle, başka bir bloğun kenarına ya da ortasına bırak. Tıkla: büyüt, kapat.")
+                .help("\(block.title): drag to move it; drop on the edge or the middle of another block. Click: zoom, close.")
             }
     }
 }
@@ -557,7 +557,7 @@ private struct DividerLine: View {
                 .frame(width: row ? 3 : 44, height: row ? 44 : 3)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .help("Sürükle: iki yandaki blok birlikte boyut değiştirir")
+        .help("Drag: the blocks on both sides change size together")
     }
 }
 
@@ -582,15 +582,15 @@ enum BlockMenu {
             item.isEnabled = enabled
             menu.addItem(item)
         }
-        add("\(block.title)  ·  taşımak için tutup sürükle", enabled: false) {}
+        add("\(block.title)  ·  drag to move", enabled: false) {}
         menu.addItem(.separator())
-        add(layout.zoomed == block ? "Eski boyutuna dön" : "Büyüt (tüm alanı kaplasın)") { layout.zoomed = layout.zoomed == block ? nil : block }
-        add("Kapat", enabled: layout.shown.count > 1) {
+        add(layout.zoomed == block ? "Back to its size" : "Zoom (fill the whole surface)") { layout.zoomed = layout.zoomed == block ? nil : block }
+        add("Close", enabled: layout.shown.count > 1) {
             if block == .seq { app.seq.open = false } else { layout.close(block) }
         }
-        if block == .seq, layout.hasStash { add("Alt satırı da göster") { layout.restoreStash() } }
+        if block == .seq, layout.hasStash { add("Show the bottom row too") { layout.restoreStash() } }
         menu.addItem(.separator())
-        add("Varsayılan düzene dön") { layout.reset() }
+        add("Back to the standard arrangement") { layout.reset() }
         menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
         withExtendedLifetime(keep) {}
     }
@@ -623,7 +623,7 @@ struct TutorOverlay: View {
                         if let r = carried.landing {
                             RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.yellow.opacity(0.16))
                                 .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.yellow, lineWidth: 3))
-                                .overlay(Text(carried.whole ? "boydan boya buraya" : (carried.edge == .center ? "⇄ yer değiştir" : "buraya"))
+                                .overlay(Text(carried.whole ? "a full row here" : (carried.edge == .center ? "⇄ swap" : "buraya"))
                                     .font(.system(size: 13, weight: .bold, design: .rounded)).foregroundStyle(.yellow))
                                 .frame(width: r.width, height: r.height)
                                 .position(x: r.midX, y: r.midY)
@@ -637,11 +637,11 @@ struct TutorOverlay: View {
                         // MIDI learn says, step by step, what to do next.
                         let picked = app.midi.learnTarget
                         VStack(spacing: 3) {
-                            Text(picked == nil ? "MIDI ÖĞREN  ·  1. Ekranda bağlamak istediğin kontrole tıkla"
-                                               : "2. Şimdi kontrolcünde bir düğme çevir ya da bir tuşa bas")
+                            Text(picked == nil ? "MIDI LEARN  ·  1. Click the control on screen you want to connect"
+                                               : "2. Now turn a knob or press a key on your controller")
                                 .font(.system(size: 14, weight: .bold, design: .rounded)).foregroundStyle(.black)
-                            Text(picked.map { "Seçili: " + Registry.shared.title($0) + (app.midi.binding(for: $0) != nil ? "  (zaten bağlı; yenisi eskisinin yerine geçer)" : "") }
-                                 ?? "Kesik çerçeveli her şey bağlanabilir, yeşiller zaten bağlı. Bitince MIDI ÖĞREN'e yine bas.")
+                            Text(picked.map { "Selected: " + Registry.shared.title($0) + (app.midi.binding(for: $0) != nil ? "  (already connected; the new one replaces it)" : "") }
+                                 ?? "Everything with a dashed frame can be connected; green ones already are. Press MIDI LEARN again when done.")
                                 .font(.system(size: 11, weight: .medium, design: .rounded)).foregroundStyle(.black.opacity(0.75))
                         }
                         .padding(.horizontal, 16).padding(.vertical, 7)

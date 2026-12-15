@@ -155,7 +155,7 @@ enum TrackLoader {
     enum LoadError: LocalizedError {
         case unreadable(String)
         var errorDescription: String? {
-            switch self { case .unreadable(let why): "Dosya açılamadı: \(why)" }
+            switch self { case .unreadable(let why): "Could not open the file: \(why)" }
         }
     }
 
@@ -167,22 +167,22 @@ enum TrackLoader {
         let inFmt = file.processingFormat
         let length = AVAudioFrameCount(max(0, file.length))
         guard length > 0, let inBuf = AVAudioPCMBuffer(pcmFormat: inFmt, frameCapacity: length + 4096) else {
-            throw LoadError.unreadable("boş ya da desteklenmeyen biçim")
+            throw LoadError.unreadable("empty or an unsupported format")
         }
         try file.read(into: inBuf)
-        guard inBuf.frameLength > 0 else { throw LoadError.unreadable("ses verisi yok") }
+        guard inBuf.frameLength > 0 else { throw LoadError.unreadable("no audio data") }
 
         var source = inBuf
         if abs(inFmt.sampleRate - sampleRate) > 0.5 {
             guard let outFmt = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: sampleRate,
                                              channels: inFmt.channelCount, interleaved: false),
                   let conv = AVAudioConverter(from: inFmt, to: outFmt) else {
-                throw LoadError.unreadable("örnekleme hızı çevrilemedi")
+                throw LoadError.unreadable("the sample rate could not be converted")
             }
             conv.sampleRateConverterQuality = AVAudioQuality.high.rawValue
             let cap = AVAudioFrameCount(Double(inBuf.frameLength) * sampleRate / inFmt.sampleRate) + 8192
             guard let outBuf = AVAudioPCMBuffer(pcmFormat: outFmt, frameCapacity: cap) else {
-                throw LoadError.unreadable("bellek yetmedi")
+                throw LoadError.unreadable("not enough memory")
             }
             var fed = false
             var err: NSError?
@@ -192,11 +192,11 @@ enum TrackLoader {
                 outStatus.pointee = .haveData
                 return inBuf
             }
-            if status == .error { throw LoadError.unreadable(err?.localizedDescription ?? "çevirme hatası") }
+            if status == .error { throw LoadError.unreadable(err?.localizedDescription ?? "conversion error") }
             source = outBuf
         }
 
-        guard let data = source.floatChannelData else { throw LoadError.unreadable("kanal verisi yok") }
+        guard let data = source.floatChannelData else { throw LoadError.unreadable("no channel data") }
         let frames = Int(source.frameLength)
         let track = TrackBuffer(frames: frames, sampleRate: sampleRate)
         let chans = Int(source.format.channelCount)

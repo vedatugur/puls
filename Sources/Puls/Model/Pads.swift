@@ -16,21 +16,21 @@ final class PadsModel {
         /// One line under the selector saying what the pads do in this face.
         var hint: String {
             switch self {
-            case .steps: "Seçili sesin 16 adımı: yanan adım çalar, her satır bir vuruş"
-            case .drum: "Her pad bir ses. Sağ tık: sesin karakterini değiştir"
-            case .fx: "Her satır bir efekt ünitesi: bas, efekt açılır ya da kapanır"
-            case .stage: "Üst sıra sahneler; altındakiler kayıtlı anlar: bas, masa o hâle geçer"
+            case .steps: "The selected sound's 16 steps: a lit step plays, each row is a beat"
+            case .drum: "Each pad is a sound. Right-click: change the sound's character"
+            case .fx: "Each row is an effect unit: press to switch an effect on or off"
+            case .stage: "Top row: scenes; below: saved snapshots. Press and the desk goes to that state"
             case .cue: ""
             }
         }
 
         var title: String {
             switch self {
-            case .drum: "DAVUL"
+            case .drum: "DRUMS"
             case .cue: "CUE"
             case .fx: "FX"
-            case .stage: "SAHNE"
-            case .steps: "DİZİ"
+            case .stage: "STAGE"
+            case .steps: "STEPS"
             }
         }
     }
@@ -63,7 +63,7 @@ final class PadsModel {
         triggers = (0..<DrumMachine.padCount).map { i in
             Trigger("pad.\(i + 1)", "\(i + 1)", .pads, down: { [unowned self] in self.press(i) }, up: { [unowned self] in self.release(i) })
         }
-        run = Trigger("pad.run", "DİZİ ÇAL", .pads) { [unowned self] in self.setRunning(!self.running) }
+        run = Trigger("pad.run", "RUN STEPS", .pads) { [unowned self] in self.setRunning(!self.running) }
     }
 
     // MARK: What a pad is, in the current mode
@@ -86,7 +86,7 @@ final class PadsModel {
         case .fx:
             let unit = pad / 4, col = pad % 4
             guard unit < app.fx.count else { return "" }
-            return col < 3 ? app.fx[unit].slots[col].type.name : "HEPSİ"
+            return col < 3 ? app.fx[unit].slots[col].type.name : "ALL"
         case .stage:
             if pad >= 12 {
                 let scenes = StageRenderer.shared.scenes
@@ -94,7 +94,7 @@ final class PadsModel {
             }
             let k = snapshotIndex(pad), count = app.snapshots.names.count
             // The first free pad offers to keep the surface as it is now.
-            return k < count ? app.snapshots.names[k] : (k == count ? "+ KAYDET" : "")
+            return k < count ? app.snapshots.names[k] : (k == count ? "+ SAVE" : "")
         case .steps: return "\(stepIndex(pad) + 1)"
         }
     }
@@ -276,7 +276,7 @@ final class PadsModel {
 
     /// The kit the pads make up right now, or nil when the performer mixed their own.
     var kit: Int? { DrumKit.kits.firstIndex { $0.pads == drums.variants } }
-    var kitName: String { kit.map { DrumKit.kits[$0].name } ?? "Kendi karışımın" }
+    var kitName: String { kit.map { DrumKit.kits[$0].name } ?? "Your own mix" }
 
     /// Changes every pad to a ready-made kit. Pads that carry the performer's own sound keep it.
     func setKit(_ index: Int) {

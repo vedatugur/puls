@@ -101,7 +101,7 @@ struct SequencerView: View {
 
     var body: some View {
         let seq = app.seq
-        Panel("DİZİ", .pads, trailing: AnyView(Chip(text: "KAPAT") { seq.open = false }.fixedSize().help("Diziyi kapat, synth ve pad'lere dön"))) {
+        Panel("SEQUENCER", .pads, trailing: AnyView(Chip(text: "CLOSE") { seq.open = false }.fixedSize().help("Close the sequencer and go back to the synth and pads"))) {
             VStack(spacing: 6) {
                 header.boxed().frame(height: 24)
                 Island(touch: Touch(down: { p, _, shift in press(p, accent: shift) }, move: { drag($0) }, up: { _ in release() })) {
@@ -115,65 +115,65 @@ struct SequencerView: View {
     private var header: some View {
         let seq = app.seq
         return HStack(spacing: 5) {
-            Pad(trigger: app.pads.run, label: seq.running ? "■ DUR" : "▶ ÇAL").frame(width: 58)
-                .help("Deseni döndür ya da durdur")
-            Chip(text: seq.recording ? "● KAYIT" : "○ KAYIT", on: seq.recording, tint: .red) { seq.recording.toggle() }
-                .fixedSize().spot("seq.rec").help("Açıkken, dizi dönerken pad'lerden ve klavyeden çaldığın her şey en yakın adıma yazılır")
-            Segments(options: ["ÇİZ", "SEÇ"], selected: seq.tool == .draw ? 0 : 1, tint: .yellow) { seq.tool = $0 == 0 ? .draw : .select; if $0 == 0 { seq.clearSelection() } }
-                .frame(width: 78)
-                .help("ÇİZ: tıkla koy, tıkla kaldır; notayı gövdesinden taşı, sağ ucundan uzat. SEÇ: sürükleyerek çerçeve içine al ya da tek tek tıkla (Shift ekler), sonra hepsini birlikte taşı, çoğalt ya da sil.")
-            Text("DESEN").font(Theme.label(8.5)).foregroundStyle(Theme.faint).fixedSize().padding(.leading, 6)
+            Pad(trigger: app.pads.run, label: seq.running ? "■ STOP" : "▶ PLAY").frame(width: 58)
+                .help("Loop the pattern or stop it")
+            Chip(text: seq.recording ? "● REC" : "○ REC", on: seq.recording, tint: .red) { seq.recording.toggle() }
+                .fixedSize().spot("seq.rec").help("On: while the sequencer runs, everything you play on the pads and the keyboard is written to the nearest step")
+            Segments(options: ["DRAW", "SELECT"], selected: seq.tool == .draw ? 0 : 1, tint: .yellow) { seq.tool = $0 == 0 ? .draw : .select; if $0 == 0 { seq.clearSelection() } }
+                .frame(width: 104)
+                .help("DRAW: click to put, click to remove; move a note by its body, lengthen it by its right end. SELECT: drag a frame around things or click them one by one (Shift adds), then move, duplicate or delete them together.")
+            Text("PATTERN").font(Theme.label(8.5)).foregroundStyle(Theme.faint).fixedSize().padding(.leading, 6)
             HStack(spacing: 5) {
             ForEach(0..<DrumMachine.patternCount, id: \.self) { p in
                 let name = Sequencer.patternNames[p]
                 Chip(text: seq.playing == p && seq.running ? "▶ " + name : (seq.queued == p ? "… " + name : name),
                      on: seq.edit == p, tint: seq.queued == p ? .yellow : Zone.pads.color) { seq.select(p) }
                     .frame(width: 38)
-                    .help("Desen \(name): çalarken basarsan çalan desenin sonunda buna geçer")
+                    .help("Pattern \(name): pressed while playing, it takes over at the end of the playing pattern")
             }
             }
             .spot("seq.patterns")
-            Text("ÖLÇÜ").font(Theme.label(8.5)).foregroundStyle(Theme.faint).fixedSize().padding(.leading, 6)
+            Text("BARS").font(Theme.label(8.5)).foregroundStyle(Theme.faint).fixedSize().padding(.leading, 6)
             ForEach([1, 2, 4], id: \.self) { n in
                 Chip(text: "\(n)", on: seq.steps(seq.edit) == n * 16) { seq.setBars(n) }.frame(width: 24)
-                    .help("Desen \(n) ölçü olsun; uzatınca var olan ölçü yeni ölçülere kopyalanır")
+                    .help("Make the pattern \(n) bars long; when it gets longer the existing bar is copied into the new ones")
             }
             // While things are picked the row is theirs: the length and octave buttons step aside.
             if !seq.hasSelection {
-                Text("NOTA").font(Theme.label(8.5)).foregroundStyle(Theme.faint).fixedSize().padding(.leading, 6)
+                Text("NOTE").font(Theme.label(8.5)).foregroundStyle(Theme.faint).fixedSize().padding(.leading, 6)
                 ForEach([(1, "1/16"), (2, "1/8"), (4, "1/4"), (8, "1/2")], id: \.0) { length, name in
                     Chip(text: name, on: seq.noteLength == length, tint: Zone.synth.color) { seq.noteLength = length }.frame(width: 32)
-                        .help("Yeni koyduğun notanın uzunluğu; bir notayı sağa sürükleyerek de uzatırsın")
+                        .help("The length of a note you put; you can also lengthen a note by dragging to the right")
                 }
-                Text("OKTAV").font(Theme.label(8.5)).foregroundStyle(Theme.faint).fixedSize().padding(.leading, 6)
-                Chip(text: "−") { seq.base = max(12, seq.base - 12) }.frame(width: 22).help("Nota ızgarasını bir oktav aşağı kaydır")
-                Chip(text: "+") { seq.base = min(96, seq.base + 12) }.frame(width: 22).help("Nota ızgarasını bir oktav yukarı kaydır")
+                Text("OCTAVE").font(Theme.label(8.5)).foregroundStyle(Theme.faint).fixedSize().padding(.leading, 6)
+                Chip(text: "−") { seq.base = max(12, seq.base - 12) }.frame(width: 22).help("Move the note grid down an octave")
+                Chip(text: "+") { seq.base = min(96, seq.base + 12) }.frame(width: 22).help("Move the note grid up an octave")
             }
             Spacer(minLength: 4)
             if seq.hasSelection {
                 // What can be done with what is picked. The same from the keyboard: arrows, Delete, ⌘C ⌘V ⌘D.
-                Text("\(seq.selectionCount) seçili").font(Theme.label(9)).foregroundStyle(.yellow).fixedSize()
-                Chip(text: "◀") { seq.pushUndo(); seq.moveSelection(steps: -1) }.frame(width: 22).help("Seçileni bir adım geri taşı (← tuşu; Shift ile bir vuruş)")
-                Chip(text: "▶") { seq.pushUndo(); seq.moveSelection(steps: 1) }.frame(width: 22).help("Seçileni bir adım ileri taşı (→ tuşu)")
-                Chip(text: "▲") { seq.pushUndo(); seq.moveSelection(steps: 0, semitones: 1) }.frame(width: 22).help("Seçili notaları yarım ses incelt (↑ tuşu; Shift ile bir oktav)")
-                Chip(text: "▼") { seq.pushUndo(); seq.moveSelection(steps: 0, semitones: -1) }.frame(width: 22).help("Seçili notaları yarım ses kalınlaştır (↓ tuşu)")
-                Chip(text: "KISALT") { seq.stretchSelection(-1) }.fixedSize().help("Seçili notaları bir adım kısalt")
-                Chip(text: "UZAT") { seq.stretchSelection(1) }.fixedSize().help("Seçili notaları bir adım uzat")
-                Chip(text: "ÇOĞALT", tint: .yellow) { seq.duplicateSelection() }.fixedSize().help("Seçileni hemen ardına bir kez daha koy (⌘D). ⌘C kopyalar, ⌘V son tıkladığın adıma yapıştırır.")
-                Chip(text: "SEÇİLENİ SİL", tint: .red) { seq.deleteSelection() }.fixedSize().help("Seçili vuruş ve notaları sil (Delete tuşu)")
+                Text("\(seq.selectionCount) selected").font(Theme.label(9)).foregroundStyle(.yellow).fixedSize()
+                Chip(text: "◀") { seq.pushUndo(); seq.moveSelection(steps: -1) }.frame(width: 22).help("Move the selection one step back (← key; a beat with Shift)")
+                Chip(text: "▶") { seq.pushUndo(); seq.moveSelection(steps: 1) }.frame(width: 22).help("Move the selection one step forward (→ key)")
+                Chip(text: "▲") { seq.pushUndo(); seq.moveSelection(steps: 0, semitones: 1) }.frame(width: 22).help("Raise the selected notes a semitone (↑ key; an octave with Shift)")
+                Chip(text: "▼") { seq.pushUndo(); seq.moveSelection(steps: 0, semitones: -1) }.frame(width: 22).help("Lower the selected notes a semitone (↓ key)")
+                Chip(text: "SHORTER") { seq.stretchSelection(-1) }.fixedSize().help("Shorten the selected notes by a step")
+                Chip(text: "LONGER") { seq.stretchSelection(1) }.fixedSize().help("Lengthen the selected notes by a step")
+                Chip(text: "DUPLICATE", tint: .yellow) { seq.duplicateSelection() }.fixedSize().help("Put the selection once more right after itself (⌘D). ⌘C copies, ⌘V pastes at the step you last clicked.")
+                Chip(text: "DELETE SELECTION", tint: .red) { seq.deleteSelection() }.fixedSize().help("Delete the selected hits and notes (Delete key)")
                 Rectangle().fill(Theme.stroke).frame(width: 1, height: 16)
             }
-            Chip(text: "TÜM PADLER", on: seq.allPads) { seq.allPads.toggle() }.fixedSize()
-                .help("Kapalı: sık kullanılan sekiz davul ve vuruşu olanlar. Açık: on altı pad'in hepsi.")
+            Chip(text: "ALL PADS", on: seq.allPads) { seq.allPads.toggle() }.fixedSize()
+                .help("Off: the eight most used drums and any that have hits. On: all sixteen pads.")
             Menu {
                 ForEach(0..<DrumMachine.patternCount, id: \.self) { p in
-                    if p != seq.edit { Button("Desen \(Sequencer.patternNames[p])'ye kopyala") { seq.copy(to: p) } }
+                    if p != seq.edit { Button("Copy to pattern \(Sequencer.patternNames[p])") { seq.copy(to: p) } }
                 }
-            } label: { MenuChip(text: "DESENİ KOPYALA") }
+            } label: { MenuChip(text: "COPY PATTERN") }
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-                .help("Ekrandaki deseni başka bir desene kopyala")
-            Chip(text: "GERİ AL") { seq.undo() }.fixedSize().opacity(seq.canUndo ? 1 : 0.4).help("Son değişikliği ya da son kayıt turunu geri al")
-            Chip(text: "DESENİ SİL") { seq.clear() }.fixedSize().help("Ekrandaki deseni boşalt (GERİ AL ile döner)")
+                .help("Copy the pattern on screen to another pattern")
+            Chip(text: "UNDO") { seq.undo() }.fixedSize().opacity(seq.canUndo ? 1 : 0.4).help("Undo the last change or the last recording pass")
+            Chip(text: "CLEAR PATTERN") { seq.clear() }.fixedSize().help("Empty the pattern on screen (UNDO brings it back)")
         }
     }
 
@@ -431,7 +431,7 @@ struct SequencerCanvas: View {
                     line.addLine(to: CGPoint(x: x, y: size.height))
                     ctx.stroke(line, with: .color(.white.opacity(0.9)), lineWidth: 1.5)
                 } else if seq.running {
-                    ctx.draw(Text("Desen \(Sequencer.patternNames[seq.playing]) çalıyor; bu desen sırada değil")
+                    ctx.draw(Text("Pattern \(Sequencer.patternNames[seq.playing]) is playing; this one is not queued")
                         .font(Theme.label(9)).foregroundStyle(Theme.faint), at: CGPoint(x: size.width - 6, y: SeqLayout.rulerH / 2), anchor: .trailing)
                 }
             }

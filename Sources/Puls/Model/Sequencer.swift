@@ -389,7 +389,7 @@ final class Sequencer {
 
     // MARK: Recording what is played
 
-    /// One undo step per turn of the loop, so GERİ AL takes back the last pass.
+    /// One undo step per turn of the loop, so UNDO takes back the last pass.
     private func undoForRecording(_ absolute: Int, _ pattern: Int) {
         let pass = absolute / max(1, steps(pattern))
         if pass != undoPass { undoPass = pass; pushUndo(pattern) }

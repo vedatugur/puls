@@ -14,29 +14,29 @@ struct BrowserView: View {
             HStack(spacing: 6) {
                 HStack(spacing: 4) {
                     Image(systemName: "magnifyingglass").font(.system(size: 10)).foregroundStyle(Theme.faint)
-                    TextField("Parça, sanatçı ya da anahtar ara", text: $lib.query)
+                    TextField("Search track, artist or key", text: $lib.query)
                         .textFieldStyle(.plain).font(Theme.label(11)).foregroundStyle(Theme.text)
                 }
                 .padding(.horizontal, 8)
                 .frame(height: 24)
                 .background(RoundedRectangle(cornerRadius: 6).fill(Theme.well))
                 if lib.scanning { ProgressView().controlSize(.small) }
-                Text(lib.analysing > 0 ? "\(lib.filtered.count) parça · \(lib.analysing) analizde" : "\(lib.filtered.count) parça")
+                Text(lib.analysing > 0 ? "\(lib.filtered.count) tracks · \(lib.analysing) being analysed" : "\(lib.filtered.count) tracks")
                     .font(Theme.mono(9)).foregroundStyle(Theme.faint).fixedSize()
-                    .help(lib.analysing > 0 ? "Tempo ve key arka planda bulunuyor; bir deck çalarken bekler" : "Listedeki parça sayısı")
-                Chip(text: "KLASÖR EKLE") { lib.chooseFolder() }.frame(height: 24)
+                    .help(lib.analysing > 0 ? "Tempo and key are being found in the background; this waits while a deck is playing" : "Number of tracks in the list")
+                Chip(text: "ADD FOLDER") { lib.chooseFolder() }.frame(height: 24)
             }
             if lib.folders.isEmpty {
                 VStack(spacing: 8) {
-                    Text("Henüz müzik klasörü yok").font(Theme.label(12)).foregroundStyle(Theme.dim)
-                    Text("Bir klasör ekle ya da Finder'dan bir parçayı deck'in üstüne sürükle.\nDenemek için deck başlığındaki DEMO PARÇA'ya bas.")
+                    Text("No music folder yet").font(Theme.label(12)).foregroundStyle(Theme.dim)
+                    Text("Add a folder, or drag a track from Finder onto a deck.\nTo try things out, press DEMO TRACK in a deck's header.")
                         .font(Theme.label(10)).foregroundStyle(Theme.faint).multilineTextAlignment(.center)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 header
                 if lib.filtered.isEmpty {
-                    Text(lib.scanning ? "Klasör taranıyor…" : (lib.query.isEmpty ? "Bu klasörlerde çalınabilir parça bulunamadı." : "“\(lib.query)” için sonuç yok."))
+                    Text(lib.scanning ? "Scanning folder…" : (lib.query.isEmpty ? "No playable tracks found in these folders." : "No results for “\(lib.query)”."))
                         .font(Theme.label(10.5)).foregroundStyle(Theme.faint)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
@@ -48,7 +48,7 @@ struct BrowserView: View {
                             Text(f.lastPathComponent).font(Theme.label(9)).foregroundStyle(Theme.dim).lineLimit(1)
                             Button { lib.remove(f) } label: { Image(systemName: "xmark").font(.system(size: 7, weight: .bold)) }
                                 .buttonStyle(.plain).foregroundStyle(Theme.faint)
-                                .help("Klasörü kitaplıktan çıkar (dosyalara dokunmaz)")
+                                .help("Remove the folder from the library (the files are not touched)")
                         }
                         .padding(.horizontal, 6).frame(height: 18)
                         .background(Capsule().fill(Theme.well))
@@ -77,13 +77,13 @@ struct BrowserView: View {
 
     private var header: some View {
         HStack(spacing: 6) {
-            column("PARÇA", .title).padding(.leading, 9).frame(minWidth: 50)
-            column("SANATÇI", .artist).frame(minWidth: 40)
+            column("TRACK", .title).padding(.leading, 9).frame(minWidth: 50)
+            column("ARTIST", .artist).frame(minWidth: 40)
             column("BPM", .bpm, width: 44, alignment: .trailing)
-            column("TON", .key, width: 62, alignment: .leading)
-            Text("İŞARET").font(Theme.label(8.5)).tracking(0.8).foregroundStyle(Theme.faint).frame(width: 50, alignment: .leading)
-                .help("Parçada kayıtlı hot cue'lar, deck'teki renkleriyle. Sarı çizgi: vuruş ızgarası elle düzeltilmiş.")
-            column("SÜRE", .duration, width: 36, alignment: .trailing)
+            column("KEY", .key, width: 62, alignment: .leading)
+            Text("CUES").font(Theme.label(8.5)).tracking(0.8).foregroundStyle(Theme.faint).frame(width: 50, alignment: .leading)
+                .help("The hot cues saved in the track, in their deck colours. Yellow line: the beat grid was corrected by hand.")
+            column("TIME", .duration, width: 36, alignment: .trailing)
             Color.clear.frame(width: 44, height: 1)
         }
         .padding(.horizontal, 6)
@@ -99,14 +99,14 @@ struct BrowserView: View {
         return HStack(spacing: 6) {
             HStack(spacing: 4) {
                 Circle().fill(inKey ? Color.green : Color.clear).frame(width: 5, height: 5)
-                    .help(inKey ? "Çalan parçayla uyumlu tonda" : "")
+                    .help(inKey ? "In a key that mixes with the playing track" : "")
                 Text(t.title).font(Theme.label(10.5)).foregroundStyle(Theme.text).lineLimit(1)
             }
             .frame(minWidth: 50, maxWidth: .infinity, alignment: .leading)
             Text(t.artist).font(Theme.label(10.5)).foregroundStyle(Theme.dim).lineLimit(1).frame(minWidth: 40, maxWidth: .infinity, alignment: .leading)
             Text(t.bpm > 0 ? String(format: "%.1f", t.bpm) : "…").font(Theme.mono(10))
                 .foregroundStyle(t.bpm <= 0 ? Theme.faint : (inTempo ? Color.green : Theme.dim)).frame(width: 44, alignment: .trailing)
-                .help(t.bpm <= 0 ? "Tempo henüz bulunmadı" : (inTempo ? "Çalan parçanın temposuna yakın (%6 içinde)" : "Tempo"))
+                .help(t.bpm <= 0 ? "Tempo not found yet" : (inTempo ? "Close to the playing track's tempo (within 6%)" : "Tempo"))
             // The key: its place on the wheel as a colour, its wheel name, and its note name.
             HStack(spacing: 4) {
                 if let hue = Camelot.hue(t.key) {
@@ -119,7 +119,7 @@ struct BrowserView: View {
                 }
             }
             .frame(width: 62, alignment: .leading)
-            .help(Camelot.parse(t.key) == nil ? "Ton henüz bulunmadı" : "\(t.key) = \(Camelot.name(t.key)). Aynı renk ve komşu renkler birbiriyle uyumlu karışır.")
+            .help(Camelot.parse(t.key) == nil ? "Key not found yet" : "\(t.key) = \(Camelot.name(t.key)). The same colour and neighbouring colours mix well together.")
             // The marks kept with the track: its hot cues in their colours, and whether its grid was corrected.
             HStack(spacing: 2) {
                 if let cues = meta?.cues {
@@ -133,8 +133,8 @@ struct BrowserView: View {
             Text(t.duration > 0 ? String(format: "%d:%02d", Int(t.duration) / 60, Int(t.duration) % 60) : "")
                 .font(Theme.mono(10)).foregroundStyle(Theme.faint).frame(width: 36, alignment: .trailing)
             HStack(spacing: 2) {
-                Chip(text: "A", tint: Zone.deckA.color) { app.load(t.url, deck: 0) }.help("Deck A'ya yükle")
-                Chip(text: "B", tint: Zone.deckB.color) { app.load(t.url, deck: 1) }.help("Deck B'ye yükle")
+                Chip(text: "A", tint: Zone.deckA.color) { app.load(t.url, deck: 0) }.help("Load on deck A")
+                Chip(text: "B", tint: Zone.deckB.color) { app.load(t.url, deck: 1) }.help("Load on deck B")
             }
             .frame(width: 44, height: 18)
         }
@@ -190,7 +190,7 @@ struct StagePanel: View {
                     Button { stage.scene = i; app.saveSoon() } label: {
                         VStack(spacing: 1) {
                             Text(scenes[i].name).font(Theme.label(11)).lineLimit(1)
-                            Text(scenes[i].error == nil ? scenes[i].hint : "Derlenmedi").font(Theme.label(8)).opacity(0.75).lineLimit(1)
+                            Text(scenes[i].error == nil ? scenes[i].hint : "Did not compile").font(Theme.label(8)).opacity(0.75).lineLimit(1)
                         }
                         .foregroundStyle(stage.scene == i ? Color.black : (scenes[i].error == nil ? Theme.text : Color.red))
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -204,17 +204,17 @@ struct StagePanel: View {
             .id(reloadCount)
 
             HStack(spacing: 8) {
-                Text("OTOMATİK GEÇİŞ").font(Theme.label(8.5)).foregroundStyle(Theme.faint).fixedSize()
-                Segments(options: ["KAPALI", "8", "16", "32"], selected: [0, 8, 16, 32].firstIndex(of: stage.autoBars) ?? 0, tint: Zone.stage.color) {
+                Text("AUTO CHANGE").font(Theme.label(8.5)).foregroundStyle(Theme.faint).fixedSize()
+                Segments(options: ["OFF", "8", "16", "32"], selected: [0, 8, 16, 32].firstIndex(of: stage.autoBars) ?? 0, tint: Zone.stage.color) {
                     stage.autoBars = [0, 8, 16, 32][$0]
                 }
                 .frame(width: 190)
-                .help("Kaç ölçüde bir sahne kendiliğinden değişsin")
-                Text(stage.autoBars == 0 ? "sahne sabit kalır" : "ölçüde bir değişir")
+                .help("How many bars until the scene changes by itself")
+                Text(stage.autoBars == 0 ? "fixed" : "bars")
                     .font(.system(size: 9.5, weight: .medium)).foregroundStyle(Theme.dim).lineLimit(1)
                 Spacer(minLength: 0)
-                Pad(trigger: app.backdropButton, label: stage.backdrop ? "ARKA GÖRSEL AÇIK" : "ARKA GÖRSEL KAPALI").frame(width: 124)
-                    .help("Kontrollerin arkasındaki görseli aç ya da kapat (V tuşu). Kapalıyken düğmeler düz siyahın üstünde durur; ayrı ekran ve GİZLE etkilenmez.")
+                Pad(trigger: app.backdropButton, label: stage.backdrop ? "BACKDROP ON" : "BACKDROP OFF").frame(width: 124)
+                    .help("Switch the visuals behind the controls on or off (V key). Off, the controls sit on a plain dark background; the second screen and HIDE are not affected.")
             }
             .frame(height: 22)
 
@@ -222,14 +222,14 @@ struct StagePanel: View {
             // by hand, each with its share of the width, so nothing can slide over its neighbour.
             HStack(alignment: .top, spacing: 8) {
                 VStack(spacing: 4) {
-                    Text("GENEL").font(Theme.label(8)).tracking(0.8).foregroundStyle(Theme.faint)
-                    Knob(param: stage.dim, size: 34).help("Arka planın ne kadar karartılacağı: düğmeler okunaklı kalsın diye")
-                    Knob(param: stage.bright, size: 34).help("Görselin genel parlaklığı")
+                    Text("OVERALL").font(Theme.label(8)).tracking(0.8).foregroundStyle(Theme.faint)
+                    Knob(param: stage.dim, size: 34).help("How much the background is dimmed, so the controls stay readable")
+                    Knob(param: stage.bright, size: 34).help("Overall brightness of the visuals")
                 }
                 .frame(width: 48)
                 Rectangle().fill(Theme.stroke).frame(width: 1)
                 VStack(spacing: 4) {
-                    Text("MAKROLAR  ·  her düğmenin altına iki sinyal bağlanır: ses, vuruş ya da başka bir düğme")
+                    Text("MACROS  ·  two signals can drive each knob: sound, the beat or another knob")
                         .font(Theme.label(8)).tracking(0.3).foregroundStyle(Theme.faint).lineLimit(1).minimumScaleFactor(0.7)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     ForEach(0..<2, id: \.self) { row in
@@ -249,13 +249,13 @@ struct StagePanel: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
 
             HStack(spacing: 6) {
-                Text("Kendi sahneni .metal dosyası olarak klasöre koy, sonra yeniden yükle.")
+                Text("Put your own scene in the folder as a .metal file, then reload.")
                     .font(Theme.label(8.5)).foregroundStyle(Theme.faint).lineLimit(1).minimumScaleFactor(0.7)
                 Spacer(minLength: 4)
-                Chip(text: "SAHNE KLASÖRÜ") { StageRenderer.shared.openScenesFolder() }.fixedSize()
-                    .help("Sahne dosyalarının durduğu klasörü Finder'da açar")
-                Chip(text: "YENİDEN YÜKLE") { StageRenderer.shared.loadScenes(); reloadCount += 1 }.fixedSize()
-                    .help("Klasördeki sahneleri uygulamayı kapatmadan yeniden derler")
+                Chip(text: "SCENES FOLDER") { StageRenderer.shared.openScenesFolder() }.fixedSize()
+                    .help("Opens the folder the scene files are in, in Finder")
+                Chip(text: "RELOAD") { StageRenderer.shared.loadScenes(); reloadCount += 1 }.fixedSize()
+                    .help("Compiles the scenes in the folder again without quitting the app")
             }
             .frame(height: 20)
             if let bad = scenes.first(where: { $0.error != nil }) {
@@ -273,7 +273,7 @@ struct StagePanel: View {
                     sourceMenu(m, i)
                     MiniSlider(value: m.mods[i].amount, tint: Zone.stage.color) { m.mods[i].amount = $0 }.frame(height: 5)
                         .opacity(m.mods[i].source.isEmpty ? 0.25 : 1)
-                        .help("Bu sinyal düğmeyi ne kadar oynatsın: sağa artırır, sola ters çevirir, çift tık sıfırlar")
+                        .help("How far this signal moves the knob: right for more, left to invert, double-click for none")
                 }
             }
         }
@@ -297,14 +297,14 @@ struct StagePanel: View {
                 }
             }
         } label: {
-            Text(m.mods[i].source.isEmpty ? "+ sinyal" : StageModel.signalName(m.mods[i].source)).font(Theme.label(8.5)).lineLimit(1)
+            Text(m.mods[i].source.isEmpty ? "+ signal" : StageModel.signalName(m.mods[i].source)).font(Theme.label(8.5)).lineLimit(1)
                 .foregroundStyle(m.mods[i].source.isEmpty ? Theme.faint : Zone.stage.color)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .frame(height: 13)
-        .help(m.mods[i].source.isEmpty ? "Bu düğmeyi oynatacak bir sinyal seç: ses, vuruş ya da başka bir düğme" : "Bağlı sinyal; değiştirmek ya da kaldırmak için tıkla")
+        .help(m.mods[i].source.isEmpty ? "Pick a signal to move this knob: sound, the beat or another knob" : "The connected signal; click to change or remove it")
     }
 
     private func pick(_ m: Macro, _ i: Int, _ id: String) {
@@ -323,22 +323,22 @@ struct MidiPanel: View {
         let midi = app.midi
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Chip(text: midi.learning ? "ÖĞRENME AÇIK" : "MIDI ÖĞREN", on: midi.learning, tint: .yellow) { midi.learning.toggle() }
+                Chip(text: midi.learning ? "LEARNING" : "MIDI LEARN", on: midi.learning, tint: .yellow) { midi.learning.toggle() }
                     .frame(height: 24)
-                Text(midi.learning ? (midi.learnTarget == nil ? "1. Ekranda bağlamak istediğin düğmeye dokun." : "2. Şimdi kontrolcüde düğmeyi çevir ya da tuşa bas.")
-                     : "Klavyenin tuşları doğrudan synth'i çalar. Düğme ve pad'leri bağlamak için öğrenmeyi aç.")
+                Text(midi.learning ? (midi.learnTarget == nil ? "1. Click the control on screen you want to connect." : "2. Now turn the knob or press the key on your controller.")
+                     : "A MIDI keyboard's keys play the synth directly. Switch learning on to connect knobs and pads.")
                     .font(Theme.label(10)).foregroundStyle(midi.learning ? Color.yellow : Theme.dim).lineLimit(2)
                 Spacer()
             }
             HStack(spacing: 6) {
                 Image(systemName: "pianokeys").font(.system(size: 11)).foregroundStyle(Theme.faint)
-                Text(midi.sources.isEmpty ? "Bağlı MIDI aygıtı yok" : midi.sources.joined(separator: " · "))
+                Text(midi.sources.isEmpty ? "No MIDI device connected" : midi.sources.joined(separator: " · "))
                     .font(Theme.label(10)).foregroundStyle(midi.sources.isEmpty ? Theme.faint : Theme.text).lineLimit(1)
                 Spacer()
                 if !midi.lastMessage.isEmpty { Text(midi.lastMessage).font(Theme.mono(9)).foregroundStyle(Zone.stage.color) }
             }
             if midi.bindings.isEmpty {
-                Text("Henüz bağlantı yok.").font(Theme.label(10)).foregroundStyle(Theme.faint)
+                Text("Nothing connected yet.").font(Theme.label(10)).foregroundStyle(Theme.faint)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 RowList(items: midi.bindings, id: \.id, rowHeight: 22, spacing: 2) { b in
@@ -354,7 +354,7 @@ struct MidiPanel: View {
                                         }
                                     }
                                     .menuStyle(.borderlessButton).font(Theme.label(9)).frame(width: 120)
-                                    .help("Jog ve sonsuz dönen düğmeler göreli çalışır")
+                                    .help("Jog wheels and endless knobs work relatively")
                                 }
                                 Button { midi.remove(b) } label: { Image(systemName: "trash").font(.system(size: 10)) }
                                     .buttonStyle(.plain).foregroundStyle(Theme.dim)
@@ -374,13 +374,13 @@ struct SettingsPanel: View {
 
     private func deviceMenu(_ title: String, current: String?, input: Bool) -> some View {
         let list = app.devices.filter { input ? $0.inputs > 0 : $0.outputs > 0 }
-        let name = list.first(where: { $0.uid == current })?.name ?? "Sistem varsayılanı"
+        let name = list.first(where: { $0.uid == current })?.name ?? "System default"
         return HStack(spacing: 8) {
             Text(title).font(Theme.label(10)).foregroundStyle(Theme.dim).frame(width: 60, alignment: .leading)
             Menu(name) {
-                Button("Sistem varsayılanı") { set(nil, input) }
+                Button("System default") { set(nil, input) }
                 ForEach(list) { d in
-                    Button("\(d.name) (\(input ? d.inputs : d.outputs) kanal)") { set(d.uid, input) }
+                    Button("\(d.name) (\(input ? d.inputs : d.outputs) channels)") { set(d.uid, input) }
                 }
             }
             .menuStyle(.borderlessButton).font(Theme.label(10.5))
@@ -397,17 +397,17 @@ struct SettingsPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            deviceMenu("ÇIKIŞ", current: app.outputUID, input: false)
-            deviceMenu("GİRİŞ", current: app.inputUID, input: true)
+            deviceMenu("OUTPUT", current: app.outputUID, input: false)
+            deviceMenu("INPUT", current: app.inputUID, input: true)
             HStack(spacing: 8) {
-                Text("TAMPON").font(Theme.label(10)).foregroundStyle(Theme.dim).frame(width: 60, alignment: .leading)
+                Text("BUFFER").font(Theme.label(10)).foregroundStyle(Theme.dim).frame(width: 60, alignment: .leading)
                 Segments(options: ["64", "128", "256", "512"], selected: [64, 128, 256, 512].firstIndex(of: app.bufferFrames) ?? 1, tint: .white) {
                     app.bufferFrames = [64, 128, 256, 512][$0]
                     app.startAudio()
                     app.saveSoon()
                 }
                 .frame(height: 22)
-                .help("Küçük tampon enstrümanda gecikmeyi azaltır; ses çıtırdarsa büyüt")
+                .help("A small buffer reduces delay on an instrument; make it bigger if the sound crackles")
             }
             HStack(spacing: 6) {
                 Circle().fill(app.audioRunning ? Color.green : Color.red).frame(width: 7, height: 7)
@@ -415,37 +415,37 @@ struct SettingsPanel: View {
                     .font(Theme.mono(9.5)).foregroundStyle(app.audioError.isEmpty ? Theme.dim : Color.red).lineLimit(2)
                 Spacer()
                 TimelineView(.periodic(from: .now, by: 0.5)) { _ in
-                    Text("Ses yükü %\(Int(app.mixer.renderLoad * 100))").font(Theme.mono(9.5)).foregroundStyle(Theme.dim)
+                    Text("Audio load \(Int(app.mixer.renderLoad * 100))%").font(Theme.mono(9.5)).foregroundStyle(Theme.dim)
                 }
             }
             HStack(spacing: 8) {
-                Text("KAYITLAR").font(Theme.label(9)).foregroundStyle(Theme.dim).frame(width: 70, alignment: .leading)
-                Text(app.recording ? "Kaydediliyor: " + (app.recordPath as NSString).lastPathComponent
-                     : (app.recordPath.isEmpty ? "REC çıkan sesi Müzik › Puls klasörüne kaydeder" : "Son kayıt: " + (app.recordPath as NSString).lastPathComponent))
+                Text("RECORDINGS").font(Theme.label(9)).foregroundStyle(Theme.dim).frame(width: 70, alignment: .leading)
+                Text(app.recording ? "Recording: " + (app.recordPath as NSString).lastPathComponent
+                     : (app.recordPath.isEmpty ? "REC records the output to the Music › Puls folder" : "Last recording: " + (app.recordPath as NSString).lastPathComponent))
                     .font(Theme.mono(9)).foregroundStyle(app.recording ? Color.red : Theme.faint).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 4)
-                Chip(text: "KLASÖRÜ AÇ") {
+                Chip(text: "OPEN FOLDER") {
                     let dir = FileManager.default.urls(for: .musicDirectory, in: .userDomainMask)[0].appendingPathComponent("Puls", isDirectory: true)
                     try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
                     NSWorkspace.shared.open(dir)
                 }
-                .fixedSize().frame(height: 20).help("Kayıtların durduğu klasörü Finder'da açar")
+                .fixedSize().frame(height: 20).help("Opens the folder the recordings are in, in Finder")
             }
             Divider().overlay(Theme.stroke)
-            Text("KISAYOLLAR").font(Theme.label(8.5)).tracking(0.8).foregroundStyle(Theme.faint)
+            Text("SHORTCUTS").font(Theme.label(8.5)).tracking(0.8).foregroundStyle(Theme.faint)
             VStack(alignment: .leading, spacing: 3) {
-                shortcut("A S D F G H J K L  /  W E T Y U O P", "Synth notaları")
-                shortcut("Z  X", "Oktav aşağı / yukarı")
-                shortcut("1 2 3 4", "Deck A: çal, cue, sync, loop")
-                shortcut("7 8 9 0", "Deck B: çal, cue, sync, loop")
+                shortcut("A S D F G H J K L  /  W E T Y U O P", "Synth notes")
+                shortcut("Z  X", "Octave down / up")
+                shortcut("1 2 3 4", "Deck A: play, cue, sync, loop")
+                shortcut("7 8 9 0", "Deck B: play, cue, sync, loop")
                 shortcut("←  →", "Crossfader")
-                shortcut("[  ]", "Önceki / sonraki sahne")
-                shortcut("Tab", "Arayüzü gizle / göster")
-                shortcut("V", "Kontrollerin arkasındaki görseli aç / kapat")
-                shortcut("Esc", "Yazı alanından çık: klavye yeniden synth'i çalar")
-                shortcut("⌘S   ⌘↩", "KOD: kaydet / başlat")
-                shortcut("iki parmakla kaydır", "İmlecin altındaki düğmeyi ya da fader'ı çevirir")
-                shortcut("Shift + sürükle,  çift tık", "İnce ayar,  varsayılana dön")
+                shortcut("[  ]", "Previous / next scene")
+                shortcut("Tab", "Hide / show the controls")
+                shortcut("V", "Visuals behind the controls on / off")
+                shortcut("Esc", "Leave the text field: the keyboard plays the synth again")
+                shortcut("⌘S   ⌘↩", "CODE: save / run")
+                shortcut("two-finger scroll", "Turns the knob or fader under the pointer")
+                shortcut("Shift + drag,  double-click", "Fine adjustment,  back to default")
             }
             Spacer(minLength: 0)
         }
@@ -476,8 +476,8 @@ struct TabsView: View {
             case .code:
                 if app.codeExpanded {
                     VStack(spacing: 8) {
-                        Text("Kod kendi penceresinde açık").font(Theme.label(11)).foregroundStyle(Theme.dim)
-                        Chip(text: "BURAYA GERİ AL") { app.codeExpanded = false }.fixedSize().frame(height: 22)
+                        Text("The code is open in its own window").font(Theme.label(11)).foregroundStyle(Theme.dim)
+                        Chip(text: "BRING BACK HERE") { app.codeExpanded = false }.fixedSize().frame(height: 22)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
@@ -502,20 +502,20 @@ struct PluginsPanel: View {
         let plugins = app.plugins
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 6) {
-                Text("Audio Unit: \(plugins.effects.count) efekt, \(plugins.instruments.count) enstrüman.  VST3: "
-                     + (plugins.scanning ? "aranıyor…" : "\(plugins.vst3.filter { !$0.instrument }.count) efekt, \(plugins.vst3.filter { $0.instrument }.count) enstrüman.")
-                     + (plugins.unreadable.isEmpty ? "" : "  Açılamayan: " + plugins.unreadable.joined(separator: ", ")))
+                Text("Audio Unit: \(plugins.effects.count) effects, \(plugins.instruments.count) instruments.  VST3: "
+                     + (plugins.scanning ? "searching…" : "\(plugins.vst3.filter { !$0.instrument }.count) effects, \(plugins.vst3.filter { $0.instrument }.count) instruments.")
+                     + (plugins.unreadable.isEmpty ? "" : "  Could not be opened: " + plugins.unreadable.joined(separator: ", ")))
                     .font(.system(size: 9.5, weight: .medium)).foregroundStyle(Theme.faint).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
-                Chip(text: "YENİDEN TARA") { plugins.scan(fresh: true) }.fixedSize().opacity(plugins.scanning ? 0.35 : 1)
-                    .help("Yeni kurduğun VST3 eklentilerini bulur. Her eklenti ayrı bir yardımcı süreçte açılıp bakılır; bozuk bir eklenti Puls'u kapatamaz. Yeni Audio Unit'ler uygulama yeniden açılınca gelir.")
+                Chip(text: "RESCAN") { plugins.scan(fresh: true) }.fixedSize().opacity(plugins.scanning ? 0.35 : 1)
+                    .help("Finds VST3 plug-ins you have just installed. Each plug-in is looked at in a separate helper process; a broken one cannot take Puls down. New Audio Units appear after the app is reopened.")
             }
             ForEach(plugins.slots) { slot in
                 HStack(spacing: 5) {
                     Text(slot.title).font(Theme.label(9)).tracking(0.6).foregroundStyle(slot.insert == nil ? Zone.synth.color : Theme.dim)
                         .frame(width: 74, alignment: .leading)
                     Menu {
-                        if slot.loaded { Button("Kaldır") { plugins.remove(slot.id) }; Divider() }
+                        if slot.loaded { Button("Remove") { plugins.remove(slot.id) }; Divider() }
                         let vst = plugins.vst3Choices(for: slot)
                         if !vst.isEmpty {
                             Section("VST3") {
@@ -530,7 +530,7 @@ struct PluginsPanel: View {
                             }
                         }
                     } label: {
-                        Text((slot.loading ? "açılıyor…" : (slot.loaded ? slot.name : (slot.insert == nil ? "Puls synth" : "yok"))) + " ▾")
+                        Text((slot.loading ? "opening…" : (slot.loaded ? slot.name : (slot.insert == nil ? "Puls synth" : "none"))) + " ▾")
                             .font(Theme.label(10)).foregroundStyle(slot.loaded ? Theme.text : Theme.faint).lineLimit(1)
                             .padding(.horizontal, 8).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                             .background(RoundedRectangle(cornerRadius: 6).fill(Theme.well))
@@ -538,13 +538,13 @@ struct PluginsPanel: View {
                     }
                     .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
                     .help(slot.insert == nil
-                          ? "Klavyenin, arpejin ve dizinin çaldığı enstrüman. Bir eklenti seçersen Puls'un kendi synth'inin yerine o çalar; ses yine SYNTH kanalından geçer."
-                          : "\(slot.title) kanalının sesinin geçeceği efekt eklentisi. Kanalın EQ'sundan ve FX ünitelerinden önce gelir.")
-                    Chip(text: slot.enabled ? "AÇIK" : "KAPALI", on: slot.loaded && slot.enabled, tint: .green) { plugins.toggle(slot.id) }
+                          ? "The instrument the keyboard, the arpeggiator and the sequencer play. Pick a plug-in and it plays in place of Puls's own synth; the sound still goes through the SYNTH channel."
+                          : "The effect plug-in the \(slot.title) channel's sound goes through. It comes before the channel's EQ and the FX units.")
+                    Chip(text: slot.enabled ? "ON" : "OFF", on: slot.loaded && slot.enabled, tint: .green) { plugins.toggle(slot.id) }
                         .frame(width: 52).opacity(slot.loaded ? 1 : 0.35)
-                        .help(slot.insert == nil ? "Kapalıyken yine Puls'un kendi synth'i çalar" : "Kapalıyken ses eklentiden geçmeden devam eder")
-                    Chip(text: "PENCERE") { plugins.openWindow(slot.id) }.fixedSize().opacity(slot.loaded ? 1 : 0.35)
-                        .help("Eklentinin kendi ayar penceresini aç")
+                        .help(slot.insert == nil ? "Off, Puls's own synth plays again" : "Off, the sound carries on without going through the plug-in")
+                    Chip(text: "WINDOW") { plugins.openWindow(slot.id) }.fixedSize().opacity(slot.loaded ? 1 : 0.35)
+                        .help("Open the plug-in's own settings window")
                 }
                 .frame(height: 24)
                 if !slot.problem.isEmpty {
@@ -573,7 +573,7 @@ enum PluginPlainPanel {
         var body: some View {
             VStack(alignment: .leading, spacing: 6) {
                 if parameters.isEmpty {
-                    Text("Bu eklentinin ayarlanacak bir düğmesi yok.").font(.system(size: 11)).foregroundStyle(.secondary)
+                    Text("This plug-in has no controls to set.").font(.system(size: 11)).foregroundStyle(.secondary)
                 }
                 ForEach(parameters, id: \.id) { p in
                     HStack(spacing: 8) {

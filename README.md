@@ -13,7 +13,7 @@ Ekranın kendisi sahnedir: her düğme, tuş ve ses, arkadaki görsele ışık o
 open build/Puls.app
 ```
 
-Müzik dosyası olmadan denemek için üst çubuktaki **▶ GÖSTERİ**'ye bas: uygulama iki dakikalık
+Müzik dosyası olmadan denemek için üst çubuktaki **▶ SHOW**'ye bas: uygulama iki dakikalık
 bir melodic techno parçasını kendi deck'leri, synth'i ve efektleriyle çalar; düğmeler ekranda
 kendiliğinden döner. Aynısını açılışta başlatmak için:
 
@@ -21,7 +21,7 @@ kendiliğinden döner. Aynısını açılışta başlatmak için:
 open build/Puls.app --args --show
 ```
 
-Deck başlığındaki **DEMO PARÇA** ise deck'e kısa bir döngü yükler, gerisini sen çalarsın.
+Deck başlığındaki **DEMO TRACK** ise deck'e kısa bir döngü yükler, gerisini sen çalarsın.
 
 Gerekenler: macOS 15 ya da üstü, Xcode komut satırı araçları. Dışarıdan hiçbir kütüphane yok.
 
@@ -31,16 +31,27 @@ Gerekenler: macOS 15 ya da üstü, Xcode komut satırı araçları. Dışarıdan
 | --- | --- |
 | Deck A / B | Kayan dalga formu, BPM ve anahtar analizi, sync, tempo fader'ı (±8 / 16 / 50), key lock, 8 hot cue, loop (1/8–32 vuruş), beat jump, quantize, dalga formunu sürükleyerek scratch, vuruş ızgarası düzeltme |
 | Mixer | 4 kanal (A, B, synth, giriş): gain, 3 bant EQ (tam kısınca bandı siler), filtre, fader, crossfader tarafı, kulaklık ön dinleme, master limiter, set kaydı (`~/Music/Puls`) |
-| FX 1 / FX 2 | Her birinde 3 efekt: filter, delay, reverb, flanger, phaser, chorus, gater, crush, repeat, drive. Tempoya kilitli olanlar master deck'i izler |
-| Synth | 8 sesli analog tarzı polysynth: 2 osilatör + sub + noise, unison, rezonanslı filtre, iki zarf, LFO, glide, arpej, hazır sesler |
+| FX 1 / FX 2 | Her birinde 3 efekt: filter, delay, reverb, flanger, phaser, chorus, gater, crush, repeat, drive, pitch (sesi hızını değiştirmeden bir oktava kadar inceltir ya da kalınlaştırır). Tempoya kilitli olanlar master deck'i izler |
+| Synth | 8 sesli analog tarzı polysynth: 2 osilatör + sub + noise, unison, rezonanslı filtre, iki zarf, LFO, glide, arpej, hazır sesler. Düğmelerin altındaki ekran sesin nasıl oluştuğunu soldan sağa çizer: osilatörlerin dalgası, filtrenin geçirdiği (nota çalarken zarfla birlikte oynar), iki zarf ve üstlerinde notanın o anki yerini gösteren nokta, en sağda çıkan ses |
 | Enstrüman girişi | Gitar/bas, vokal ya da line: trim, gate, kompresör, amfi drive, ton, akort göstergesi |
-| Sahne | Üç sahne (NEON, AKIŞ, GEO), 8 makro ve her makroya bağlanabilen iki sinyal (ses, vuruş ya da herhangi bir düğme) |
-| MIDI | Klavye doğrudan synth'i çalar; düğme, fader, pad ve jog'lar **MIDI ÖĞREN** ile bağlanır |
+| Sahne | Üç sahne (NEON, FLOW, GEO), 8 makro ve her makroya bağlanabilen iki sinyal (ses, vuruş ya da herhangi bir düğme) |
+| MIDI | Klavye doğrudan synth'i çalar; düğme, fader, pad ve jog'lar **MIDI LEARN** ile bağlanır |
+
+## Arayüzün dili ve görünümü
+
+Arayüz İngilizcedir: bütün düğmeler, ipuçları, menüler, öğreticinin altyazıları ve hazır performans
+dosyaları. (Bu belge Türkçe kalır.) Eski Türkçe adlarla yazılmış kod dosyaları çalışmaya devam eder:
+`drums.kit('Sert')`, `scene('AKIŞ')`, `tab('kod')` yeni adlarla aynı işi görür.
+
+Bloklar yukarıdan aydınlatılmış koyu cam levhalar gibi çizilir: arkadaki sahne bulanık görünür, üst
+kenarda parlak bir çizgi durur, levha arkasına gölge düşer. Düğmeler, pad'ler ve fader başlıkları da
+aynı ışıkla çizilir. Sahne kapalıyken (V) arkada düz siyah yerine loş, renkli bir zemin durur.
+`PULS_NOBLUR=1` bulanıklığı kapatır (yük ölçmek için).
 
 ## Ekran düzeni
 
 - **Tek ekran:** arayüz ve sahne aynı pencerede. `Tab` arayüzü gizler, sahne tam pencere kalır.
-- **İki ekran:** **2. EKRAN** sahneyi ayrı pencerede açar. İkinci bir ekran takılıysa onu tümüyle kaplar.
+- **İki ekran:** **2ND SCREEN** sahneyi ayrı pencerede açar. İkinci bir ekran takılıysa onu tümüyle kaplar.
 
 ## Klavye
 
@@ -58,13 +69,13 @@ Düğmelerde: sürükle, `Shift` ile ince ayar, çift tıkla varsayılana dön.
 
 ## Öğretici
 
-Üst çubuktaki **▶ ÖĞRETİCİ** dört dakikalık bir parçayı kendi kendine çalar ve ne yaptığını
+Üst çubuktaki **▶ TUTORIAL** dört dakikalık bir parçayı kendi kendine çalar ve ne yaptığını
 ekranda yazar; o anda oynayan kontrol sarı çerçeveyle gösterilir. Uygulamayı ilk kez gören
-biri için en hızlı yol budur. KOD'daki **ANLAT** kapalıyken dosyalar yalnızca çalar.
+biri için en hızlı yol budur. CODE'daki **EXPLAIN** kapalıyken dosyalar yalnızca çalar.
 
 ## Dizi (sequencer)
 
-Üst çubuktaki **DİZİ**, alt panellerin yerine sequencer'ı açar: üstte davul satırları, altta
+Üst çubuktaki **SEQ**, alt panellerin yerine sequencer'ı açar: üstte davul satırları, altta
 synth'in nota ızgarası, ikisi aynı ölçü cetvelinde.
 
 - Bir hücreye tıkla: vuruş ya da nota koyar; yine tıkla: kaldırır. Notayı sağa sürükle: uzar.
@@ -80,16 +91,16 @@ synth'in nota ızgarası, ikisi aynı ölçü cetvelinde.
 
 ## Kod ve Claude
 
-**KOD** sekmesindeki her dosya bir performanstır (JavaScript). Listedeki ▶ dosyayı bir sonraki
+**CODE** sekmesindeki her dosya bir performanstır (JavaScript). Listedeki ▶ dosyayı bir sonraki
 ölçüde katman olarak başlatır; birkaç dosya aynı anda çalabilir. **?** yazılabileceklerin listesidir.
 
 Araç çubuğundaki **↗** kodu kendi penceresinde açar (yazmak için geniş alan; ikinci ekrana da taşınır).
 
 ✨ kutusu bu Mac'te kurulu Claude Code'u kullanır (uygulama anahtar tutmaz, Claude'a araç verilmez):
 
-- **YAZDIR**: yazdığın isteği yapan bir dosya yazar; dosya editörde açılır, sen başlatana kadar çalmaz.
-- **ÖNER**: masanın o anki hâline bakıp üç farklı seçenek sunar (ses ayarı, pad ve davul, klavye).
-  Her birini 🎧 ile yayına vermeden dinler, ▶ ile çalar, DOSYA ile saklarsın.
+- **WRITE**: yazdığın isteği yapan bir dosya yazar; dosya editörde açılır, sen başlatana kadar çalmaz.
+- **SUGGEST**: masanın o anki hâline bakıp üç farklı seçenek sunar (ses ayarı, pad ve davul, klavye).
+  Her birini 🎧 ile yayına vermeden dinler, ▶ ile çalar, FILE ile saklarsın.
 
 ## Ableton Link
 
@@ -105,7 +116,7 @@ ya da dışarıya tık, klavyeyi synth'e geri verir. **REC** çıkan sesi `Müzi
 
 ## Kendi sahneni yazmak
 
-**SAHNE › SAHNE KLASÖRÜ** bir klasör açar ve içine `ornek.metal` koyar. Oradaki her `.metal`
+**STAGE › STAGE KLASÖRÜ** bir klasör açar ve içine `ornek.metal` koyar. Oradaki her `.metal`
 dosyası bir sahnedir: tek bir `scene(...)` fonksiyonu yazarsın; ses, vuruş, makrolar, oynatılan
 kontroller ve çalınan notalar hazır gelir. **YENİDEN YÜKLE** ile uygulamayı kapatmadan denersin.
 
@@ -152,18 +163,18 @@ swift test
 
 ## Pad'ler
 
-Dört yüz: **DİZİ** (seçili sesin 16 adımı; her adımın altındaki noktalar o adımda çalan diğer sesleri
-gösterir, **BÜYÜK ↗** sequencer ekranını açar), **DAVUL** (her pad bir ses), **FX** (efekt üniteleri),
-**SAHNE** (sahneler ve kayıtlı anlar). Hot cue'lar pad'lerde değil, her deck'in kendi 1-8 düğmelerindedir: boş numara bulunduğun yeri
+Dört yüz: **SEQ** (seçili sesin 16 adımı; her adımın altındaki noktalar o adımda çalan diğer sesleri
+gösterir, **BIG ↗** sequencer ekranını açar), **DRUMS** (her pad bir ses), **FX** (efekt üniteleri),
+**STAGE** (sahneler ve kayıtlı anlar). Hot cue'lar pad'lerde değil, her deck'in kendi 1-8 düğmelerindedir: boş numara bulunduğun yeri
 kaydeder, dolu numara oraya atlar ve deck duruyorsa oradan çalmaya başlar.
 
 ### Davul kitleri
 
-DAVUL yüzündeki **KİT** menüsü on altı sesi birden değiştirir: Klasik, Derin, Sert, Minimal, Parlak,
-Metalik. Tek bir sesi değiştirmek için pad'e sağ tıkla (ya da DİZİ yüzünde ses adına bas) ve
-karakterini seç: Klasik, Derin, Parlak, Sert, Kısa, Metalik. Her karakter pad'in düz sesiyle aynı
+DRUMS yüzündeki **KIT** menüsü on altı sesi birden değiştirir: Classic, Deep, Hard, Minimal, Bright,
+Metallic. Tek bir sesi değiştirmek için pad'e sağ tıkla (ya da SEQ yüzünde ses adına bas) ve
+karakterini seç: Classic, Deep, Bright, Hard, Kısa, Metallic. Her karakter pad'in düz sesiyle aynı
 düzeye getirilir, yani kit değiştirmek dengeyi bozmaz. Kendi yüklediğin sesler yerinde kalır.
-Script'ten: `drums.kit('Sert')`, `drums.sound('hat', 'Metalik')`.
+Script'ten: `drums.kit('Hard')`, `drums.sound('hat', 'Metallic')`.
 
 ## Kitaplık
 
@@ -177,10 +188,10 @@ tondaki parçaların başında yeşil nokta olur, yakın tempolu parçaların BP
 
 ## Vuruş ızgarasını düzeltmek
 
-Analiz vuruşları yanlış yere koyduysa deck'teki **IZGARAYI DÜZELT**'e bas. Dalga formunu sürüklemek
+Analiz vuruşları yanlış yere koyduysa deck'teki **FIX GRID**'e bas. Dalga formunu sürüklemek
 artık parçayı değil çizgileri kaydırır ve her vuruş numarasını gösterir (sarı 1 ölçü başı).
-**1 BURADA** iğnenin durduğu yeri ölçü başı yapar, **◀1 / 1▶** ölçü başını bir vuruş kaydırır,
-**BPM − / +** tempoyu 0,01 adımla düzeltir (iğnenin altındaki vuruş yerinde kalır), **SIFIRLA** analize
+**1 HERE** iğnenin durduğu yeri ölçü başı yapar, **◀1 / 1▶** ölçü başını bir vuruş kaydırır,
+**BPM − / +** tempoyu 0,01 adımla düzeltir (iğnenin altındaki vuruş yerinde kalır), **RESET** analize
 döner. Düzeltme parçayla birlikte saklanır.
 
 ## Blokları taşımak, boyutlandırmak ve görünümler
@@ -194,28 +205,28 @@ enstrüman girişi, sekmeler, dizi). Her blok her yere gidebilir ve boyutu deği
   üstüne ya da altına bırakınca oraya yerleşir; ortasına bırakınca ikisi yer değiştirir; ekranın en
   kenarına bırakınca boydan boya bir satır ya da sütun olur. Sürüklerken bloğun düşeceği yer sarı görünür.
 - **Menü:** aynı noktalara tıklayınca bloğun menüsü açılır: **Büyüt** (blok tüm alanı kaplar; üst çubuktaki
-  **↙ TÜM BLOKLAR** geri getirir), **Kapat**, **Varsayılan düzene dön**.
-- **+ BLOK:** bir blok kapalıyken üst çubukta çıkar ve kapatılanı geri getirir.
-- **Dizi:** DİZİ'ye basınca alt satırın yerine açılır, kapatınca alt satır geri gelir. Diziyi başka bir yere
+  **↙ ALL BLOCKS** geri getirir), **Kapat**, **Varsayılan düzene dön**.
+- **+ BLOCK:** bir blok kapalıyken üst çubukta çıkar ve kapatılanı geri getirir.
+- **Dizi:** SEQ'ye basınca alt satırın yerine açılır, kapatınca alt satır geri gelir. Diziyi başka bir yere
   taşırsan alt satır kendiliğinden yerine döner ve ikisi birlikte durur.
-- **GÖRÜNÜM:** kurduğun düzeni (yerler ve boyutlar) bir adla saklar, sonra tek tıkla geri getirir. Eski
+- **VIEW:** kurduğun düzeni (yerler ve boyutlar) bir adla saklar, sonra tek tıkla geri getirir. Eski
   sürümde kaydedilmiş görünümler de açılır.
 
 Düzen uygulama kapanıp açılınca korunur. Plan: `docs/plan-bloklar-enstrumanlar-outlar.md` (bu, A1 aşamasıdır).
 
 ## Eklentiler (Audio Unit ve VST3)
 
-**EKLENTİ** sekmesi bu Mac'te kurulu Audio Unit'leri (macOS'in kendi efekt ve enstrümanları dahil) ve
-VST3 eklentilerini listeler. En üstteki **ENSTRÜMAN** satırına bir eklenti seçersen klavye, arpej ve dizi
+**PLUG-INS** sekmesi bu Mac'te kurulu Audio Unit'leri (macOS'in kendi efekt ve enstrümanları dahil) ve
+VST3 eklentilerini listeler. En üstteki **INSTRUMENT** satırına bir eklenti seçersen klavye, arpej ve dizi
 Puls'un kendi synth'i yerine onu çalar. Altındaki satırlar her kanalın ve master'ın sesinin geçeceği efekt
-eklentisidir (kanalın EQ'sundan ve FX ünitelerinden önce). **PENCERE** eklentinin kendi ayar ekranını açar;
+eklentisidir (kanalın EQ'sundan ve FX ünitelerinden önce). **WINDOW** eklentinin kendi ayar ekranını açar;
 kendi ekranı olmayan bir VST3 için düğmeleri sade kaydırıcılar olarak gösterilir. Seçimler ve eklentilerin
 ayarları oturumla birlikte saklanır.
 
 VST3 eklentileri `/Library/Audio/Plug-Ins/VST3` ve `~/Library/Audio/Plug-Ins/VST3` klasörlerinde aranır
 (`PULS_VST3` ortam değişkeni bir klasör daha ekler). Her eklenti paketine ayrı bir yardımcı süreçte
 bakılır; bakılırken çöken ya da 20 saniyede yanıt vermeyen bir eklenti Puls'u kapatamaz, yalnızca
-"Açılamayan" diye adı yazılır. Bulunanlar paket değişene kadar hatırlanır; **YENİDEN TARA** hepsine
+"Açılamayan" diye adı yazılır. Bulunanlar paket değişene kadar hatırlanır; **RESCAN** hepsine
 yeniden bakar. Seçilen eklentinin kendisi Puls'un içinde çalışır.
 
 VST3 tarafı Steinberg'in VST3 SDK'sıyla (3.8.1, MIT lisansı, `Vendor/vst3`) yazıldı; köprü
@@ -251,7 +262,7 @@ kullanır; parçanın neresinde bas olduğu bir bakışta görülür. Çalınmı
 
 ## Kısa notlar
 
-- **V** tuşu ve SAHNE sekmesindeki düğme, kontrollerin arkasındaki görseli açıp kapatır.
+- **V** tuşu ve STAGE sekmesindeki düğme, kontrollerin arkasındaki görseli açıp kapatır.
 - **REPEAT** efekti: açtığın anda son çalınan dilimi yakalar ve kapatana kadar tekrar eder; TIME dilimin
   uzunluğu, AMOUNT ne kadar duyulacağı. Her efektin ne yaptığı, adının üstünde bekleyince yazar.
 

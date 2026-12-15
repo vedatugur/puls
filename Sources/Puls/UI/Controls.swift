@@ -18,7 +18,7 @@ enum Debug {
         guard fps else { return }
         let now = CACurrentMediaTime()
         if now - last >= 1 {
-            if last > 0 { print("dalga formu yenileme/sn \(updates - counted), ada taşıma \(moved)"); fflush(stdout) }
+            if last > 0 { print("waveform redraws/s \(updates - counted), island moves \(moved)"); fflush(stdout) }
             moved = 0
             counted = updates; last = now
         }
@@ -499,7 +499,7 @@ struct Knob: View {
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { param.frame = $0 }
             .onDisappear { param.frame = .zero; param.held = false }
             .modifier(Learnable(id: param.id))
-            .help("\(param.name): sürükle ya da üstünde iki parmakla kaydır. Shift ince ayar, çift tık varsayılan.")
+            .help("\(param.name): drag, or two-finger scroll over it. Shift for fine adjustment, double-click for the default.")
     }
 }
 
@@ -637,7 +637,7 @@ struct Pad: View {
             }
         })
         .accessibilityLabel("\(Registry.zoneName(trigger.zone)) \(trigger.name)")
-        .accessibilityValue(trigger.isOn ? "açık" : "kapalı")
+        .accessibilityValue(trigger.isOn ? "on" : "off")
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { trigger.frame = $0 }
         .onDisappear { trigger.frame = .zero }
         .modifier(Learnable(id: trigger.id))

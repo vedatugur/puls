@@ -32,9 +32,9 @@ final class PluginsModel {
     }
 
     private(set) var slots: [Slot] = [
-        Slot(id: "instrument", title: "ENSTRÜMAN", insert: nil),
+        Slot(id: "instrument", title: "INSTRUMENT", insert: nil),
         Slot(id: "a", title: "DECK A", insert: 0), Slot(id: "b", title: "DECK B", insert: 1),
-        Slot(id: "synth", title: "SYNTH", insert: 2), Slot(id: "input", title: "GİRİŞ", insert: 3),
+        Slot(id: "synth", title: "SYNTH", insert: 2), Slot(id: "input", title: "INPUT", insert: 3),
         Slot(id: "pad", title: "PAD", insert: 4), Slot(id: "master", title: "MASTER", insert: 5),
     ]
     @ObservationIgnored private var units: [String: PluginUnit] = [:]
@@ -81,7 +81,7 @@ final class PluginsModel {
         func finish(_ unit: PluginUnit?, _ problem: String) {
             guard let i = self.index(id) else { return }
             self.slots[i].loading = false
-            guard let unit else { self.slots[i].problem = "Açılamadı" + (problem.isEmpty ? "" : ": " + problem); return }
+            guard let unit else { self.slots[i].problem = "Could not open" + (problem.isEmpty ? "" : ": " + problem); return }
             unit.state = state
             unit.enabled = enabled
             self.units[id]?.closeWindow()
@@ -92,7 +92,7 @@ final class PluginsModel {
             self.app.saveSoon()
         }
         if info.format == .vst3 {
-            // A VST3 starts up on the main thread, as its makers expect; the screen shows "açılıyor…" first.
+            // A VST3 starts up on the main thread, as its makers expect; the screen shows "opening…" first.
             DispatchQueue.main.async {
                 do { finish(try PluginUnit(vst3: info, sampleRate: rate), "") } catch { finish(nil, error.localizedDescription) }
             }
@@ -151,7 +151,7 @@ final class PluginsModel {
                 if let path = s.path, let uid = s.uid, FileManager.default.fileExists(atPath: path) {
                     load(s.slot, PluginInfo(vst3: path, uid: uid, name: s.name, maker: "", instrument: slots[i].insert == nil), state: s.state, enabled: s.enabled)
                 } else {
-                    slots[i].problem = "\(s.name) bu Mac'te kurulu değil"
+                    slots[i].problem = "\(s.name) is not installed on this Mac"
                 }
                 continue
             }
@@ -159,7 +159,7 @@ final class PluginsModel {
             if let info = all.first(where: { $0.type == s.type && $0.subtype == s.subtype && $0.manufacturer == s.manufacturer }) {
                 load(s.slot, info, state: s.state, enabled: s.enabled)
             } else {
-                slots[i].problem = "\(s.name) bu Mac'te kurulu değil"
+                slots[i].problem = "\(s.name) is not installed on this Mac"
             }
         }
     }

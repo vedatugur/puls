@@ -242,9 +242,9 @@ final class SynthModel {
 
     static let presets: [Preset] = [
         Preset(name: "Init", waves: [0, 0], values: [:]),
-        Preset(name: "Analog Bas", waves: [0, 1], values: ["mix": 0.35, "semi": 0.25, "sub": 0.6, "cutoff": 0.32, "reso": 0.3, "env": 0.5, "fd": 0.45, "fs": 0.1, "as": 0.9, "ar": 0.25, "detune": 0.1]),
+        Preset(name: "Analog Bass", waves: [0, 1], values: ["mix": 0.35, "semi": 0.25, "sub": 0.6, "cutoff": 0.32, "reso": 0.3, "env": 0.5, "fd": 0.45, "fs": 0.1, "as": 0.9, "ar": 0.25, "detune": 0.1]),
         Preset(name: "Acid", waves: [0, 0], values: ["mix": 0, "sub": 0, "cutoff": 0.3, "reso": 0.82, "env": 0.62, "fd": 0.4, "fs": 0.05, "as": 1, "ar": 0.2, "glide": 0.3, "key": 0.3]),
-        Preset(name: "Süper Lead", waves: [0, 0], values: ["unison": 1, "spread": 0.6, "detune": 0.3, "cutoff": 0.72, "reso": 0.15, "env": 0.2, "as": 0.85, "ar": 0.45, "sub": 0.15, "lfoPitch": 0.08]),
+        Preset(name: "Super Lead", waves: [0, 0], values: ["unison": 1, "spread": 0.6, "detune": 0.3, "cutoff": 0.72, "reso": 0.15, "env": 0.2, "as": 0.85, "ar": 0.45, "sub": 0.15, "lfoPitch": 0.08]),
         Preset(name: "Pad", waves: [0, 2], values: ["unison": 0.5, "spread": 0.55, "detune": 0.4, "cutoff": 0.45, "reso": 0.1, "env": 0.3, "fa": 0.7, "fd": 0.7, "fs": 0.6, "aa": 0.65, "as": 0.9, "ar": 0.75, "sub": 0.2, "lfoCut": 0.12, "lfoRate": 0.3]),
         Preset(name: "Pluck", waves: [1, 0], values: ["cutoff": 0.38, "reso": 0.35, "env": 0.7, "fd": 0.38, "fs": 0, "ad": 0.45, "as": 0, "ar": 0.4, "sub": 0.1, "detune": 0.2]),
         Preset(name: "Org", waves: [3, 2], values: ["semi": 0.75, "mix": 0.4, "cutoff": 0.8, "env": 0, "as": 1, "ar": 0.2, "sub": 0.4, "reso": 0]),
@@ -314,7 +314,7 @@ final class AppModel {
     static let shared = AppModel()
 
     enum Tab: String, CaseIterable {
-        case library = "KİTAPLIK", stage = "SAHNE", code = "KOD", plugins = "EKLENTİ", midi = "MIDI", settings = "AYAR"
+        case library = "LIBRARY", stage = "STAGE", code = "CODE", plugins = "PLUG-INS", midi = "MIDI", settings = "SETTINGS"
     }
 
     @ObservationIgnored let mixer: Mixer
@@ -388,7 +388,7 @@ final class AppModel {
         input = InputModel(strip: m.input)
         pads = PadsModel(drums: m.drums)
         crossfader = Param("mixer.xfader", "CROSSFADER", .mixer, 0.5, bipolar: true, text: { v in
-            abs(v - 0.5) < 0.01 ? "ORTA" : (v < 0.5 ? "A \(Int((0.5 - v) * 200))" : "B \(Int((v - 0.5) * 200))")
+            abs(v - 0.5) < 0.01 ? "CENTRE" : (v < 0.5 ? "A \(Int((0.5 - v) * 200))" : "B \(Int((v - 0.5) * 200))")
         }) { m.crossfader = $0 }
         master = Param("master.volume", "MASTER", .master, 0.8) { m.master = $0 }
         cueMix = Param("master.cueMix", "CUE MIX", .master, 0.5, bipolar: true) { m.cueMix = $0 }
@@ -397,14 +397,14 @@ final class AppModel {
         sceneButtons = (0..<StageModel.sceneNames.count).map { i in
             Trigger("stage.scene\(i + 1)", StageModel.sceneNames[i], .stage) { [unowned self] in self.stage.scene = i; self.saveSoon() }
         }
-        hideUI = Trigger("stage.hideUI", "ARAYÜZÜ GİZLE", .stage) { [unowned self] in self.stage.uiVisible.toggle() }
-        backdropButton = Trigger("stage.backdrop", "ARKA GÖRSEL", .stage) { [unowned self] in
+        hideUI = Trigger("stage.hideUI", "HIDE CONTROLS", .stage) { [unowned self] in self.stage.uiVisible.toggle() }
+        backdropButton = Trigger("stage.backdrop", "BACKDROP", .stage) { [unowned self] in
             self.stage.backdrop.toggle()
             self.backdropButton.isOn = self.stage.backdrop
         }
         backdropButton.isOn = stage.backdrop
-        showButton = Trigger("show.run", "GÖSTERİ", .stage) { [unowned self] in self.toggleShow() }
-        tutorialButton = Trigger("show.tutorial", "ÖĞRETİCİ", .stage) { [unowned self] in self.toggleShow(DefaultScripts.tutorialName) }
+        showButton = Trigger("show.run", "SHOW", .stage) { [unowned self] in self.toggleShow() }
+        tutorialButton = Trigger("show.tutorial", "TUTORIAL", .stage) { [unowned self] in self.toggleShow(DefaultScripts.tutorialName) }
     }
 
     // MARK: Startup
@@ -464,7 +464,7 @@ final class AppModel {
         audioError = io.lastError ?? ""
         cueAvailable = io.cueAvailable
         let ms = Double(io.actualBuffer) / io.sampleRate * 1000
-        audioSummary = io.running ? "\(io.outputName) · \(Int(io.sampleRate / 1000)) kHz · \(io.actualBuffer) örnek (\(String(format: "%.1f", ms)) ms)" : "Ses kapalı"
+        audioSummary = io.running ? "\(io.outputName) · \(Int(io.sampleRate / 1000)) kHz · \(io.actualBuffer) samples (\(String(format: "%.1f", ms)) ms)" : "Audio off"
         if input.enabled && io.wantsInput { input.message = io.inputName }
     }
 
@@ -515,11 +515,11 @@ final class AppModel {
         case .notDetermined:
             AVCaptureDevice.requestAccess(for: .audio) { ok in
                 DispatchQueue.main.async {
-                    if ok { open() } else { self.input.message = "Mikrofon izni verilmedi" }
+                    if ok { open() } else { self.input.message = "Microphone access was not given" }
                 }
             }
         default:
-            input.message = "Sistem Ayarları › Gizlilik › Mikrofon'dan Puls'a izin ver"
+            input.message = "Allow Puls in System Settings › Privacy › Microphone"
         }
     }
 
@@ -529,11 +529,11 @@ final class AppModel {
         if mixer.recorder.recording {
             mixer.recorder.stop()
             recording = false
-            tutor.show("Kayıt bitti: Müzik › Puls › " + (recordPath as NSString).lastPathComponent, target: "master.rec", seconds: 6)
+            tutor.show("Recording finished: Music › Puls › " + (recordPath as NSString).lastPathComponent, target: "master.rec", seconds: 6)
         } else if let url = try? mixer.recorder.start(sampleRate: io.sampleRate) {
             recordPath = url.path
             recording = true
-            tutor.show("Kayıt başladı: çıkan her ses kaydediliyor. Bitirmek için yine REC.", target: "master.rec", seconds: 4)
+            tutor.show("Recording started: everything that comes out is being recorded. Press REC again to finish.", target: "master.rec", seconds: 4)
         }
         record.isOn = recording
     }

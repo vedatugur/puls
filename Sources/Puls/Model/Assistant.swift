@@ -35,18 +35,18 @@ final class Assistant {
         process?.terminate()
         process = nil
         busy = false
-        status = "Vazgeçildi"
+        status = "Cancelled"
     }
 
     /// Sends the request. The answer is written to a new file under "ai/" and opened.
     func ask() {
         let request = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !busy, !request.isEmpty else { return }
-        call(request: request, rules: Assistant.instructions, waiting: "Claude yazıyor…") { text, seconds in
+        call(request: request, rules: Assistant.instructions, waiting: "Claude is writing…") { text, seconds in
             let code = Assistant.strip(text)
-            guard !code.isEmpty else { self.failed = true; self.status = "Claude boş cevap verdi"; return }
-            let name = self.app.scripts.write("// İstek: \(request.replacingOccurrences(of: "\n", with: " "))\n" + code + "\n", as: "ai/" + Assistant.slug(request))
-            self.status = String(format: "%@ hazır (%.0f sn). Oku, sonra ▶ ile başlat.", name + ".js", seconds)
+            guard !code.isEmpty else { self.failed = true; self.status = "Claude gave an empty answer"; return }
+            let name = self.app.scripts.write("// Request: \(request.replacingOccurrences(of: "\n", with: " "))\n" + code + "\n", as: "ai/" + Assistant.slug(request))
+            self.status = String(format: "%@ is ready (%.0f s). Read it, then start it with ▶.", name + ".js", seconds)
             self.prompt = ""
             self.options = []
             self.app.tab = .code
@@ -64,22 +64,22 @@ final class Assistant {
         var code: String
         /// Set when the code would not even start; the card says so instead of offering to play it.
         var problem: String?
-        var layer: String { "öneri: " + title }
+        var layer: String { "suggestion: " + title }
     }
 
     private(set) var options: [Option] = []
 
     /// Asks for three different next moves from where the surface stands now. What is typed in
-    /// the box, if anything, is taken as a direction ("daha karanlık", "pad'lerle bir şey").
+    /// the box, if anything, is taken as a direction ("darker", "something with the pads").
     func suggest() {
         let hint = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !busy else { return }
         let request = hint.isEmpty ? "Suggest what would fit next, from where the surface stands now." : "Suggest what would fit next. The performer's direction: " + hint
-        call(request: request, rules: Assistant.suggestInstructions, waiting: "Claude seçenek düşünüyor…") { text, seconds in
+        call(request: request, rules: Assistant.suggestInstructions, waiting: "Claude is thinking of options…") { text, seconds in
             let found = Assistant.options(in: text)
-            guard !found.isEmpty else { self.failed = true; self.status = "Claude'un cevabı okunamadı; yeniden dene."; return }
+            guard !found.isEmpty else { self.failed = true; self.status = "Claude's answer could not be read; try again."; return }
             self.options = found
-            self.status = String(format: "%d öneri (%.0f sn). 🎧 ile dinle, ▶ ile çal.", found.count, seconds)
+            self.status = String(format: "%d suggestions (%.0f s). Listen with 🎧, play with ▶.", found.count, seconds)
             self.app.tab = .code
         }
     }
@@ -92,9 +92,9 @@ final class Assistant {
 
     /// Keeps an option as a file, open in the editor, to change it or play it again later.
     func keep(_ option: Option) {
-        _ = app.scripts.write("// Öneri: \(option.title). \(option.what)\n" + option.code + "\n", as: "ai/" + Assistant.slug(option.title))
+        _ = app.scripts.write("// Suggestion: \(option.title). \(option.what)\n" + option.code + "\n", as: "ai/" + Assistant.slug(option.title))
         options = []
-        status = "Öneri dosya oldu; editörde açık."
+        status = "The suggestion is now a file, open in the editor."
     }
 
     func dismiss() { options = [] }
@@ -128,7 +128,7 @@ final class Assistant {
     private func call(request: String, rules: String, waiting: String, done: @escaping (String, Double) -> Void) {
         guard let tool = Assistant.locate() else {
             failed = true
-            status = "Claude Code bulunamadı. Terminalde `claude` çalışıyor olmalı."
+            status = "Claude Code was not found. `claude` has to work in a terminal."
             return
         }
         let system = rules + "\n\nAPI\n" + CodePanel.help + "\n\nCONTROLS (id = value now, 0..1)\n" + controls()
@@ -170,7 +170,7 @@ final class Assistant {
                       let text = json["result"] as? String, (json["is_error"] as? Bool) != true else {
                     self.failed = true
                     let detail = problem.isEmpty ? (String(data: output, encoding: .utf8) ?? "") : problem
-                    self.status = "Claude cevap vermedi: " + String(detail.trimmingCharacters(in: .whitespacesAndNewlines).prefix(160))
+                    self.status = "Claude did not answer: " + String(detail.trimmingCharacters(in: .whitespacesAndNewlines).prefix(160))
                     return
                 }
                 done(text, Date().timeIntervalSince(started))
@@ -210,7 +210,7 @@ final class Assistant {
     - Change only what the request needs. Move knobs with ramp() rather than jumps. Knob values run 0 to 1; \
     filters and EQ rest at 0.5.
     - Begin with one comment line saying what the script does. At the main moments call say('…') with a short \
-    caption in the performer's language, pointing at the control with { on: 'id' } when there is one.
+    caption in English, pointing at the control with { on: 'id' } when there is one.
     - Unless the request gives a length, make it 8 to 16 bars and end with done().
     - Put back what should go back (filters to 0.5, effects off) unless the request is for a lasting change.
     - Stay in the tempo and key of what is playing (see STATE). Use the control ids exactly as listed.
@@ -225,9 +225,9 @@ final class Assistant {
     Answer with one JSON object and nothing else, no Markdown and no code fence:
     {"options":[{"title":"…","what":"…","touches":"…","code":"…"},{…},{…}]}
 
-    - title: two to four words, in the performer's language (Turkish unless the direction is in another language).
+    - title: two to four words, in English.
     - what: one plain sentence saying what will be heard and seen. No jargon.
-    - touches: the parts it changes, a few of: deck, mixer, synth, klavye, pad, davul, efekt, sahne.
+    - touches: the parts it changes, a few of: deck, mixer, synth, keyboard, pads, drums, effects, stage.
     - code: a complete script, written by the rules below.
 
     The three must differ in kind, not in degree, and between them reach across the instrument: for example \
@@ -242,7 +242,7 @@ final class Assistant {
     - Never call clock.reset(). Do not load tracks or stop decks unless the direction asks for it.
     - Move knobs with ramp() rather than jumps. Knob values run 0 to 1; filters and EQ rest at 0.5.
     - Begin with one comment line saying what it does. At the main moments call say('…') with a short caption \
-    in the performer's language, pointing at the control with { on: 'id' } when there is one.
+    in English, pointing at the control with { on: 'id' } when there is one.
     - Make it 8 to 16 bars and end with done(). Put back what should go back (filters to 0.5, effects off) \
     unless the option is a lasting change of set-up, in which case say so in "what".
     - Use the control ids exactly as listed.

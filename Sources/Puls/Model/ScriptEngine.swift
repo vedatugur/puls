@@ -68,14 +68,14 @@ final class ScriptEngine {
             }
             let t = transport - run.origin
             run.pending = (source, run.origin + (t / 4).rounded(.up) * 4)
-            say("⏱ \(name): yeni hâli bir sonraki ölçüde devreye girecek")
+            say("⏱ \(name): the new version takes over on the next bar")
             return
         }
         queued.removeAll { $0.name == name }
         let busy = !runs.isEmpty || app.decks.contains { $0.deck.playing } || app.pads.running
         if onTheBar, busy {
             queued.append((source, name, ((transport + 0.02) / 4).rounded(.up) * 4))
-            say("⏱ \(name): bir sonraki ölçüde başlayacak")
+            say("⏱ \(name): starts on the next bar")
         } else {
             start(source, name: name, origin: transport)
         }
@@ -86,7 +86,7 @@ final class ScriptEngine {
         guard let run = runs[name] else { return }
         _ = run.ctx.objectForKeyedSubscript("__runStop")?.call(withArguments: [])
         finish(run)
-        say("■ \(name) durdu")
+        say("■ \(name) stopped")
     }
 
     func stopAll() {
@@ -110,7 +110,7 @@ final class ScriptEngine {
             let line = error.objectForKeyedSubscript("line")?.toInt32() ?? 0
             // The prelude sits above the user's code; report the line as they see it.
             let shown = max(0, Int(line) - ScriptPrelude.lineCount)
-            self.say("✕ \(name)\(shown > 0 ? ", satır \(shown)" : ""): \(error.toString() ?? "hata")")
+            self.say("✕ \(name)\(shown > 0 ? ", line \(shown)" : ""): \(error.toString() ?? "error")")
             run?.threw = true
         }
         runs[name] = run
@@ -186,7 +186,7 @@ final class ScriptEngine {
 
         put("_log", { [weak self] (m: String) in self?.say("\(layer): \(m)") } as @convention(block) (String) -> Void)
         put("_set", { [weak self] (id: String, v: Double) -> Bool in
-            guard let p = params()[id] else { self?.say("? \(layer): bilinmeyen kontrol \(id)"); return true }
+            guard let p = params()[id] else { self?.say("? \(layer): unknown control \(id)"); return true }
             // The performer's hand is on it: leave it alone and say so, so a ramp can let go.
             if p.inHand { return false }
             p.set(Float(v))
@@ -195,7 +195,7 @@ final class ScriptEngine {
         put("_get", { (id: String) in Double(params()[id]?.value ?? 0) } as @convention(block) (String) -> Double)
         put("_reset", { (id: String) in params()[id]?.reset() } as @convention(block) (String) -> Void)
         put("_press", { [weak self] (id: String) in
-            if let t = triggers()[id] { t.press() } else { self?.say("? \(layer): bilinmeyen düğme \(id)") }
+            if let t = triggers()[id] { t.press() } else { self?.say("? \(layer): unknown control \(id)") }
         } as @convention(block) (String) -> Void)
         put("_release", { (id: String) in triggers()[id]?.release() } as @convention(block) (String) -> Void)
         put("_isOn", { (id: String) in triggers()[id]?.isOn ?? false } as @convention(block) (String) -> Bool)
@@ -283,16 +283,16 @@ final class ScriptEngine {
         put("_drumRun", { [weak self] (on: Bool) in self?.app.pads.setRunning(on) } as @convention(block) (Bool) -> Void)
         put("_drumClear", { [weak self] (pad: Double) in self?.app.pads.clear(pad < 0 ? nil : Int(pad)) } as @convention(block) (Double) -> Void)
         put("_drumNames", { () -> [String: Int] in DrumKit.aliases } as @convention(block) () -> [String: Int])
-        // Kits and characters by name, in any letter case: drums.kit('Sert'), drums.sound('hat', 'Metalik').
+        // Kits and characters by name, in any letter case: drums.kit('Hard'), drums.sound('hat', 'Metallic').
         put("_drumKit", { [weak self] (name: String) in
             guard let self else { return }
-            if let i = DrumKit.kits.firstIndex(where: { $0.name.lowercased() == name.lowercased() }) { self.app.pads.setKit(i) }
-            else { self.say("? \(layer): böyle bir davul kiti yok: \(name)") }
+            if let i = DrumKit.kits.firstIndex(where: { $0.name.lowercased() == DrumKit.plain(name) }) { self.app.pads.setKit(i) }
+            else { self.say("? \(layer): no such drum kit: \(name)") }
         } as @convention(block) (String) -> Void)
         put("_drumSound", { [weak self] (pad: Double, name: String) in
             guard let self, pad >= 0, pad < 16 else { return }
-            if let v = DrumKit.variants.firstIndex(where: { $0.lowercased() == name.lowercased() }) { self.app.pads.setVariant(Int(pad), v, audition: false) }
-            else { self.say("? \(layer): böyle bir ses karakteri yok: \(name)") }
+            if let v = DrumKit.variants.firstIndex(where: { $0.lowercased() == DrumKit.plain(name) }) { self.app.pads.setVariant(Int(pad), v, audition: false) }
+            else { self.say("? \(layer): no such sound character: \(name)") }
         } as @convention(block) (Double, String) -> Void)
         put("_padMode", { [weak self] (mode: String) in
             // Which face the pads show is the performer's screen: a file only changes it while it is allowed to guide.
@@ -305,14 +305,16 @@ final class ScriptEngine {
         put("_scene", { [weak self] (which: JSValue) in
             guard let self else { return }
             let scenes = StageRenderer.shared.scenes
-            let wanted = which.toString()?.uppercased() ?? ""
+            var wanted = which.toString()?.uppercased() ?? ""
+            // The scene called FLOW went by AKIŞ while the app was in Turkish.
+            if wanted == "AKIŞ" || wanted == "AKIS" { wanted = "FLOW" }
             let index = which.isNumber ? Int(which.toInt32()) : (scenes.firstIndex { $0.name.uppercased() == wanted } ?? -1)
-            guard index >= 0, index < max(scenes.count, self.app.sceneButtons.count) else { self.say("? \(layer): bilinmeyen sahne \(wanted)"); return }
+            guard index >= 0, index < max(scenes.count, self.app.sceneButtons.count) else { self.say("? \(layer): unknown scene \(wanted)"); return }
             if index < self.app.sceneButtons.count { self.app.sceneButtons[index].press() } else { self.app.stage.scene = index }
         } as @convention(block) (JSValue) -> Void)
         put("_recall", { [weak self] (name: String, beats: Double) in
             guard let self else { return }
-            if !self.app.snapshots.recall(name, beats: beats < 0 ? nil : beats) { self.say("? \(layer): ayar anı bulunamadı: \(name)") }
+            if !self.app.snapshots.recall(name, beats: beats < 0 ? nil : beats) { self.say("? \(layer): snapshot not found: \(name)") }
         } as @convention(block) (String, Double) -> Void)
         put("_save", { [weak self] (name: String) in _ = self?.app.snapshots.save(name) } as @convention(block) (String) -> Void)
         put("_forget", { [weak self] (name: String) in self?.app.snapshots.delete(name) } as @convention(block) (String) -> Void)
@@ -326,7 +328,7 @@ final class ScriptEngine {
         put("_layer", { [weak self] (name: String, on: Bool) in
             guard let self else { return }
             if on {
-                if let source = self.app.scripts.source(of: name) { self.run(source, name: name) } else { self.say("? \(layer): dosya yok: \(name)") }
+                if let source = self.app.scripts.source(of: name) { self.run(source, name: name) } else { self.say("? \(layer): no such file: \(name)") }
             } else if name != layer {
                 self.stop(name)
             }
@@ -337,7 +339,7 @@ final class ScriptEngine {
             guard let self, let u = self.unit(unit), let i = self.slotIndex(slot) else { return }
             let s = self.app.fx[u].slots[i]
             if !type.isEmpty {
-                guard let t = ScriptEngine.fxTypes[type.lowercased()] else { self.say("? \(layer): bilinmeyen efekt \(type)"); return }
+                guard let t = ScriptEngine.fxTypes[type.lowercased()] else { self.say("? \(layer): unknown effect \(type)"); return }
                 if s.type != t { s.setType(t, keepAmount: true) }
             }
             if amount >= 0 { s.amount.set(Float(amount)) }
@@ -378,19 +380,19 @@ final class ScriptEngine {
 
     private func unit(_ n: Double) -> Int? {
         let i = Int(n) - 1
-        if i < 0 || i >= app.fx.count { say("? efekt ünitesi yok: \(Int(n))"); return nil }
+        if i < 0 || i >= app.fx.count { say("? no such effect unit: \(Int(n))"); return nil }
         return i
     }
 
     private func slotIndex(_ n: Double) -> Int? {
         let i = Int(n) - 1
-        if i < 0 || i >= FXUnit.slotCount { say("? efekt yuvası yok: \(Int(n))"); return nil }
+        if i < 0 || i >= FXUnit.slotCount { say("? no such effect slot: \(Int(n))"); return nil }
         return i
     }
 
     private func channel(_ name: String) -> Int? {
         if let i = app.strips.firstIndex(where: { $0.name.lowercased() == name.lowercased() }) { return i }
-        say("? kanal yok: \(name)")
+        say("? no such channel: \(name)")
         return nil
     }
 
@@ -401,7 +403,7 @@ final class ScriptEngine {
         func tap(_ t: Trigger) { t.press(); t.release() }
         switch command {
         case "loadStem":
-            m.installStem(stem(arg > 0.5 ? 1 : 0), title: arg > 0.5 ? "Pad ve motif" : "Davul ve bas", bpm: ShowStems.bpm, kind: arg > 0.5 ? 1 : 0)
+            m.installStem(stem(arg > 0.5 ? 1 : 0), title: arg > 0.5 ? "Pad and motif" : "Drums and bass", bpm: ShowStems.bpm, kind: arg > 0.5 ? 1 : 0)
         case "play": if !d.playing { tap(m.play) }
         case "pause": if d.playing { tap(m.play) }
         case "isPlaying": return d.playing ? 1 : 0
@@ -428,7 +430,7 @@ final class ScriptEngine {
             if !m.sync { tap(m.syncButton) }
             d.phaseSyncRequest = true
         default:
-            say("? bilinmeyen deck komutu: \(command)")
+            say("? unknown deck command: \(command)")
         }
         return 0
     }
@@ -451,7 +453,7 @@ enum ScriptPrelude {
     function midi(n) {
       if (typeof n === 'number') return n;
       const m = /^([a-g])([#b]?)(-?\d+)$/i.exec(String(n).trim());
-      if (!m) { const v = Number(n); if (!isNaN(v)) return v; throw new Error('nota anlaşılmadı: ' + n); }
+      if (!m) { const v = Number(n); if (!isNaN(v)) return v; throw new Error('not a note: ' + n); }
       return 12 * (parseInt(m[3]) + 1) + __names[m[1].toLowerCase()] + (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0);
     }
     let __now = 0, __last = -1, __order = 0, __stop = null;
@@ -580,7 +582,7 @@ enum ScriptPrelude {
         for (let i = 0; i < n; i++) _drumStep(p, i, i < s.length && s[i] !== '.' && s[i] !== '-' ? (s[i] === 'X' ? 127 : 100) : 0, n);
       },
       run: on => _drumRun(on !== false),
-      /// A ready-made kit, or another character for one sound: drums.kit('Sert'), drums.sound('hat', 'Metalik').
+      /// A ready-made kit, or another character for one sound: drums.kit('Hard'), drums.sound('hat', 'Metallic').
       kit: name => _drumKit(String(name)),
       sound: (name, character) => _drumSound(__pad(name), String(character)),
       clear: name => _drumClear(name === undefined ? -1 : __pad(name)),

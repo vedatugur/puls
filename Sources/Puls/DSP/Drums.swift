@@ -16,7 +16,11 @@ enum DrumKit {
     static func family(_ pad: Int) -> Int { pad / 4 }
 
     /// The characters every sound comes in. A kit is a choice of one for each pad.
-    static let variants = ["Klasik", "Derin", "Parlak", "Sert", "Kısa", "Metalik"]
+    static let variants = ["Classic", "Deep", "Bright", "Hard", "Short", "Metallic"]
+    /// The names these went by while the app was in Turkish: files written then still say them.
+    static let oldNames = ["klasik": "classic", "derin": "deep", "parlak": "bright", "sert": "hard", "kısa": "short", "kisa": "short", "metalik": "metallic"]
+    /// A kit's or a character's name as a file may write it, in any letter case and in either language.
+    static func plain(_ name: String) -> String { let n = name.lowercased(); return oldNames[n] ?? n }
 
     /// How a character bends a sound: pitch, how long it rings, how hard it is driven, how much
     /// noise it carries, how bright it is, and how much metallic ring is mixed in.
@@ -35,12 +39,12 @@ enum DrumKit {
 
     /// Ready-made kits: a name and the character of each of the sixteen pads.
     static let kits: [(name: String, hint: String, pads: [Int])] = [
-        ("Klasik", "Dengeli, her işe uyan", [Int](repeating: 0, count: 16)),
-        ("Derin", "Alçak ve uzun: deep house", [1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 0, 1, 0, 1, 1, 1]),
-        ("Sert", "Basılmış ve gürültülü: techno", [3, 3, 3, 0, 3, 3, 3, 3, 3, 3, 3, 2, 5, 5, 5, 5]),
-        ("Minimal", "Kısa ve kuru", [Int](repeating: 4, count: 16)),
-        ("Parlak", "Tiz ve canlı: electro", [0, 2, 0, 0, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2]),
-        ("Metalik", "Çınlayan ziller ve perküsyon", [0, 3, 0, 0, 2, 0, 5, 5, 5, 5, 5, 2, 5, 5, 5, 5]),
+        ("Classic", "Balanced, fits anything", [Int](repeating: 0, count: 16)),
+        ("Deep", "Low and long: deep house", [1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 0, 1, 0, 1, 1, 1]),
+        ("Hard", "Pushed and noisy: techno", [3, 3, 3, 0, 3, 3, 3, 3, 3, 3, 3, 2, 5, 5, 5, 5]),
+        ("Minimal", "Short and dry", [Int](repeating: 4, count: 16)),
+        ("Bright", "Bright and lively: electro", [0, 2, 0, 0, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2]),
+        ("Metallic", "Ringing cymbals and percussion", [0, 3, 0, 0, 2, 0, 5, 5, 5, 5, 5, 2, 5, 5, 5, 5]),
     ]
 
     static func render(_ pad: Int, sampleRate: Double) -> TrackBuffer { render(pad, variant: 0, sampleRate: sampleRate) }

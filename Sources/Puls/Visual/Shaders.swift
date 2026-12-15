@@ -168,7 +168,7 @@ enum Shaders {
     """#
 
     static let flow = #"""
-    // AKIŞ: ink carried by a slow current. Every control and note drops colour into it.
+    // FLOW: ink carried by a slow current. Every control and note drops colour into it.
     float4 scene(SCENE_ARGS) {
         float aspect = u.rt.x / u.rt.y;
         float bass = u.audio.x, mid = u.audio.y, high = u.audio.z, kick = u.beat.w;
@@ -305,17 +305,17 @@ enum Shaders {
 
     /// A starting point written into the user's Scenes folder.
     static let template = #"""
-    // Kendi sahnen. Bu dosyayı düzenle, Puls'ta SAHNE sekmesinden "Yeniden yükle"ye bas.
+    // Your own scene. Edit this file, then press RELOAD in the STAGE tab of Puls.
     //
-    // Elindekiler:
-    //   uv            ekrandaki konum, 0..1, sol üst köşeden
-    //   p             ortalanmış konum, y -1..1
-    //   u.audio       bas, orta, tiz, seviye
-    //   u.beat        vuruş fazı, ölçü fazı, bpm, kick
-    //   u.m0 / u.m1   makrolar: HUE WARP ZOOM DENSITY / GLOW SPEED TRAILS STROBE
-    //   u.spots[12]   oynatılan kontroller: x, y, sıcaklık, renk
-    //   u.ripA/ripB   kontrol olayları;  u.notes[16]  çalınan notalar
-    //   prev          bir önceki kare;  SPECTRUM(x), WAVE(x)  ses
+    // What you have:
+    //   uv            position on screen, 0..1, from the top left
+    //   p             centred position, y -1..1
+    //   u.audio       bass, mid, high, level
+    //   u.beat        beat phase, bar phase, bpm, kick
+    //   u.m0 / u.m1   macros: HUE WARP ZOOM DENSITY / GLOW SPEED TRAILS STROBE
+    //   u.spots[12]   controls being moved: x, y, heat, colour
+    //   u.ripA/ripB   control events;  u.notes[16]  notes being played
+    //   prev          the frame before;  SPECTRUM(x), WAVE(x)  the sound
     float4 scene(SCENE_ARGS) {
         float aspect = u.rt.x / u.rt.y;
         float3 col = hsv(u.m0.x + length(p) * 0.3 - u.rt.z * 0.05, 0.8, 1.0) * SPECTRUM(length(p) * 0.5) * 0.8;

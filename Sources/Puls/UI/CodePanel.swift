@@ -93,52 +93,52 @@ struct CodePanel: View {
     @State private var showHelp = false
 
     static let help = """
-    ZAMAN (vuruşla; bir ölçü 4 vuruş; 0 = dosyanın başladığı ölçü çizgisi)
-      at(vuruş, () => { … })          o vuruşta bir kez çalıştır
-      ramp(id, baş, son, v0, v1)      bir kontrolü iki vuruş arasında kaydır
-      every(vuruş, i => { … })        her N vuruşta bir çalıştır
+    TIME (in beats; a bar is 4 beats; 0 = the bar line the file starts on)
+      at(beat, () => { … })           run once at that beat
+      ramp(id, from, to, v0, v1)      glide a control between two beats
+      every(beats, i => { … })        run every N beats
       now()   bpm(124)   done()   onStop(() => { … })
 
-    KONTROLLER (id'ler için: log(controls()))
+    CONTROLS (for the ids: log(controls()))
       set('mixer.a.filter', 0.5)   get(id)   reset(id)
       tap('deckA.play')   press(id)   release(id)   want(id, true)
-      scene('NEON')   recall('ad', { over: 4 })   snapshot.save('ad')
+      scene('NEON')   recall('name', { over: 4 })   snapshot.save('name')
 
-    ANLATIM
-      say('Filtreyi açıyorum', { on: 'mixer.a.filter', for: 8 })   title('Bölüm adı')
+    CAPTIONS
+      say('Opening the filter', { on: 'mixer.a.filter', for: 8 })   title('Name of the part')
 
-    KATMANLAR
-      layer('davul', true)   layer('davul', false)     başka bir dosyayı başlat ya da durdur
+    LAYERS
+      layer('drums', true)   layer('drums', false)     start or stop another file
 
     SYNTH
       synth.note('a3', { at: 8, length: 1 })
-      synth.seq('a3 c4 [e4 g4] ~', { cycle: 4, name: 'bas' })   synth.stop('bas')
+      synth.seq('a3 c4 [e4 g4] ~', { cycle: 4, name: 'bass' })   synth.stop('bass')
       synth.chord(['a3','c4','e4'])   synth.arp(true)   synth.latch(true)
       synth.arpSet({ mode: 'updown', rate: '1/16', octaves: 2 })
       synth.patch({ reso: 0.4, env: 0.5 }, ['saw','sqr'])   synth.allOff()
 
-    DAVUL (kick kick2 bass sub snare clap snare2 perc tom1 tom2 rim shaker crash ride oh hat)
+    DRUMS (kick kick2 bass sub snare clap snare2 perc tom1 tom2 rim shaker crash ride oh hat)
       drums.seq('kick*4, ~ clap ~ clap, hat*8', { cycle: 4 })   drums.stop()
       drums.hit('crash', { at: 16 })
       drums.steps('kick', 'x...x...x...x...')   drums.run(true)   drums.clear()
-      drums.mode('steps')     pad'lerin ekrandaki modu: drum, fx, stage, steps
-      drums.kit('Sert')       kitler: Klasik Derin Sert Minimal Parlak Metalik
-      drums.sound('hat', 'Metalik')   tek bir sesin karakteri: Klasik Derin Parlak Sert Kısa Metalik
+      drums.mode('steps')     the face the pads show: drum, fx, stage, steps
+      drums.kit('Hard')       kits: Classic Deep Hard Minimal Bright Metallic
+      drums.sound('hat', 'Metallic')   one sound's character: Classic Deep Bright Hard Short Metallic
 
-    DİZİ (A B C D desenleri; her birinde davul satırları ve synth notaları; 1, 2 ya da 4 ölçü)
+    SEQUENCER (patterns A B C D; each has drum lanes and synth notes; 1, 2 or 4 bars)
       seq.pattern('B')   seq.bars(2)   seq.run(true)   seq.show(true)
-      seq.line('a2 _ ~ a2 ~ g2 _ _  e2 ~ ~ e2 ~ g2 ~ ~')    her hücre 1/16; _ uzatır, ~ susar, a2,e3 akor
-      seq.note('a2', 0, 2)   seq.clearNotes()        drums.steps satırları ekrandaki desene yazar
+      seq.line('a2 _ ~ a2 ~ g2 _ _  e2 ~ ~ e2 ~ g2 ~ ~')    each cell is 1/16; _ holds, ~ rests, a2,e3 is a chord
+      seq.note('a2', 0, 2)   seq.clearNotes()        drums.steps lines write into the pattern on screen
 
-    DESEN YAZIMI
-      boşluk: adımlar   ~ sus   a3*2 tekrar   [a b] sıkıştır   <a b> sırayla   , katman
+    PATTERN WRITING
+      space: steps   ~ rest   a3*2 repeat   [a b] squeeze   <a b> take turns   , layer
 
-    DECK ve EFEKT
-      const A = deck('A')   A.play()  A.pause()  A.seek(vuruş)  A.beat()
+    DECKS and EFFECTS
+      const A = deck('A')   A.play()  A.pause()  A.seek(beat)  A.beat()
       A.sync(true)  A.loopBeats(4)  A.loop(true)  A.halve()  A.cue(1)  A.setCue(1, 32)  A.alignTo(B)
-      A.load('~/Music/parca.mp3')   A.loadStem('drums')
-      fx(1).slot(2, { type: 'delay', amount: 0.4, param: 0.3, on: true })
-      fx(1).assign('synth', true)   fx(1).on(2, false)     kanallar: a b synth pad input
+      A.load('~/Music/track.mp3')   A.loadStem('drums')
+      fx(1).slot(2, { type: 'delay', amount: 0.4, param: 0.3, on: true })     types include pitch (param 0.5 = no shift)
+      fx(1).assign('synth', true)   fx(1).on(2, false)     channels: a b synth pad input
     """
 
     var body: some View {
@@ -180,22 +180,22 @@ struct CodePanel: View {
         @Bindable var ai = app.assistant
         return HStack(spacing: 5) {
             Text("✨").font(.system(size: 12))
-            TextField(ai.available ? "Claude'a söyle: “8 ölçülük yükseliş yap, sonunda drop”" : "Claude Code bu Mac'te bulunamadı", text: $ai.prompt)
+            TextField(ai.available ? "Tell Claude: “an 8-bar build with a drop at the end”" : "Claude Code was not found on this Mac", text: $ai.prompt)
                 .textFieldStyle(.plain).font(Theme.label(11)).foregroundStyle(Theme.text)
                 .disabled(!ai.available || ai.busy)
                 .onSubmit { ai.ask() }
                 .padding(.horizontal, 8).frame(height: 24)
                 .background(RoundedRectangle(cornerRadius: 6).fill(Theme.well))
-                .help("Ne istediğini yaz. Claude masanın şu anki durumuna bakıp bir performans dosyası yazar; dosya editörde açılır, sen başlatana kadar çalışmaz.")
+                .help("Write what you want. Claude looks at the desk as it is now and writes a performance file; it opens in the editor and does not run until you start it.")
             if ai.busy {
                 ProgressView().controlSize(.small)
-                Chip(text: "VAZGEÇ") { ai.cancel() }
+                Chip(text: "CANCEL") { ai.cancel() }
             } else {
-                Chip(text: "YAZDIR", on: !ai.prompt.isEmpty, tint: Color(hue: 0.78, saturation: 0.6, brightness: 1)) { ai.ask() }
-                    .fixedSize().help("Yazdığını yapan tek bir dosya yazdırır; dosya editörde açılır.")
-                Chip(text: "ÖNER", tint: Color(hue: 0.78, saturation: 0.6, brightness: 1)) { ai.suggest() }
+                Chip(text: "WRITE", on: !ai.prompt.isEmpty, tint: Color(hue: 0.78, saturation: 0.6, brightness: 1)) { ai.ask() }
+                    .fixedSize().help("Has one file written that does what you typed; it opens in the editor.")
+                Chip(text: "SUGGEST", tint: Color(hue: 0.78, saturation: 0.6, brightness: 1)) { ai.suggest() }
                     .fixedSize().disabled(!ai.available)
-                    .help("Claude masanın şu anki hâline bakıp üç farklı seçenek önerir: ses ayarı, pad ve davul, klavye. Kutuya bir şey yazdıysan onu yön olarak alır. Her birini önce dinleyebilir, sonra çalabilirsin.")
+                    .help("Claude looks at the desk as it is now and suggests three different options: sound settings, pads and drums, keyboard. If you typed something in the box it takes that as the direction. You can listen to each first, then play it.")
             }
             if !ai.status.isEmpty {
                 Text(ai.status).font(Theme.label(9.5)).foregroundStyle(ai.failed ? Color.red : Theme.dim).lineLimit(1)
@@ -207,9 +207,9 @@ struct CodePanel: View {
 
     /// ANLAT: whether what plays may also show what it is doing on the screen.
     private var guideChip: some View {
-        Chip(text: "ANLAT", on: app.tutor.guiding, tint: Color.yellow) { app.tutor.guiding.toggle() }
+        Chip(text: "EXPLAIN", on: app.tutor.guiding, tint: Color.yellow) { app.tutor.guiding.toggle() }
             .fixedSize()
-            .help("Açık: çalan dosya ne yaptığını ekranda gösterir (altyazı, sarı çerçeve, sekme ve pad modu geçişi). Kapalı: yalnızca çalar, ekranına dokunmaz.")
+            .help("On: the playing file shows on screen what it is doing (captions, yellow frame, switching tabs and pad faces). Off: it only plays and leaves your screen alone.")
     }
 
     // MARK: Claude's suggestions
@@ -220,12 +220,12 @@ struct CodePanel: View {
         let violet = Color(hue: 0.78, saturation: 0.6, brightness: 1)
         return VStack(spacing: 5) {
             HStack(spacing: 6) {
-                Text("CLAUDE'UN ÖNERİLERİ").font(Theme.label(9)).foregroundStyle(violet)
+                Text("CLAUDE'S SUGGESTIONS").font(Theme.label(9)).foregroundStyle(violet)
                 if !preview.status.isEmpty { Text(preview.status).font(Theme.label(9)).foregroundStyle(Theme.dim).lineLimit(1) }
                 Spacer(minLength: 2)
                 guideChip
-                Chip(text: "YENİDEN") { ai.suggest() }.fixedSize().help("Aynı yönde üç yeni seçenek iste")
-                Chip(text: "KAPAT") { ai.dismiss() }.fixedSize().help("Önerileri kapat, editöre dön")
+                Chip(text: "AGAIN") { ai.suggest() }.fixedSize().help("Ask for three new options in the same direction")
+                Chip(text: "CLOSE") { ai.dismiss() }.fixedSize().help("Close the suggestions and go back to the editor")
             }
             .frame(height: 22)
             ForEach(ai.options) { option in
@@ -237,18 +237,18 @@ struct CodePanel: View {
                             Text(option.title).font(.system(size: 11.5, weight: .bold)).foregroundStyle(Theme.text).lineLimit(1)
                             Text(option.touches.uppercased()).font(Theme.label(8)).foregroundStyle(violet.opacity(0.9)).lineLimit(1)
                         }
-                        Text(option.problem.map { "Bu öneri çalışmaz: " + $0 } ?? option.what)
+                        Text(option.problem.map { "This suggestion does not run: " + $0 } ?? option.what)
                             .font(.system(size: 10)).foregroundStyle(option.problem == nil ? Theme.dim : Color.red)
                             .lineLimit(app.codeExpanded ? 3 : 2).fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 2)
                     if option.problem == nil {
                         Chip(text: listening ? (preview.busy ? "…" : "■ 🎧") : "🎧", on: listening) { preview.toggle(script: option.code, name: option.layer) }
-                            .frame(width: 34, height: 24).help("Yayına vermeden dinle: kulaklık çıkışı varsa oradan, yoksa ana çıkıştan")
-                        Chip(text: playing ? "■ DUR" : "▶ ÇAL", on: playing, tint: Zone.stage.color) { ai.play(option) }
-                            .frame(width: 50, height: 24).help("Bir sonraki ölçüde başlat; çalarken basarsan durur")
+                            .frame(width: 34, height: 24).help("Listen without putting it on air: on the headphone output if there is one, otherwise on the main output")
+                        Chip(text: playing ? "■ STOP" : "▶ PLAY", on: playing, tint: Zone.stage.color) { ai.play(option) }
+                            .frame(width: 50, height: 24).help("Start on the next bar; press while it plays to stop it")
                     }
-                    Chip(text: "DOSYA") { ai.keep(option) }.frame(width: 46, height: 24).help("Dosya olarak sakla ve editörde aç")
+                    Chip(text: "FILE") { ai.keep(option) }.frame(width: 46, height: 24).help("Keep it as a file and open it in the editor")
                 }
                 .padding(.horizontal, 8).padding(.vertical, 4)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -277,17 +277,17 @@ struct CodePanel: View {
             .padding(3)
             .background(RoundedRectangle(cornerRadius: 8).fill(Color.black.opacity(0.3)))
             HStack(spacing: 3) {
-                Chip(text: "+ YENİ") { files.create() }.fixedSize().help("Yeni bir performans dosyası aç")
+                Chip(text: "+ NEW") { files.create() }.fixedSize().help("Start a new performance file")
                 Menu {
-                    Button("Yeni klasör") { files.createFolder() }
+                    Button("New folder") { files.createFolder() }
                     Divider()
-                    Button("İçe aktar… (.js dosyaları, .json anlar)") { files.importFiles() }
-                    Button("Açık dosyayı dışa aktar…") { files.exportCurrent() }
+                    Button("Import… (.js files, .json snapshots)") { files.importFiles() }
+                    Button("Export the open file…") { files.exportCurrent() }
                     Divider()
-                    Button("Klasörü Finder'da göster") { files.reveal() }
-                } label: { MenuChip(text: "DOSYA") }
+                    Button("Show the folder in Finder") { files.reveal() }
+                } label: { MenuChip(text: "FILE") }
                     .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-                    .help("Klasör aç, içe ya da dışa aktar, dosyaları Finder'da göster")
+                    .help("New folder, import or export, show the files in Finder")
                 Spacer(minLength: 0)
             }
             .frame(height: 20)
@@ -304,7 +304,7 @@ struct CodePanel: View {
                     .background(RoundedRectangle(cornerRadius: 5).fill(running ? Zone.stage.color : Color.white.opacity(0.1)))
             }
             .buttonStyle(.plain)
-            .help(running ? "Bu katmanı durdur" : "Bu dosyayı katman olarak başlat: bir sonraki ölçüde girer")
+            .help(running ? "Stop this layer" : "Start this file as a layer: it comes in on the next bar")
             Text((name as NSString).lastPathComponent).font(Theme.mono(10)).lineLimit(1)
                 .foregroundStyle(open ? Theme.text : Theme.dim)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -314,8 +314,8 @@ struct CodePanel: View {
         .contentShape(Rectangle())
         .onTapGesture { files.open(name) }
         .contextMenu {
-            Button("Finder'da göster") { files.reveal() }
-            Button("Çöpe at", role: .destructive) { files.delete(name) }
+            Button("Show in Finder") { files.reveal() }
+            Button("Move to Trash", role: .destructive) { files.delete(name) }
         }
     }
 
@@ -325,7 +325,7 @@ struct CodePanel: View {
         let runningThis = engine.isRunning(files.current)
         return HStack(spacing: 4) {
             if app.codeExpanded {
-                Text(files.current.isEmpty ? "dosya seç" : files.current + ".js").font(Theme.mono(10.5)).foregroundStyle(Theme.text).lineLimit(1)
+                Text(files.current.isEmpty ? "pick a file" : files.current + ".js").font(Theme.mono(10.5)).foregroundStyle(Theme.text).lineLimit(1)
             }
             Spacer(minLength: 2)
             guideChip
@@ -336,32 +336,32 @@ struct CodePanel: View {
                         // the canvas for unchanged and never draws it again.
                         _ = timeline.date
                         let b = max(0, engine.beat(of: files.current))
-                        ctx.draw(ctx.resolve(Text("ölçü \(Int(b / 4) + 1)").font(Theme.mono(9.5)).foregroundStyle(Zone.stage.color)),
+                        ctx.draw(ctx.resolve(Text("bar \(Int(b / 4) + 1)").font(Theme.mono(9.5)).foregroundStyle(Zone.stage.color)),
                                  at: CGPoint(x: size.width, y: size.height / 2), anchor: .trailing)
                     }
                 } }
                 .frame(width: app.codeExpanded ? 56 : 44, height: 16)
             }
-            Chip(text: runningThis ? (app.codeExpanded ? "▶ ÇALIYOR" : "▶") : (app.codeExpanded ? "▶ BAŞLAT" : "▶ ÇAL"), on: runningThis, tint: Zone.stage.color) { files.run() }
+            Chip(text: runningThis ? (app.codeExpanded ? "▶ PLAYING" : "▶") : (app.codeExpanded ? "▶ RUN" : "▶ PLAY"), on: runningThis, tint: Zone.stage.color) { files.run() }
                 .fixedSize()
-                .help("Kaydet ve katman olarak başlat (⌘↩). Çalışıyorsa yeni hâli bir sonraki ölçüde devreye girer.")
-            Chip(text: "■") { engine.stop(files.current) }.help("Bu katmanı durdur")
-            Chip(text: files.dirty ? "KAYDET •" : "KAYDET") { CodePanel.save(app) }.fixedSize().help("Kaydet (⌘S)")
+                .help("Save and start as a layer (⌘↩). If it is running, the new version takes over on the next bar.")
+            Chip(text: "■") { engine.stop(files.current) }.help("Stop this layer")
+            Chip(text: files.dirty ? "SAVE •" : "SAVE") { CodePanel.save(app) }.fixedSize().help("Save (⌘S)")
             Chip(text: "🎧", on: app.preview.busy || app.preview.playing) { app.preview.toggle() }
-                .help("Ön dinle: bu dosyanın şu anki masada nasıl duyulacağını yayına vermeden dinle. 4 çıkışlı kart varsa kulaklıktan, yoksa ana çıkıştan çalar.")
+                .help("Pre-listen: hear how this file would sound on the desk as it is now, without putting it on air. It plays on the headphones with a 4-output card, otherwise on the main output.")
             // The small panel keeps only what a performance needs; the rest appears when it is opened large.
             if app.codeExpanded {
-                if files.hasDefault { Chip(text: "↺ İLK HÂLİ") { files.restoreDefault() }.fixedSize().help("Bu hazır dosyayı uygulamayla gelen ilk hâline döndür") }
-                Chip(text: "? YARDIM", on: showHelp) { showHelp.toggle() }.fixedSize()
-                    .help("Yazabileceklerinin listesi")
+                if files.hasDefault { Chip(text: "↺ ORIGINAL") { files.restoreDefault() }.fixedSize().help("Put this built-in file back to the way it came with the app") }
+                Chip(text: "? HELP", on: showHelp) { showHelp.toggle() }.fixedSize()
+                    .help("The list of what you can write")
                     .popover(isPresented: $showHelp, arrowEdge: .bottom) {
                         ScrollView { Text(CodePanel.help).font(Theme.mono(11)).textSelection(.enabled).padding(14) }
                             .frame(width: 620, height: 520)
                     }
             }
-            Chip(text: app.codeExpanded ? "PENCEREYİ KAPAT" : "↗", on: app.codeExpanded) { app.codeExpanded.toggle() }
+            Chip(text: app.codeExpanded ? "CLOSE WINDOW" : "↗", on: app.codeExpanded) { app.codeExpanded.toggle() }
                 .fixedSize()
-                .help(app.codeExpanded ? "Kodu sekmesine geri koy" : "Kodu kendi penceresinde aç: yazmak için geniş alan, ikinci ekrana da taşınır")
+                .help(app.codeExpanded ? "Put the code back in its tab" : "Open the code in its own window: more room to write, and it can go on a second screen")
         }
     }
 
@@ -374,23 +374,23 @@ struct CodePanel: View {
             if !engine.layers.isEmpty {
                 // The small tab has no room for the names; the list beside it already lights what plays.
                 if app.codeExpanded {
-                    Text("ÇALAN").font(Theme.label(8.5)).tracking(0.8).foregroundStyle(Theme.faint)
+                    Text("RUNNING").font(Theme.label(8.5)).tracking(0.8).foregroundStyle(Theme.faint)
                     Text(engine.layers.map { ($0 as NSString).lastPathComponent }.joined(separator: " + "))
                         .font(Theme.mono(9.5)).foregroundStyle(Zone.stage.color).lineLimit(1)
                 }
-                Chip(text: "DURDUR") { engine.stopAll(); app.tutor.clear() }.fixedSize().help("Çalan bütün katmanları durdur")
+                Chip(text: "STOP") { engine.stopAll(); app.tutor.clear() }.fixedSize().help("Stop all running layers")
                 Rectangle().fill(Theme.stroke).frame(width: 1)
             }
-            Text("ANLAR").font(Theme.label(8.5)).tracking(0.8).foregroundStyle(Theme.faint)
+            Text("SNAPSHOTS").font(Theme.label(8.5)).tracking(0.8).foregroundStyle(Theme.faint)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 4) {
                     ForEach(store.names, id: \.self) { name in
                         Chip(text: name, on: store.last == name, tint: Zone.stage.color) { store.recall(name) }
                             .contextMenu {
-                                Button("Üstüne kaydet") { store.save(name) }
-                                Button("Sil", role: .destructive) { store.delete(name) }
+                                Button("Save over it") { store.save(name) }
+                                Button("Delete", role: .destructive) { store.delete(name) }
                             }
-                            .help("Bu ayara geç. Sağ tık: üstüne kaydet ya da sil.")
+                            .help("Go to this snapshot. Right-click: save over it or delete it.")
                     }
                 }
             }
@@ -400,16 +400,16 @@ struct CodePanel: View {
                     .padding(.horizontal, 6).frame(width: 90, height: 22)
                     .background(RoundedRectangle(cornerRadius: 6).fill(Theme.well))
                     .onSubmit { if store.save(newName) { newName = ""; naming = false } }
-                Chip(text: "KAYDET") { if store.save(newName) { newName = ""; naming = false } }
+                Chip(text: "SAVE") { if store.save(newName) { newName = ""; naming = false } }
                 Chip(text: "✕") { naming = false }
             } else {
-                Chip(text: "+ AN") { naming = true }.help("Masanın şu anki hâlini ad vererek kaydet")
+                Chip(text: "+ SNAP") { naming = true }.help("Save the desk as it is now under a name")
             }
-            Text("GEÇİŞ").font(Theme.label(8.5)).tracking(0.8).foregroundStyle(Theme.faint)
+            Text("MORPH").font(Theme.label(8.5)).tracking(0.8).foregroundStyle(Theme.faint)
             Segments(options: ["0", "1", "2", "4", "8", "16"], selected: [0, 1, 2, 4, 8, 16].firstIndex(of: Int(store.morphBeats)) ?? 2, tint: .white) {
                 store.morphBeats = Double([0, 1, 2, 4, 8, 16][$0])
             }
-            .help("Bir ana kaç vuruşta geçilsin: 0 anında, 8 iki ölçüde kayarak")
+            .help("How many beats a change of snapshot takes: 0 at once, 8 gliding over two bars")
         }
     }
 

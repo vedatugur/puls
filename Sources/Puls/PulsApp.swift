@@ -10,10 +10,10 @@ struct PulsApp: App {
         if let i = args.firstIndex(of: "--vst3-scan"), i + 1 < args.count { exit(PluginCatalog.printVST3(args[i + 1])) }
         if let i = args.firstIndex(of: "--onsets"), i + 1 < args.count {
             // How many attacks key lock will protect in a file, and how long finding them takes.
-            guard let t = try? TrackLoader.load(url: URL(fileURLWithPath: args[i + 1]), sampleRate: 48000) else { print("okunamadı"); exit(1) }
+            guard let t = try? TrackLoader.load(url: URL(fileURLWithPath: args[i + 1]), sampleRate: 48000) else { print("could not be read"); exit(1) }
             let began = Date()
             t.findOnsets()
-            print(String(format: "%.1f dakikalık parça: %d vuruş başlangıcı (dakikada %.0f), bulması %.0f ms", t.duration / 60, t.onsetCount, Double(t.onsetCount) / (t.duration / 60), Date().timeIntervalSince(began) * 1000))
+            print(String(format: "%.1f minute track: %d attacks (%.0f a minute), found in %.0f ms", t.duration / 60, t.onsetCount, Double(t.onsetCount) / (t.duration / 60), Date().timeIntervalSince(began) * 1000))
             exit(0)
         }
         if args.contains("--selftest") { exit(SelfTest.run()) }
@@ -46,7 +46,7 @@ struct PulsApp: App {
             while app.assistant.busy { RunLoop.main.run(until: Date().addingTimeInterval(0.2)) }
             print(app.assistant.status)
             for o in app.assistant.options {
-                print("— \(o.title) [\(o.touches)] \(o.what)\n  \(o.code.count) karakter, \(o.problem.map { "HATA: " + $0 } ?? "yazım temiz")")
+                print("— \(o.title) [\(o.touches)] \(o.what)\n  \(o.code.count) characters, \(o.problem.map { "ERROR: " + $0 } ?? "syntax clean")")
             }
             if args.contains("--code") { for o in app.assistant.options { print("=====\n" + o.code) } }
             exit(app.assistant.failed || app.assistant.options.contains { $0.problem != nil } ? 1 : 0)
@@ -203,8 +203,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     let a = app.decks[0].deck, b = app.decks[1].deck
                     var e = (a.beatPhase(at: a.position) ?? 0) - (b.beatPhase(at: b.position) ?? 0)
                     if e > 0.5 { e -= 1 } else if e < -0.5 { e += 1 }
-                    print(String(format: "t=%2d  A %@ %.2f BPM sync %d   B %@ %.2f BPM sync %d   fark %+.3f vuruş   master %d", i,
-                                 a.playing ? "çalıyor" : "duruyor", a.effectiveBPM, a.sync ? 1 : 0, b.playing ? "çalıyor" : "duruyor", b.effectiveBPM, b.sync ? 1 : 0, e, app.mixer.masterDeck))
+                    print(String(format: "t=%2d  A %@ %.2f BPM sync %d   B %@ %.2f BPM sync %d   apart %+.3f beats   master %d", i,
+                                 a.playing ? "playing" : "stopped", a.effectiveBPM, a.sync ? 1 : 0, b.playing ? "playing" : "stopped", b.effectiveBPM, b.sync ? 1 : 0, e, app.mixer.masterDeck))
                     if i == 23 { exit(0) }
                 }
             }
@@ -251,7 +251,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if args.count == 1, !UserDefaults.standard.bool(forKey: "puls.welcomed") {
             UserDefaults.standard.set(true, forKey: "puls.welcomed")
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
-                AppModel.shared.tutor.show("İlk kez mi? ▶ ÖĞRETİCİ dört dakikada bütün masayı çalarak gösterir.", target: "show.tutorial", seconds: 9)
+                AppModel.shared.tutor.show("First time? ▶ TUTORIAL shows the whole desk in four minutes by playing it.", target: "show.tutorial", seconds: 9)
             }
         }
         // The search field would otherwise take the keyboard as the window opens, and the keys would type

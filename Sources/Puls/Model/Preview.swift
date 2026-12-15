@@ -126,7 +126,7 @@ final class Preview {
         try? data.write(to: stateURL, options: .atomic)
         try? FileManager.default.removeItem(at: outURL)
         busy = true
-        status = "Ön dinleme hazırlanıyor…"
+        status = "Preparing the pre-listen…"
         let rate = app.mixer.sr
         let p = Process()
         p.executableURL = URL(fileURLWithPath: exe)
@@ -142,10 +142,10 @@ final class Preview {
             } catch {}
             DispatchQueue.main.async {
                 self.busy = false
-                guard let track else { self.status = "Ön dinleme üretilemedi; dosyada hata olabilir."; self.subject = ""; return }
+                guard let track else { self.status = "The pre-listen could not be made; the file may have an error."; self.subject = ""; return }
                 self.app.mixer.playPreview(track)
                 self.playing = true
-                self.status = self.app.cueAvailable ? "Kulaklıkta çalıyor" : "Kulaklık çıkışı yok: ana çıkıştan çalıyor"
+                self.status = self.app.cueAvailable ? "Playing on the headphones" : "No headphone output: playing on the main output"
             }
         }
     }

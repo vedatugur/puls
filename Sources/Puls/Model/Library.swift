@@ -103,8 +103,8 @@ final class Library {
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = true
-        panel.prompt = "Ekle"
-        panel.message = "Müzik klasörünü seç"
+        panel.prompt = "Add"
+        panel.message = "Choose your music folder"
         guard panel.runModal() == .OK else { return }
         for url in panel.urls where !folders.contains(url) { folders.append(url) }
         rescan()

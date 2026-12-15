@@ -12,9 +12,9 @@ struct MIDIBinding: Codable, Identifiable, Equatable {
 
         var title: String {
             switch self {
-            case .absolute: "Mutlak"
-            case .relativeTwos: "Göreli (1 / 127)"
-            case .relativeOffset: "Göreli (65 / 63)"
+            case .absolute: "Absolute"
+            case .relativeTwos: "Relative (1 / 127)"
+            case .relativeOffset: "Relative (65 / 63)"
             }
         }
     }
@@ -26,7 +26,7 @@ struct MIDIBinding: Codable, Identifiable, Equatable {
     var mode: Mode = .absolute
 
     var id: String { "\(kind.rawValue)-\(channel)-\(number)" }
-    var source: String { "\(kind == .cc ? "CC" : "Nota") \(number) · Kanal \(channel + 1)" }
+    var source: String { "\(kind == .cc ? "CC" : "Nota") \(number) · Channel \(channel + 1)" }
 }
 
 /// Listens to every MIDI source. Unmapped notes play the synth; mapped controls move
@@ -150,13 +150,13 @@ final class MIDIManager {
         default: break
         }
         if isNoteOn || isCC {
-            let text = isCC ? "CC \(d1) = \(d2)" : "Nota \(d1)"
+            let text = isCC ? "CC \(d1) = \(d2)" : "Note \(d1)"
             DispatchQueue.main.async { self.lastMessage = text }
         }
     }
 
     private func learn(_ kind: MIDIBinding.Kind, _ channel: Int, _ number: Int, _ value: Int) {
-        lastMessage = kind == .cc ? "CC \(number) = \(value)" : "Nota \(number)"
+        lastMessage = kind == .cc ? "CC \(number) = \(value)" : "Note \(number)"
         guard let target = learnTarget else { return }
         var mode = MIDIBinding.Mode.absolute
         if let p = Registry.shared.params[target], p.onRelative != nil { mode = .relativeTwos }

@@ -160,14 +160,14 @@ final class Macro: Identifiable {
 /// Stage settings the user changes: which scene, how the screen is used, and the macro routing.
 @Observable
 final class StageModel {
-    static let sceneNames = ["NEON", "AKIŞ", "GEO"]
-    static let sceneHints = ["Lazer ve neon ışık", "Akışkan mürekkep", "Tek renk geometri"]
+    static let sceneNames = ["NEON", "FLOW", "GEO"]
+    static let sceneHints = ["Lasers and neon light", "Flowing ink", "One-colour geometry"]
 
     /// Signals a macro can follow, besides any knob or fader.
     static let signals: [(id: String, name: String)] = [
-        ("bass", "Bas"), ("mid", "Orta"), ("high", "Tiz"), ("level", "Ses seviyesi"), ("kick", "Kick"),
-        ("beat", "Vuruş"), ("bar", "Ölçü"), ("chA", "Deck A sesi"), ("chB", "Deck B sesi"),
-        ("chSynth", "Synth sesi"), ("chInput", "Giriş sesi"), ("notes", "Çalınan notalar"),
+        ("bass", "Bass"), ("mid", "Mid"), ("high", "High"), ("level", "Level"), ("kick", "Kick"),
+        ("beat", "Beat"), ("bar", "Bar"), ("chA", "Deck A sound"), ("chB", "Deck B sound"),
+        ("chSynth", "Synth sound"), ("chInput", "Input sound"), ("notes", "Notes played"),
     ]
 
     var scene = 0
@@ -175,7 +175,7 @@ final class StageModel {
     var autoBars = 0
     var uiVisible = true
     /// Whether the visuals are drawn behind the controls. Off, the controls sit on plain black;
-    /// the stage window and the full-screen stage (GİZLE) still show them.
+    /// the stage window and the full-screen stage (HIDE) still show them.
     var backdrop: Bool = UserDefaults.standard.object(forKey: "puls.backdrop") as? Bool ?? true {
         didSet { UserDefaults.standard.set(backdrop, forKey: "puls.backdrop") }
     }
@@ -186,17 +186,17 @@ final class StageModel {
 
     init() {
         macros = [
-            Macro(id: 0, name: "HUE", hint: "Renk kayması", def: 0, mods: [ModSlot(source: "mixer.xfader", amount: 0.3)]),
-            Macro(id: 1, name: "WARP", hint: "Bükülme", def: 0.3, mods: [ModSlot(source: "bass", amount: 0.5)]),
-            Macro(id: 2, name: "ZOOM", hint: "Yakınlık", def: 0.5, mods: [ModSlot(source: "kick", amount: 0.3)]),
-            Macro(id: 3, name: "DENSITY", hint: "Yoğunluk", def: 0.5, mods: [ModSlot(source: "high", amount: 0.3)]),
-            Macro(id: 4, name: "GLOW", hint: "Parlama", def: 0.5, mods: [ModSlot(source: "level", amount: 0.3)]),
-            Macro(id: 5, name: "SPEED", hint: "Hız", def: 0.5, mods: []),
-            Macro(id: 6, name: "TRAILS", hint: "İz bırakma", def: 0.6, mods: []),
-            Macro(id: 7, name: "STROBE", hint: "Vuruşta çakma", def: 0, mods: []),
+            Macro(id: 0, name: "HUE", hint: "Colour shift", def: 0, mods: [ModSlot(source: "mixer.xfader", amount: 0.3)]),
+            Macro(id: 1, name: "WARP", hint: "Warp", def: 0.3, mods: [ModSlot(source: "bass", amount: 0.5)]),
+            Macro(id: 2, name: "ZOOM", hint: "Zoom", def: 0.5, mods: [ModSlot(source: "kick", amount: 0.3)]),
+            Macro(id: 3, name: "DENSITY", hint: "Density", def: 0.5, mods: [ModSlot(source: "high", amount: 0.3)]),
+            Macro(id: 4, name: "GLOW", hint: "Glow", def: 0.5, mods: [ModSlot(source: "level", amount: 0.3)]),
+            Macro(id: 5, name: "SPEED", hint: "Speed", def: 0.5, mods: []),
+            Macro(id: 6, name: "TRAILS", hint: "Trails", def: 0.6, mods: []),
+            Macro(id: 7, name: "STROBE", hint: "Flash on the beat", def: 0, mods: []),
         ]
-        dim = Param("stage.dim", "ARKA PLAN", .stage, 0.5) { _ in }
-        bright = Param("stage.bright", "PARLAKLIK", .stage, 0.6) { _ in }
+        dim = Param("stage.dim", "DIM", .stage, 0.5) { _ in }
+        bright = Param("stage.bright", "BRIGHT", .stage, 0.6) { _ in }
     }
 
     static func signalName(_ id: String) -> String {

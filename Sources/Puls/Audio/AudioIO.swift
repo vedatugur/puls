@@ -133,7 +133,7 @@ final class AudioIO {
             if self.outputUID != nil { self.setDevice(self.engine.outputNode.audioUnit, outID) }
             AudioDevices.setBufferSize(outID, frames: self.bufferFrames)
             let hw = self.engine.outputNode.outputFormat(forBus: 0)
-            guard hw.sampleRate > 0, hw.channelCount > 0 else { failure = "Ses çıkışı bulunamadı"; return }
+            guard hw.sampleRate > 0, hw.channelCount > 0 else { failure = "No audio output found"; return }
             self.sampleRate = hw.sampleRate
             self.mixer.setSampleRate(hw.sampleRate)
 
@@ -184,13 +184,13 @@ final class AudioIO {
     private func attachInput(_ devices: [AudioDevice]) {
         let inID = devices.first(where: { $0.uid == inputUID && $0.inputs > 0 })?.id ?? AudioDevices.defaultDevice(input: true)
         guard let dev = devices.first(where: { $0.id == inID }), dev.inputs > 0 else {
-            inputName = "Giriş aygıtı yok"
+            inputName = "No input device"
             return
         }
         if inputUID != nil { setDevice(engine.inputNode.audioUnit, inID) }
         let fmt = engine.inputNode.outputFormat(forBus: 0)
         guard fmt.sampleRate > 0, fmt.channelCount > 0 else {
-            inputName = "Giriş aygıtı yok"
+            inputName = "No input device"
             return
         }
         inputName = dev.name

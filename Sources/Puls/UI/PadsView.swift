@@ -48,7 +48,7 @@ struct PadsView: View {
                         .help("On, a held pad strikes again and again in time with the tempo: drums and notes alike")
                     Menu {
                         ForEach(PadsModel.repeatNames.indices, id: \.self) { i in
-                            Button((pads.repeatRate == i ? "✓ " : "   ") + PadsModel.repeatNames[i]) { pads.setRepeat(rate: i); app.saveSoon() }
+                            Button((pads.repeatRate == i ? "✓ " : "   ") + PadsModel.repeatNames[i]) { pads.setRepeat(on: true, rate: i); app.saveSoon() }
                         }
                     } label: { MenuChip(text: PadsModel.repeatNames[pads.repeatRate]) }
                         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
@@ -266,8 +266,9 @@ struct PadsView: View {
             } else {
                 Chip(text: "REPEAT", on: pads.repeatOn, tint: Zone.pads.color) { pads.setRepeat(on: !pads.repeatOn) }
                     .help("On, a drum pad held down repeats in time with the tempo")
-                Segments(options: PadsModel.repeatNames, selected: pads.repeatRate, tint: .white) { pads.setRepeat(rate: $0) }
-                    .help("How fast it repeats")
+                // Picking a rate is asking for the repeat: it switches REPEAT on. While it is off no rate is lit.
+                Segments(options: PadsModel.repeatNames, selected: pads.repeatOn ? pads.repeatRate : -1, tint: .white) { pads.setRepeat(on: true, rate: $0); app.saveSoon() }
+                    .help("Hold a pad and it plays again at this rate, in time with the tempo. Picking a rate switches REPEAT on; REPEAT switches it off.")
             }
             }
         }
@@ -327,8 +328,8 @@ struct DrumsBlock: View {
                 HStack(spacing: 4) {
                     Pad(trigger: pads.run, label: pads.running ? "■ STOP" : "▶ PLAY").frame(width: 54)
                         .help("Run or stop the drum sequencer; it takes its tempo from the playing deck")
-                    Text(DrumKit.names[pads.selected] + " steps").font(Theme.label(9.5)).foregroundStyle(Theme.families[DrumKit.family(pads.selected)]).lineLimit(1)
-                    if pads.bars > 1 { StepBars(pads: pads) } else { Spacer(minLength: 0) }
+                    Text(DrumKit.names[pads.selected]).font(Theme.label(9.5)).foregroundStyle(Theme.families[DrumKit.family(pads.selected)]).lineLimit(1).fixedSize()
+                    if pads.bars > 1 { StepBars(pads: pads, compact: true) } else { Spacer(minLength: 0) }
                     Chip(text: "CLEAR") { pads.clear(pads.selected) }.fixedSize().help("Clear this sound's steps")
                     Chip(text: "BIG ↗", tint: Zone.pads.color) { app.seq.open = true }.fixedSize()
                         .help("See all the sounds and the synth notes on one screen: opens the sequencer")
@@ -440,18 +441,22 @@ struct DrumCell: View {
 /// the playhead is in wears a dot, and FOLLOW turns the pads with it.
 struct StepBars: View {
     let pads: PadsModel
+    /// In a tight row: no "BAR" word, and the dot of the playing bar is a rim instead of a character.
+    var compact = false
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 0.1)) { _ in
             let playing = pads.playingBar
             HStack(spacing: 3) {
-                Text("BAR").font(Theme.label(8.5)).foregroundStyle(Theme.faint)
+                if !compact { Text("BAR").font(Theme.label(8.5)).foregroundStyle(Theme.faint) }
                 ForEach(0..<pads.bars, id: \.self) { bar in
-                    Chip(text: (playing == bar ? "● " : "") + "\(bar + 1)", on: pads.stepBar == bar, tint: Zone.pads.color) {
+                    Chip(text: (playing == bar && !compact ? "● " : "") + "\(bar + 1)", on: pads.stepBar == bar, tint: Zone.pads.color) {
                         pads.shownBar = bar
                         pads.followBar = false
                     }
+                    .frame(width: compact ? 24 : nil)
                     .frame(minWidth: 24)
+                    .overlay(alignment: .bottom) { if compact, playing == bar { Capsule().fill(Color.white).frame(width: 12, height: 2).offset(y: 3) } }
                     .spot("pads.bar\(bar + 1)")
                     .help("Show bar \(bar + 1) on the pads. It stays there while the pattern plays; the dot is the bar playing now.")
                 }

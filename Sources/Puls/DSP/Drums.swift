@@ -118,11 +118,14 @@ enum DrumKit {
                 ph += (66 + 70 * expf(-time * 48)) / sr; ph2 += (105 + 60 * expf(-time * 48)) / sr
                 l = sinf(2 * .pi * ph) * expf(-time * 8.5) + sinf(2 * .pi * ph2) * 0.3 * expf(-time * 20)
                 l = fastTanh((l * 1.3 + lp.lowpass(noise.next()) * expf(-time * 260) * 0.9) * min(1, time / 0.0015)) * 0.85; r = l
-            case 9 where hand: // tabla-like: a ringing note on A whose overtones are in tune, as a tabla's are
-                let bend = 1 - 0.03 * expf(-time * 30)
-                ph += 220 * bend / sr; ph2 += 440 * bend / sr; ph3 += 660 * bend / sr
-                l = sinf(2 * .pi * ph) * 0.55 * expf(-time * 7) + sinf(2 * .pi * ph2) * 0.5 * expf(-time * 9) + sinf(2 * .pi * ph3) * 0.3 * expf(-time * 14)
-                l = (l + noise.next() * expf(-time * 500) * 0.35) * min(1, time / 0.001) * 0.7; r = l * 0.72
+            case 9 where hand: // an open tone on a hand drum's skin: the head's own overtones (not a chord), a
+                // pitch that settles as the skin does, and the slap of the palm in front of it
+                if i == 0 { hp.set(900, q: 0.8, sr: sr); lp.set(3400, q: 0.7, sr: sr) }
+                let bend = 1 + 0.16 * expf(-time * 55)
+                ph += 176 * bend / sr; ph2 += 176 * 1.59 * bend / sr; ph3 += 176 * 2.14 * bend / sr
+                let skin = sinf(2 * .pi * ph) * expf(-time * 11) + sinf(2 * .pi * ph2) * 0.38 * expf(-time * 22) + sinf(2 * .pi * ph3) * 0.2 * expf(-time * 34)
+                let slap = lp.lowpass(hp.highpass(noise.next())) * expf(-time * 190) * 0.8
+                l = fastTanh((skin * 1.15 + slap) * min(1, time / 0.0012)) * 0.8; r = l * 0.78
             case 10 where hand: // "ka": a dry slap with the fingertips
                 if i == 0 { hp.set(1900, q: 1.6, sr: sr); lp.set(5200, q: 0.8, sr: sr) }
                 ph += 820 / sr

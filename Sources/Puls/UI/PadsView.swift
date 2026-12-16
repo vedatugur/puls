@@ -50,12 +50,24 @@ struct PadsView: View {
                 PadPlayRow().frame(height: 32).spot("pads.play")
                 // One line that says what a press does here; beside it, the quick changes of the target in hand:
                 // the drums' four patterns, or an instrument's four kept moments.
-                HStack(spacing: 3) {
-                    Text(pads.mode.hint).font(.system(size: 9, weight: .medium)).foregroundStyle(Theme.dim).lineLimit(1).minimumScaleFactor(0.6)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    if pads.mode == .drum { GrooveSteps() } else if pads.mode == .notes { PadSnaps() }
+                if pads.mode == .notes {
+                    // On an instrument the line is its key: the root note and the scale, each a key of its
+                    // own that says what it is set to, and the four kept moments beside them.
+                    HStack(spacing: 4) {
+                        PadKey()
+                        Spacer(minLength: 0)
+                        PadSnaps()
+                    }
+                    .frame(height: 22)
+                    .help(pads.mode.hint)
+                } else {
+                    HStack(spacing: 3) {
+                        Text(pads.mode.hint).font(.system(size: 9, weight: .medium)).foregroundStyle(Theme.dim).lineLimit(1).minimumScaleFactor(0.6)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if pads.mode == .drum { GrooveSteps() }
+                    }
+                    .frame(height: 16)
                 }
-                .frame(height: 16)
             }
             // 3. The pads, with the octave beside them when they are notes and a strip to lean on.
             HStack(spacing: 5) {
@@ -618,6 +630,45 @@ struct TouchStrip: View {
             .simultaneousGesture(SpatialTapGesture().onEnded { tap in
                 set(min(1, max(least, Float(1 - tap.location.y / max(1, geo.size.height)))))
             })
+        }
+    }
+}
+
+/// The key the pads play in: the root note and the scale, side by side, each naming what it is set to.
+/// The root steps a semitone with its arrows; both open a list on a click.
+struct PadKey: View {
+    @Environment(AppModel.self) private var app
+
+    private func face(_ title: String, _ value: String) -> some View {
+        HStack(spacing: 4) {
+            Text(title).font(Theme.label(8)).foregroundStyle(Theme.faint)
+            Text(value + " ▾").font(Theme.label(10.5)).foregroundStyle(Theme.text).lineLimit(1).minimumScaleFactor(0.7)
+        }
+        .padding(.horizontal, 6).frame(maxHeight: .infinity)
+        .background(KeyFace()).contentShape(Rectangle())
+    }
+
+    var body: some View {
+        let pads = app.pads
+        HStack(spacing: 3) {
+            Chip(text: "‹") { pads.noteRoot = max(0, pads.noteRoot - 1); app.saveSoon() }.frame(width: 16)
+                .help("The key a semitone down")
+            Menu {
+                ForEach(0..<12, id: \.self) { n in
+                    Button(((pads.noteRoot % 12) == n ? "✓ " : "   ") + PadsModel.noteNames[n]) { pads.noteRoot = pads.noteRoot / 12 * 12 + n; app.saveSoon() }
+                }
+            } label: { face("KEY", PadsModel.noteNames[pads.noteRoot % 12]) }
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize(horizontal: true, vertical: false).spot("pads.root")
+                .help("The root note: the scale starts here, and the white pads are this note in every octave")
+            Chip(text: "›") { pads.noteRoot = min(108, pads.noteRoot + 1); app.saveSoon() }.frame(width: 16)
+                .help("The key a semitone up")
+            Menu {
+                ForEach(PadsModel.scales.indices, id: \.self) { i in
+                    Button((pads.noteScale == i ? "✓ " : "   ") + PadsModel.scales[i].name) { pads.noteScale = i; app.saveSoon() }
+                }
+            } label: { face("SCALE", PadsModel.scales[pads.noteScale].name) }
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize(horizontal: true, vertical: false).spot("pads.scale")
+                .help("The scale the pads climb: every pad is in key, so nothing sounds wrong")
         }
     }
 }

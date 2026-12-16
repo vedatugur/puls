@@ -187,6 +187,7 @@ final class PadsModel {
     /// The amounts the effects of a held pad had before the hand slid: they come back when it lets go.
     @ObservationIgnored private var slid: [Int: [(unit: Int, slot: Int, amount: Float)]] = [:]
     @ObservationIgnored private var repeater: DispatchSourceTimer?
+    @ObservationIgnored private var drumRepeater: DispatchSourceTimer?
     @ObservationIgnored private var seen = [Int](repeating: 0, count: DrumMachine.padCount)
     @ObservationIgnored private var struck = [Double](repeating: -10, count: DrumMachine.padCount)
     @ObservationIgnored private var app: AppModel { AppModel.shared }
@@ -366,6 +367,31 @@ final class PadsModel {
         app.seq.padPlayed(sound, velocity: hit)
         drums.held[sound] = UInt8(max(1, min(127, hit * 127)))
         selected = sound
+        if repeatOn { writeRepeats() }
+    }
+
+    /// REPEAT strikes a held drum again and again inside the sound engine. While the sequencer is
+    /// recording, those strikes are written to the pattern too, not only the first one: this follows
+    /// the same grid from here and writes each strike as it passes.
+    private func writeRepeats() {
+        guard drumRepeater == nil else { return }
+        let timer = DispatchSource.makeTimerSource(queue: .main)
+        var last = Int((app.mixer.transport / max(0.0625, drums.repeatBeats)).rounded(.down))
+        timer.schedule(deadline: .now() + 0.015, repeating: 0.015, leeway: .milliseconds(2))
+        timer.setEventHandler { [unowned self] in
+            let held = (0..<DrumMachine.padCount).filter { drums.held[$0] > 0 }
+            guard repeatOn, !held.isEmpty else { drumRepeater?.cancel(); drumRepeater = nil; return }
+            let period = max(0.0625, drums.repeatBeats)
+            let now = Int((app.mixer.transport / period).rounded(.down))
+            // After a jump of the transport there is nothing to catch up on.
+            if now < last || now > last + 8 { last = now; return }
+            while last < now {
+                last += 1
+                for pad in held { app.seq.padPlayed(pad, velocity: Float(drums.held[pad]) / 127, at: Double(last) * period) }
+            }
+        }
+        drumRepeater = timer
+        timer.resume()
     }
 
     private func release(_ physical: Int) {

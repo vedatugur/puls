@@ -645,6 +645,33 @@ enum UITest {
             steps.append { check("enstrüman silinince bloğu da gider", app.instrument(added) == nil && app.layout.frames.count == blocks, "\(app.layout.frames.count) blok") }
         }
 
+        // REPEAT while recording: a held drum's repeats are written to the pattern, not only its first strike.
+        do {
+            let pads = app.pads, drums = pads.drums
+            var saved: [UInt8] = [], wasRepeat = false, rate = 0
+            steps.append {
+                saved = (0..<16).map { drums.step(9, $0) }
+                for s in 0..<16 { drums.setStep(9, s, 0) }
+                wasRepeat = pads.repeatOn; rate = pads.repeatRate
+                pads.setRepeat(on: true, rate: 2)
+                pads.setRunning(true)
+                app.seq.recording = true
+            }
+            for _ in 0..<6 { steps.append {} }
+            steps.append { pads.drumTriggers[9].press() }
+            for _ in 0..<45 { steps.append {} }
+            steps.append {
+                pads.drumTriggers[9].release()
+                let written = (0..<16).filter { drums.step(9, $0) > 0 }.count
+                check("REPEAT ile tutulan pad'in tekrarları kayda yazılır", written >= 3, "\(written) adım yazıldı")
+                app.seq.recording = false
+                pads.setRunning(false)
+                pads.setRepeat(on: wasRepeat, rate: rate)
+                for s in 0..<16 { drums.setStep(9, s, saved[s]) }
+            }
+            for _ in 0..<4 { steps.append {} }
+        }
+
         // The drawer: the tabs leave the surface for a column at the right edge; shut, the blocks take
         // the whole width; docked, the tabs are a block again.
         do {

@@ -53,7 +53,7 @@ struct PadsView: View {
                 HStack(spacing: 3) {
                     Text(pads.mode.hint).font(.system(size: 9, weight: .medium)).foregroundStyle(Theme.dim).lineLimit(1).minimumScaleFactor(0.6)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    if pads.mode == .drum { PadPatterns() } else if pads.mode == .notes { PadSnaps() }
+                    if pads.mode == .notes { PadSnaps() }
                 }
                 .frame(height: 16)
             }
@@ -686,11 +686,11 @@ struct GrooveMenu: View {
         let pads = app.pads
         Menu {
             Text("Ready-made grooves")
-            ForEach(PadsModel.grooves.indices, id: \.self) { i in Button(PadsModel.grooves[i].name) { pads.applyGroove(i) } }
+            ForEach(PadsModel.grooves.indices, id: \.self) { i in Button((pads.grooveName.hasPrefix(PadsModel.grooves[i].name) ? "✓ " : "   ") + PadsModel.grooves[i].name) { pads.applyGroove(i) } }
             Divider()
             if pads.myGrooves.isEmpty { Text("Your own grooves appear here") } else {
                 Text("Yours")
-                ForEach(pads.myGrooves, id: \.name) { g in Button(g.name) { pads.applyMyGroove(g.name) } }
+                ForEach(pads.myGrooves, id: \.name) { g in Button((pads.grooveName.hasPrefix(g.name) ? "✓ " : "   ") + g.name) { pads.applyMyGroove(g.name) } }
             }
             Divider()
             Text("The groove that is playing")
@@ -717,7 +717,9 @@ struct GrooveMenu: View {
             // A key like its neighbours in the play row: its name, and under it what a click offers.
             VStack(alignment: .leading, spacing: 0) {
                 Text("GROOVE").font(Theme.label(10)).foregroundStyle(Theme.text).lineLimit(1).minimumScaleFactor(0.6)
-                Text("pick ▾").font(Theme.mono(9, .bold)).foregroundStyle(Theme.text).lineLimit(1).minimumScaleFactor(0.7)
+                // The groove the pattern was given; a star says its steps were changed by hand since.
+                let _ = pads.gridVersion
+                Text((pads.grooveName.isEmpty ? "pick" : pads.grooveName) + " ▾").font(Theme.mono(9, .bold)).foregroundStyle(pads.grooveName.isEmpty ? Theme.dim : Theme.text).lineLimit(1).minimumScaleFactor(0.5).truncationMode(.middle)
                     .padding(.horizontal, 5).frame(maxWidth: .infinity, alignment: .leading).frame(height: 14)
                     .background(RoundedRectangle(cornerRadius: 4).fill(Color.white.opacity(0.14)))
             }

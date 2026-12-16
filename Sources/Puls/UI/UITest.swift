@@ -945,6 +945,10 @@ enum UITest {
                 kept = (0..<DrumMachine.padCount).map { p in (0..<16).map { drums.step(p, $0) } }
                 mine = pads.myGrooves.count
                 pads.applyGroove(0)                                              // House
+                let named = pads.grooveName == "House"
+                pads.toggleStep(3); pads.toggleStep(3)
+                let starred = pads.grooveName == "House*"
+                check("seçilen yürüyüşün adı düğmede yazar; elle değişince yıldız alır", named && starred, "ad: \(named), yıldız: \(starred)")
                 let house = drums.step(0, 0) > 0 && drums.step(0, 4) > 0 && drums.step(5, 4) > 0 && drums.step(0, 1) == 0
                 pads.saveGroove("uitest groove")
                 pads.applyGroove(8)                                              // Four on the floor

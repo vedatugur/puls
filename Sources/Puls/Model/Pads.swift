@@ -154,6 +154,7 @@ final class PadsModel {
         var pattern = 0
         var off: [Bool] = []
         var grooves: [Groove] = []
+        var grooveNames: [String] = []
         var snaps: [String: [Snap?]] = [:]
         var memory: [String: Memory] = [:]
         var notes: [Int] = [], chords: [Int] = [], noteLevels: [Float] = [], drumLevels: [Float] = [], tints: [Int] = []
@@ -164,7 +165,7 @@ final class PadsModel {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             func get<T: Decodable>(_ key: CodingKeys, _ fallback: T) -> T { (try? c.decodeIfPresent(T.self, forKey: key)) ?? fallback }
             splitFX = get(.splitFX, false); latch = get(.latch, false); follow = get(.follow, false); drumsShown = get(.drumsShown, false); gate = get(.gate, 0.5)
-            drumForce = get(.drumForce, 1); noteForce = get(.noteForce, 1); memory = get(.memory, [:]); pattern = get(.pattern, 0); off = get(.off, []); grooves = get(.grooves, []); snaps = get(.snaps, [:])
+            drumForce = get(.drumForce, 1); noteForce = get(.noteForce, 1); memory = get(.memory, [:]); pattern = get(.pattern, 0); off = get(.off, []); grooves = get(.grooves, []); grooveNames = get(.grooveNames, []); snaps = get(.snaps, [:])
             notes = get(.notes, []); chords = get(.chords, []); noteLevels = get(.noteLevels, []); drumLevels = get(.drumLevels, []); tints = get(.tints, [])
         }
     }
@@ -173,7 +174,7 @@ final class PadsModel {
     var setup: Setup {
         get {
             var s = Setup()
-            s.splitFX = splitFX; s.latch = latch; s.follow = followBar; s.drumsShown = drumsShown; s.gate = noteGate; s.drumForce = drumForce; s.noteForce = noteForce; s.memory = memory; s.pattern = notePattern; s.off = drumOff; s.grooves = myGrooves; s.snaps = snaps
+            s.splitFX = splitFX; s.latch = latch; s.follow = followBar; s.drumsShown = drumsShown; s.gate = noteGate; s.drumForce = drumForce; s.noteForce = noteForce; s.memory = memory; s.pattern = notePattern; s.off = drumOff; s.grooves = myGrooves; s.grooveNames = grooveNames; s.snaps = snaps
             s.notes = padNote; s.chords = padChord; s.noteLevels = noteLevel; s.drumLevels = drumLevel; s.tints = drumTint
             return s
         }
@@ -182,6 +183,7 @@ final class PadsModel {
             drumForce = min(1, max(0.2, newValue.drumForce)); noteForce = min(1, max(0.2, newValue.noteForce)); memory = newValue.memory; notePattern = min(PadsModel.patterns.count, max(0, newValue.pattern))
             if newValue.off.count == 16 { drumOff = newValue.off }
             myGrooves = newValue.grooves; snaps = newValue.snaps
+            if newValue.grooveNames.count == DrumMachine.patternCount { grooveNames = newValue.grooveNames }
             if newValue.notes.count == 16 { padNote = newValue.notes.map { min(127, max(-1, $0)) } }
             if newValue.chords.count == 16 { padChord = newValue.chords.map { min(PadsModel.chords.count - 1, max(0, $0)) } }
             if newValue.noteLevels.count == 16 { noteLevel = newValue.noteLevels.map { min(1, max(0.1, $0)) } }
@@ -682,6 +684,7 @@ final class PadsModel {
         let lit = drums.step(selected, step) > 0
         guard on == nil || on != lit else { return }
         drums.setStep(selected, step, lit ? 0 : UInt8(max(40, min(127, velocity * 127))))
+        grooveEdited()
         gridVersion += 1
         app.saveSoon()
     }
@@ -700,6 +703,7 @@ final class PadsModel {
         let f = PadsModel.fills[index]
         app.seq.pushUndo()
         for s in 0..<drums.length(drums.editPattern) { drums.setStep(selected, s, s % f.every == f.at ? 100 : 0) }
+        grooveEdited()
         gridVersion += 1
         app.saveSoon()
     }
@@ -722,6 +726,13 @@ final class PadsModel {
     /// A groove the performer kept: the drum steps of a pattern, by pad.
     struct Groove: Codable { var name: String; var bars: Int; var cells: [[Int]] }
     var myGrooves: [Groove] = []
+    /// The groove each of the four patterns was given, to show on the key; empty when none was. A star
+    /// after the name says its steps were changed by hand since.
+    var grooveNames = [String](repeating: "", count: DrumMachine.patternCount)
+    var grooveName: String { grooveNames[min(max(0, drums.editPattern), grooveNames.count - 1)] }
+    private func nameGroove(_ name: String) { grooveNames[min(max(0, drums.editPattern), grooveNames.count - 1)] = name }
+    /// The steps were changed by hand: the pattern is no longer exactly the groove it was given.
+    private func grooveEdited() { let n = grooveName; if !n.isEmpty, !n.hasSuffix("*") { nameGroove(n + "*") } }
 
     /// Writes a ready-made groove over the drums of the pattern on the pads, in every bar. Undo brings back what was there.
     func applyGroove(_ index: Int) {
@@ -736,6 +747,7 @@ final class PadsModel {
                 if c != "." { drums.setStep(row.pad, s, c == "o" ? 70 : 105) }
             }
         }
+        nameGroove(PadsModel.grooves[index].name)
         gridVersion += 1
         app.saveSoon()
     }
@@ -748,6 +760,7 @@ final class PadsModel {
         let cells = (0..<DrumMachine.padCount).map { pad in (0..<length).map { Int(drums.step(pad, $0)) } }
         myGrooves.removeAll { $0.name == clean }
         myGrooves.append(Groove(name: clean, bars: max(1, length / DrumMachine.stepCount), cells: cells))
+        nameGroove(clean)
         app.saveSoon()
     }
 
@@ -759,6 +772,7 @@ final class PadsModel {
         for pad in 0..<DrumMachine.padCount {
             for s in 0..<length { drums.setStep(pad, s, UInt8(max(0, min(127, g.cells[pad].isEmpty ? 0 : g.cells[pad][s % g.cells[pad].count])))) }
         }
+        nameGroove(g.name)
         gridVersion += 1
         app.saveSoon()
     }
@@ -780,6 +794,12 @@ final class PadsModel {
                 let v: UInt8 = faster ? old[pad][(s * 2) % length] : (s % 2 == 0 && s / 2 < length ? old[pad][s / 2] : 0)
                 drums.setStep(pad, s, v)
             }
+        }
+        // The name says the pace it is played at now.
+        let base = grooveName.replacingOccurrences(of: " ×2", with: "").replacingOccurrences(of: " ÷2", with: "")
+        if !base.isEmpty {
+            let was = grooveName.hasSuffix(" ×2") ? 1 : (grooveName.hasSuffix(" ÷2") ? -1 : 0), now = was + (faster ? 1 : -1)
+            nameGroove(base + (now > 0 ? " ×2" : (now < 0 ? " ÷2" : "")))
         }
         gridVersion += 1
         app.saveSoon()
@@ -892,6 +912,7 @@ final class PadsModel {
         for p in 0..<DrumMachine.padCount where pad == nil || pad == p {
             for s in 0..<DrumMachine.maxSteps { drums.setStep(p, s, 0) }
         }
+        if pad == nil { nameGroove("") } else { grooveEdited() }
         gridVersion += 1
         app.saveSoon()
     }

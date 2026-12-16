@@ -246,7 +246,8 @@ basınca da çıkmaz. Kayıt (REC) yalnızca büyük sequencer'dadır.
 **Hazır yürüyüşler ve kayıtlı anlar.** Pad'in davul yüzündeki **GROOVE** düğmesi, ekrandaki desene bütün bir davul
 yürüyüşü yazar: hazır olanlar (House, Techno, Psy, Breakbeat, Boom bap, Half time, Dembow, Hand drums, Four on
 the floor) ya da senin "Keep this pattern as a groove of mine…" ile kaydettiklerin. **PATTERN A B C D**
-davulun dört deseni arasında geçer; onlar da pad'in davul yüzündedir, sequencer'ı açmak gerekmez.
+davulun dört deseni arasında geçer; şimdilik yalnızca büyük sequencer'dadır. GROOVE düğmesi seçili yürüyüşün
+adını yazar; adımlar elle değişince adın sonuna yıldız gelir, "×2" ve "÷2" iki kat hızlı ya da yavaş çaldığını söyler.
 Pad bir enstrümanı çalarken **1 2 3 4** o enstrümanın kayıtlı anlarıdır: tutulan notalar, REPEAT, dizi, GATE,
 kök nota ve gam. Boş yere basmak o anı kaydeder, dolu yere basmak ona geçer; **KEEP** menüsü üstüne yazar ya da
 boşaltır.

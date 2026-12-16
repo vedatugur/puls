@@ -281,6 +281,8 @@ struct Session: Codable {
     var seq: SeqState?
     var padMode = 0
     var padRepeat = 1
+    /// The repeat speed counted from one strike to the bar; `padRepeat` is the older count, from four.
+    var padRate: Int?
     var padNotes: [Int] = []
     var padSetup: PadsModel.Setup?
     var outs: [SavedOut] = []
@@ -333,6 +335,7 @@ struct Session: Codable {
         seq = try? c.decodeIfPresent(SeqState.self, forKey: .seq)
         padMode = get(.padMode, padMode)
         padRepeat = get(.padRepeat, padRepeat)
+        padRate = try? c.decodeIfPresent(Int.self, forKey: .padRate)
         padNotes = get(.padNotes, padNotes)
         padSetup = try? c.decodeIfPresent(PadsModel.Setup.self, forKey: .padSetup)
     }

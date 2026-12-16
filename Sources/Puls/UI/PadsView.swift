@@ -453,11 +453,14 @@ struct PadPlayRow: View {
 
     private func repeatKey(_ rate: String) -> some View {
         let pads = app.pads
-        return PlayKey(title: "REPEAT", value: pads.repeatOn ? "on" : "off", on: pads.repeatOn, count: PadsModel.repeatNames.count, index: pads.repeatRate, options: PadsModel.repeatNames) {
+        // On an instrument's notes REPEAT also offers sequences: a bar of sixteen steps played from the pad's note.
+        let notes = pads.mode == .notes || (pads.mode == .split && !pads.splitFX)
+        let choices = notes ? pads.repeatChoices : PadsModel.repeatNames
+        return PlayKey(title: "REPEAT", value: pads.repeatOn ? "on" : "off", on: pads.repeatOn, count: choices.count, index: notes ? pads.repeatChoice : pads.repeatRate, options: choices) {
             pads.setRepeat(on: !pads.repeatOn); app.saveSoon()
-        } pick: { pads.setRepeat(on: true, rate: $0); app.saveSoon() }
+        } pick: { if notes { pads.pickRepeat($0) } else { pads.setRepeat(on: true, rate: $0); app.saveSoon() } }
             .spot("pads.repeat")
-            .help("On, a held pad strikes again and again in time with the tempo. Click the key to switch it; click the value (1/4, 1/8, 1/16, 1/32) to pick the speed.")
+            .help("On, a held pad strikes again and again in time with the tempo. Click the key to switch it; click the value to pick the speed (1/4 … 1/32) or, on an instrument, a sequence: a bar of steps played from the pad's note (offbeat, gallop, rolling bass, octaves…).")
     }
 }
 
@@ -669,7 +672,21 @@ struct DrumsBlock: View {
                     Chip(text: app.seq.recording ? "● REC" : "○ REC", on: app.seq.recording, tint: .red) { app.seq.recording.toggle() }
                         .fixedSize().spot("drums.rec")
                         .help("Record what you play: while the sequencer runs, every pad you hit is written to the nearest 1/16 and keeps playing. Press again to stop writing; the pattern plays on until STOP. ⌘Z undoes the last pass.")
-                    Text(DrumKit.names[pads.selected]).font(Theme.label(9.5)).foregroundStyle(Theme.families[DrumKit.family(pads.selected)]).lineLimit(1).fixedSize()
+                    // The sound whose steps are below. Its menu writes a ready rhythm for it: so many strikes to the bar.
+                    Menu {
+                        Text(DrumKit.names[pads.selected] + ": write a rhythm")
+                        ForEach(PadsModel.fills.indices, id: \.self) { i in
+                            Button(PadsModel.fills[i].name) { pads.fill(i) }
+                        }
+                        Divider()
+                        Button("Clear " + DrumKit.names[pads.selected] + "'s steps") { app.seq.pushUndo(); pads.clear(pads.selected) }
+                        Button("Undo (⌘Z)") { app.seq.undo() }.disabled(!app.seq.canUndo)
+                    } label: {
+                        Text(DrumKit.names[pads.selected] + " ▾").font(Theme.label(9.5)).foregroundStyle(Theme.families[DrumKit.family(pads.selected)]).lineLimit(1).fixedSize()
+                            .padding(.horizontal, 5).frame(maxHeight: .infinity).background(KeyFace()).contentShape(Rectangle())
+                    }
+                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().spot("drums.fill")
+                    .help("The sound whose steps are shown. Click for a ready rhythm: 1, 2, 4, 8 or 16 strikes to the bar, the offbeat, or 2 and 4. It is written over the whole pattern; undo brings back what was there.")
                     if pads.bars > 1 { StepBars(pads: pads, compact: true) } else { Spacer(minLength: 0) }
                     Menu {
                         Button("Clear " + DrumKit.names[pads.selected] + "'s steps") { app.seq.pushUndo(); pads.clear(pads.selected) }

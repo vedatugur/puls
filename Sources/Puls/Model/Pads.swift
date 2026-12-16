@@ -78,8 +78,9 @@ final class PadsModel {
         }
     }
 
-    static let repeatBeats: [Double] = [1, 0.5, 0.25, 0.125]
-    static let repeatNames = ["1/4", "1/8", "1/16", "1/32"]
+    /// How often a held pad strikes again, said the way it is counted: strikes to the bar.
+    static let repeatBeats: [Double] = [4, 2, 1, 0.5, 0.25, 0.125]
+    static let repeatNames = ["1/bar", "2/bar", "4/bar", "8/bar", "16/bar", "32/bar"]
 
     var mode: Mode = .drum { didSet { if mode != oldValue, !switching { releaseAll() } } }
     /// The drum sound the step sequencer is editing.
@@ -103,6 +104,30 @@ final class PadsModel {
     /// The SPLIT face: the bottom two rows are drums; the top two are the instrument's notes, or effects.
     var splitFX = false
     /// LATCH: a note or an effect stays on when the pad is let go; pressing the pad again ends it.
+    /// A sequence for the notes in hand: instead of striking the same note again and again, REPEAT
+    /// plays a bar of sixteen steps from it. A step is how far above the pad's note it sounds, or a rest.
+    /// 0 is none: plain repeat at the chosen speed.
+    var notePattern = 0
+    static let patterns: [(name: String, steps: [Int?])] = [
+        ("Offbeat", [nil, nil, 0, nil, nil, nil, 0, nil, nil, nil, 0, nil, nil, nil, 0, nil]),
+        ("Gallop", [0, nil, 0, 0, 0, nil, 0, 0, 0, nil, 0, 0, 0, nil, 0, 0]),
+        ("Rolling bass", [nil, 0, 0, 0, nil, 0, 0, 0, nil, 0, 0, 0, nil, 0, 0, 0]),
+        ("Octaves", [0, nil, 12, nil, 0, nil, 12, nil, 0, nil, 12, nil, 0, nil, 12, nil]),
+        ("Octave run", [0, 0, 12, 0, 0, 12, 0, 12, 0, 0, 12, 0, 0, 12, 0, 12]),
+        ("Fifth and octave", [0, 7, 12, 7, 0, 7, 12, 7, 0, 7, 12, 7, 0, 7, 12, 7]),
+        ("Bass line", [0, nil, nil, 0, nil, nil, 0, nil, 0, nil, nil, 0, nil, nil, 12, nil]),
+        ("Minor climb", [0, 3, 7, 12, 7, 3, 0, 3, 7, 12, 15, 12, 7, 3, 0, nil]),
+    ]
+
+    /// REPEAT's choices as the key lists them: the four speeds, then the sequences.
+    var repeatChoices: [String] { PadsModel.repeatNames + PadsModel.patterns.map(\.name) }
+    var repeatChoice: Int { notePattern > 0 ? PadsModel.repeatNames.count - 1 + notePattern : repeatRate }
+    func pickRepeat(_ choice: Int) {
+        if choice < PadsModel.repeatNames.count { notePattern = 0; setRepeat(on: true, rate: choice) }
+        else { notePattern = min(PadsModel.patterns.count, choice - PadsModel.repeatNames.count + 1); setRepeat(on: true) }
+        app.saveSoon()
+    }
+
     /// How long each repeated note lasts, as a part of the way to the next one: 1 runs them together.
     var noteGate: Float = 0.5
     static let gates: [Float] = [0.25, 0.5, 0.75, 1]
@@ -123,6 +148,7 @@ final class PadsModel {
     struct Setup: Codable {
         var splitFX = false, latch = false, follow = false, drumsShown = false
         var gate: Float = 0.5, drumForce: Float = 1, noteForce: Float = 1
+        var pattern = 0
         var memory: [String: Memory] = [:]
         var notes: [Int] = [], chords: [Int] = [], noteLevels: [Float] = [], drumLevels: [Float] = [], tints: [Int] = []
 
@@ -132,7 +158,7 @@ final class PadsModel {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             func get<T: Decodable>(_ key: CodingKeys, _ fallback: T) -> T { (try? c.decodeIfPresent(T.self, forKey: key)) ?? fallback }
             splitFX = get(.splitFX, false); latch = get(.latch, false); follow = get(.follow, false); drumsShown = get(.drumsShown, false); gate = get(.gate, 0.5)
-            drumForce = get(.drumForce, 1); noteForce = get(.noteForce, 1); memory = get(.memory, [:])
+            drumForce = get(.drumForce, 1); noteForce = get(.noteForce, 1); memory = get(.memory, [:]); pattern = get(.pattern, 0)
             notes = get(.notes, []); chords = get(.chords, []); noteLevels = get(.noteLevels, []); drumLevels = get(.drumLevels, []); tints = get(.tints, [])
         }
     }
@@ -141,13 +167,13 @@ final class PadsModel {
     var setup: Setup {
         get {
             var s = Setup()
-            s.splitFX = splitFX; s.latch = latch; s.follow = followBar; s.drumsShown = drumsShown; s.gate = noteGate; s.drumForce = drumForce; s.noteForce = noteForce; s.memory = memory
+            s.splitFX = splitFX; s.latch = latch; s.follow = followBar; s.drumsShown = drumsShown; s.gate = noteGate; s.drumForce = drumForce; s.noteForce = noteForce; s.memory = memory; s.pattern = notePattern
             s.notes = padNote; s.chords = padChord; s.noteLevels = noteLevel; s.drumLevels = drumLevel; s.tints = drumTint
             return s
         }
         set {
             splitFX = newValue.splitFX; latch = newValue.latch; followBar = newValue.follow; drumsShown = newValue.drumsShown; noteGate = min(1, max(0.1, newValue.gate))
-            drumForce = min(1, max(0.2, newValue.drumForce)); noteForce = min(1, max(0.2, newValue.noteForce)); memory = newValue.memory
+            drumForce = min(1, max(0.2, newValue.drumForce)); noteForce = min(1, max(0.2, newValue.noteForce)); memory = newValue.memory; notePattern = min(PadsModel.patterns.count, max(0, newValue.pattern))
             if newValue.notes.count == 16 { padNote = newValue.notes.map { min(127, max(-1, $0)) } }
             if newValue.chords.count == 16 { padChord = newValue.chords.map { min(PadsModel.chords.count - 1, max(0, $0)) } }
             if newValue.noteLevels.count == 16 { noteLevel = newValue.noteLevels.map { min(1, max(0.1, $0)) } }
@@ -230,7 +256,7 @@ final class PadsModel {
         switching = true
         defer { switching = false }
         // Each target keeps the way it was left: the drums their repeat, a synth its latch, key and scale.
-        memory[key(self.target)] = Memory(latch: latch, repeatOn: repeatOn, rate: repeatRate, gate: noteGate, root: noteRoot, scale: noteScale)
+        memory[key(self.target)] = Memory(latch: latch, repeatOn: repeatOn, rate: repeatRate, gate: noteGate, root: noteRoot, scale: noteScale, pattern: notePattern, v: 2)
         switch target {
         case .drums: mode = .drum
         case .instrument(let index): noteTarget = index; mode = .notes
@@ -240,7 +266,8 @@ final class PadsModel {
         }
         if let m = memory[key(target)] {
             latch = m.latch
-            setRepeat(on: m.repeatOn, rate: min(PadsModel.repeatNames.count - 1, max(0, m.rate)))
+            notePattern = min(PadsModel.patterns.count, max(0, m.pattern ?? 0))
+            setRepeat(on: m.repeatOn, rate: min(PadsModel.repeatNames.count - 1, max(0, m.rate + (m.v == 2 ? 0 : 2))))
             noteGate = min(1, max(0.1, m.gate))
             noteRoot = min(108, max(0, m.root))
             noteScale = min(PadsModel.scales.count - 1, max(0, m.scale))
@@ -266,7 +293,9 @@ final class PadsModel {
     }
 
     /// What a target was left with, to be found again on coming back to it.
-    struct Memory: Codable { var latch: Bool; var repeatOn: Bool; var rate: Int; var gate: Float; var root: Int; var scale: Int }
+    struct Memory: Codable { var latch: Bool; var repeatOn: Bool; var rate: Int; var gate: Float; var root: Int; var scale: Int; var pattern: Int?
+        /// 2 since the speeds start at one strike to the bar; an older memory counted from four.
+        var v: Int? }
     var memory: [String: Memory] = [:]
 
     func key(_ target: Target) -> String {
@@ -568,7 +597,8 @@ final class PadsModel {
     private func startRepeater() {
         guard repeater == nil else { return }
         let timer = DispatchSource.makeTimerSource(queue: .main)
-        func period() -> Double { max(0.0625, PadsModel.repeatBeats[repeatRate]) }
+        // A sequence runs on sixteenths; plain repeat on the chosen speed.
+        func period() -> Double { notePattern > 0 ? 0.25 : max(0.0625, PadsModel.repeatBeats[repeatRate]) }
         var last = Int((app.mixer.transport / period()).rounded(.down)), open = true
         func each(_ body: (SynthModel, Int, Int, Float) -> Void) {
             // The notes in hand, and the latched ones left on other targets: they all pulse together.
@@ -588,8 +618,20 @@ final class PadsModel {
             let place = app.mixer.transport / period(), now = Int(place.rounded(.down))
             if now != last {
                 last = now
-                each { synth, key, note, velocity in synth.noteUp(key: key); synth.noteDown(key: key, note: note, velocity: velocity) }
-                open = true
+                if notePattern > 0 {
+                    // The step of the bar the transport is on: a rest lets the notes go, a number moves them up.
+                    let steps = PadsModel.patterns[min(notePattern, PadsModel.patterns.count) - 1].steps
+                    if let up = steps[((now % steps.count) + steps.count) % steps.count] {
+                        each { synth, key, note, velocity in synth.noteUp(key: key); if note + up <= 127 { synth.noteDown(key: key, note: note + up, velocity: velocity) } }
+                        open = true
+                    } else {
+                        each { synth, key, _, _ in synth.noteUp(key: key) }
+                        open = false
+                    }
+                } else {
+                    each { synth, key, note, velocity in synth.noteUp(key: key); synth.noteDown(key: key, note: note, velocity: velocity) }
+                    open = true
+                }
             } else if open, noteGate < 0.99, place - Double(now) >= Double(noteGate) {
                 each { synth, key, _, _ in synth.noteUp(key: key) }
                 open = false
@@ -611,6 +653,22 @@ final class PadsModel {
     }
 
     func stepLit(_ number: Int) -> Bool { drums.step(selected, min(drums.length(drums.editPattern) - 1, number + stepBar * DrumMachine.stepCount)) > 0 }
+
+    /// Ready-made rhythms for one drum: so many strikes to the bar, or a place between them.
+    static let fills: [(name: String, every: Int, at: Int)] = [
+        ("1 to the bar", 16, 0), ("2 to the bar", 8, 0), ("4 to the bar: on every beat", 4, 0), ("8 to the bar", 2, 0), ("16 to the bar", 1, 0),
+        ("Offbeat: between the beats", 4, 2), ("Backbeat: on 2 and 4", 8, 4),
+    ]
+
+    /// Writes one of them for the selected sound, over the whole pattern. Undo brings back what was there.
+    func fill(_ index: Int) {
+        guard index >= 0, index < PadsModel.fills.count else { return }
+        let f = PadsModel.fills[index]
+        app.seq.pushUndo()
+        for s in 0..<drums.length(drums.editPattern) { drums.setStep(selected, s, s % f.every == f.at ? 100 : 0) }
+        gridVersion += 1
+        app.saveSoon()
+    }
 
     // MARK: Sequencer and repeat
 

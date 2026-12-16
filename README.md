@@ -232,6 +232,13 @@ TUTORIAL), yüzey (ARRANGE, + BLOCK, ☰, SEQ) ve oturum (HIDE, MORE, REC). Kay�
 menüsünde, MIDI learn, ikinci ekran ve Ableton Link **MORE** menüsündedir; açık olan yanında görünür.
 Synth panelindeki **PIANO** düğmesi piyano klavyesini kaldırır ya da geri getirir.
 
+**Bara kaç vuruş.** Pad'de **REPEAT**'in değeri vuruş sayısıdır: 1/bar, 2/bar, 4/bar, 8/bar, 16/bar, 32/bar.
+Bir enstrümanın notalarında aynı listede hazır diziler de vardır (Offbeat, Gallop, Rolling bass, Octaves,
+Octave run, Fifth and octave, Bass line, Minor climb): pad'in notasından on altı adımlık bir kalıp çalar.
+DRUMS bloğunda seçili sesin adına (**KICK ▾**) tıklamak o davula hazır ritim yazar: bara 1, 2, 4, 8, 16
+vuruş, offbeat, 2 ve 4. LATCH ile kilitlenen nota, pad başka hedefe geçince çalmaya devam eder; hedefin
+üstünde bir nokta durur ve dişlideki "Stop every latched note" hepsini susturur.
+
 **Çekmece.** Üst çubuktaki **☰** sekmeleri (LIBRARY, STAGE, CODE, ROUTING, MIDI, SETTINGS) yüzeyden alıp
 sağ kenarda bir çekmeceye koyar. Kapalıyken bütün yüzey deck'lere, enstrümanlara ve pad'lere kalır;
 açıkken bloklar soluna sığar. Bir sekme istendiğinde (ör. LEARN) kendiliğinden açılır; **DOCK** sekmeleri

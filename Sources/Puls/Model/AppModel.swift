@@ -795,7 +795,8 @@ final class AppModel {
         s.padGrid = pads.grid
         s.seq = seq.state
         s.padMode = pads.mode.rawValue
-        s.padRepeat = pads.repeatRate
+        s.padRepeat = min(3, max(0, pads.repeatRate - 2))
+        s.padRate = pads.repeatRate
         s.padNotes = [pads.noteTarget, pads.noteRoot, pads.noteScale]
         s.padSetup = pads.setup
         store.save(s)
@@ -870,7 +871,7 @@ final class AppModel {
         else if s.padGrid.count == DrumMachine.padCount * DrumMachine.stepCount { pads.grid = s.padGrid }
         pads.mode = PadsModel.Mode(rawValue: s.padMode) ?? .drum
         if pads.mode == .cue { pads.mode = .drum }
-        pads.setRepeat(rate: min(3, max(0, s.padRepeat)))
+        pads.setRepeat(rate: min(PadsModel.repeatNames.count - 1, max(0, s.padRate ?? s.padRepeat + 2)))
         if s.padNotes.count == 3 { pads.noteTarget = s.padNotes[0]; pads.noteRoot = min(108, max(0, s.padNotes[1])); pads.noteScale = min(PadsModel.scales.count - 1, max(0, s.padNotes[2])) }
         if let setup = s.padSetup { pads.setup = setup }
         plugins.restore(s.plugins)

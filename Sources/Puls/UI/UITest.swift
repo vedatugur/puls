@@ -636,6 +636,13 @@ enum UITest {
                 let back = drums.step(0, 0) > 0 || stepsBefore > 0 && (0..<16).contains { drums.step(0, $0) > 0 }
                 if stepsBefore == 0 { drums.setStep(0, 0, 0) }
                 check("CLEAR ALL bütün davul adımlarını siler, geri al getirir", emptied && back && Spots.shared.frames["drums.clear"] != nil, "silindi: \(emptied), geri geldi: \(back)")
+                // A ready rhythm: four to the bar lights steps 1, 5, 9 and 13 of the selected sound, and undo takes it back.
+                let kept = (0..<16).map { drums.step(pads.selected, $0) }
+                pads.fill(2)
+                let four = (0..<16).allSatisfy { (drums.step(pads.selected, $0) > 0) == ($0 % 4 == 0) }
+                app.seq.undo()
+                let undone = (0..<16).map { drums.step(pads.selected, $0) } == kept
+                check("davulda hazır ritim: bara 4 vuruş 1, 5, 9, 13'ü yakar, geri al eskiyi getirir", four && undone && Spots.shared.frames["drums.fill"] != nil, "dört vuruş: \(four), geri alındı: \(undone)")
                 let rec = Spots.shared.frames["drums.rec"] ?? .zero
                 check("davul bloğunda REC düğmesi var", rec.width > 20, "\(Int(rec.width)) pt")
                 if added > 0 { app.removeInstrument(added) }
@@ -653,7 +660,7 @@ enum UITest {
                 saved = (0..<16).map { drums.step(9, $0) }
                 for s in 0..<16 { drums.setStep(9, s, 0) }
                 wasRepeat = pads.repeatOn; rate = pads.repeatRate
-                pads.setRepeat(on: true, rate: 2)
+                pads.setRepeat(on: true, rate: 4)
                 pads.setRunning(true)
                 app.seq.recording = true
             }
@@ -704,7 +711,7 @@ enum UITest {
                 pads.noteTarget = 0; pads.noteRoot = 48; pads.noteScale = 2
                 pads.mode = .notes
                 pads.latch = true; pads.noteGate = 0.5
-                pads.setRepeat(on: true, rate: 1)
+                pads.setRepeat(on: true, rate: 3)
                 pads.triggers[0].press(); pads.triggers[0].release()
             }
             for _ in 0..<70 { steps.append { if app.synth.engine.isNoteActive(48) { on += 1 } else { off += 1 } } }
@@ -738,11 +745,11 @@ enum UITest {
             steps.append {
                 let moved = app.synth.engine.isNoteActive(60) && !app.synth.engine.isNoteActive(48)
                 check("oktav değişince kilitli nota yeni perdeye geçer", moved, "C4 çalıyor: \(app.synth.engine.isNoteActive(60)), C3 sustu: \(!app.synth.engine.isNoteActive(48))")
-                pads.setRepeat(on: true, rate: 0)
+                pads.setRepeat(on: true, rate: 2)
                 before = app.synth.engine.isNoteActive(60)
             }
             for _ in 0..<60 { steps.append { let now = app.synth.engine.isNoteActive(60); if now != before { slow += 1; before = now } } }
-            steps.append { pads.setRepeat(rate: 3) }
+            steps.append { pads.setRepeat(rate: 5) }
             for _ in 0..<60 { steps.append { let now = app.synth.engine.isNoteActive(60); if now != before { fast += 1; before = now } } }
             steps.append {
                 check("tekrar hızı değişince çalan nota hemen yeni hıza geçer", fast > slow + 2, "1/4'te \(slow) geçiş, 1/32'de \(fast) geçiş")
@@ -785,6 +792,30 @@ enum UITest {
             for _ in 0..<4 { steps.append {} }
         }
 
+        // A sequence on the notes: REPEAT plays a bar of steps from the pad's note. "Octaves" sounds the
+        // note and the one an octave above it in turn.
+        do {
+            let pads = app.pads
+            var was = PadsModel.Mode.drum, latch = false, wasRepeat = false, rate = 0, low = 0, high = 0
+            steps.append {
+                was = pads.mode; latch = pads.latch; wasRepeat = pads.repeatOn; rate = pads.repeatRate
+                pads.noteTarget = 0; pads.noteRoot = 48; pads.noteScale = 2
+                pads.mode = .notes
+                pads.latch = true; pads.noteGate = 0.75
+                pads.pickRepeat(PadsModel.repeatNames.count + 3)      // Octaves
+                pads.triggers[0].press(); pads.triggers[0].release()
+            }
+            for _ in 0..<80 { steps.append { if app.synth.engine.isNoteActive(48) { low += 1 }; if app.synth.engine.isNoteActive(60) { high += 1 } } }
+            steps.append {
+                check("dizi: REPEAT pad'in notasından bir kalıp çalar", PadsModel.patterns[pads.notePattern - 1].name == "Octaves" && low >= 4 && high >= 4, "C3 \(low) kare, C4 \(high) kare")
+                pads.stopEverything()
+                pads.notePattern = 0
+                pads.latch = latch; pads.setRepeat(on: wasRepeat, rate: rate)
+                pads.mode = was
+            }
+            for _ in 0..<4 { steps.append {} }
+        }
+
         // The pads' three parts: the row of targets, the play keys, and the pads with their octave and strip.
         // Each target finds again what it was left with.
         do {
@@ -794,9 +825,9 @@ enum UITest {
                 was = pads.mode; latch = pads.latch; repeatOn = pads.repeatOn; rate = pads.repeatRate
                 pads.memory = [:]
                 pads.go(to: .drums)
-                pads.latch = false; pads.setRepeat(on: true, rate: 2)
+                pads.latch = false; pads.setRepeat(on: true, rate: 4)
                 pads.go(to: .instrument(0))
-                pads.latch = true; pads.setRepeat(on: false, rate: 0)
+                pads.latch = true; pads.setRepeat(on: false, rate: 2)
             }
             for _ in 0..<8 { steps.append {} }
             steps.append {
@@ -805,9 +836,9 @@ enum UITest {
                 check("pad: çalma düğmeleri, oktav ve dokunma şeridi yerinde", play.width > 60 && strip.height > 40 && octave.height > 40 && grid.width > 80 && octave.maxX <= grid.minX + 1 && strip.minX >= grid.maxX - 1 && overlapsNow().isEmpty,
                       "düğmeler \(Int(play.width)) pt, pad'ler \(Int(grid.width))×\(Int(grid.height)), şerit \(Int(strip.width))×\(Int(strip.height))")
                 pads.go(to: .drums)
-                let drums = !pads.latch && pads.repeatOn && pads.repeatRate == 2
+                let drums = !pads.latch && pads.repeatOn && pads.repeatRate == 4
                 pads.go(to: .instrument(0))
-                let synth = pads.latch && !pads.repeatOn && pads.repeatRate == 0
+                let synth = pads.latch && !pads.repeatOn && pads.repeatRate == 2
                 check("her hedef bırakıldığı ayarı hatırlar", drums && synth, "davul: \(drums), synth: \(synth)")
                 pads.memory = [:]
                 pads.latch = latch; pads.setRepeat(on: repeatOn, rate: rate)

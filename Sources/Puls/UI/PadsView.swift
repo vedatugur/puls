@@ -57,6 +57,9 @@ struct PadsView: View {
             }
             .frame(height: 16)
             controls.boxed().frame(height: 22)
+            if pads.mode == .notes || (pads.mode == .split && !pads.splitFX) {
+                PadSynthRow(instrument: pads.noteInstrument).frame(height: 22).id(pads.noteInstrument.index)
+            }
             // The pads are drawn in one canvas: redrawing it costs no layout. The hit areas
             // on top never change, so the thirty redraws a second stay cheap.
             ZStack {
@@ -280,6 +283,49 @@ struct PadsView: View {
             }
             }
         }
+    }
+}
+
+/// The few things of the instrument in hand that are turned while playing it from the pads: its
+/// arpeggiator and its filter. They are the synth panel's own controls, here under the fingers.
+struct PadSynthRow: View {
+    let instrument: InstrumentModel
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        let synth = instrument.synth
+        HStack(spacing: 4) {
+            if let plug = app.plugins.slot(instrument.pluginSlot), plug.loaded, plug.enabled {
+                // A plug-in sounds here: the Puls synth's filter and arpeggiator are not heard.
+                Text(plug.name + " has its own controls").font(Theme.label(9)).foregroundStyle(Theme.dim).lineLimit(1).minimumScaleFactor(0.7)
+                Spacer(minLength: 0)
+                Chip(text: "WINDOW") { app.plugins.openWindow(plug.id) }.fixedSize()
+                    .help("Open the plug-in's own window: its sounds and its controls")
+            } else {
+                Pad(trigger: synth.arp).frame(width: 36)
+                    .help("Arpeggiator: the notes you hold are played one after another, in time")
+                Menu {
+                    ForEach(SynthModel.arpModes.indices, id: \.self) { i in
+                        Button((synth.arpMode == i ? "✓ " : "   ") + SynthModel.arpModes[i]) { synth.setArp(mode: i); app.saveSoon() }
+                    }
+                } label: { MenuChip(text: SynthModel.arpModes[min(synth.arpMode, SynthModel.arpModes.count - 1)]) }
+                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                    .help("The order the arpeggiator plays the held notes in")
+                Menu {
+                    ForEach(Synth.arpNames.indices, id: \.self) { i in
+                        Button((synth.arpRate == i ? "✓ " : "   ") + Synth.arpNames[i]) { synth.setArp(rate: i); app.saveSoon() }
+                    }
+                } label: { MenuChip(text: Synth.arpNames[min(synth.arpRate, Synth.arpNames.count - 1)]) }
+                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                    .help("How fast the arpeggiator runs")
+                Text("CUT").font(Theme.label(8.5)).foregroundStyle(Theme.faint)
+                if let cutoff = synth.knobs["cutoff"] {
+                    HFader(param: cutoff, cap: 22).frame(maxWidth: .infinity)
+                        .help("The filter's cutoff: left is dark, right is bright. The same control as CUTOFF in the synth panel.")
+                }
+            }
+        }
+        .spot("pads.synth")
     }
 }
 

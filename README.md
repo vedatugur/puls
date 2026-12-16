@@ -204,7 +204,9 @@ kaydeder, dolu numara oraya atlar ve deck duruyorsa oradan çalmaya başlar.
 **SPLIT** yüzü pad'i ikiye böler: alt iki sıra davul, üst iki sıra seçtiğin enstrümanın notaları (ya da
 FX 1 ve FX 2). **LATCH** açıkken nota ya da efekt bırakınca sürer, pad'e yeniden basınca biter.
 **REPEAT** basılı tutulan davulu ve notayı tempoyla tekrarlar. Pad'in altına yakın basmak sert, üstüne
-yakın basmak yumuşak çalar. FX pad'i basılıyken açıktır; parmağı yukarı kaydırmak efekti artırır,
+yakın basmak yumuşak çalar. Bir enstrümanın notalarını çalarken pad'in üstünde o synth'in **ARP**'ı (yönü ve hızıyla)
+ve **CUT** (filtre cutoff) kaydırıcısı durur; **GATE** tekrarlanan notanın uzunluğudur. LATCH ile REPEAT
+birlikte açıkken nota bıraktıktan sonra da tempoyla vurur. FX pad'i basılıyken açıktır; parmağı yukarı kaydırmak efekti artırır,
 bırakınca eski hâline döner. Sağ tık: davulda karakter, seviye ve renk; notada pad'in kendi notası,
 akoru (beşli, majör, minör, oktav) ve seviyesi.
 

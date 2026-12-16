@@ -718,6 +718,19 @@ enum UITest {
             for _ in 0..<4 { steps.append {} }
         }
 
+        // On an instrument's notes the pads carry its arpeggiator and its cutoff.
+        do {
+            var was = PadsModel.Mode.drum
+            steps.append { was = app.pads.mode; app.pads.go(to: .instrument(0)) }
+            for _ in 0..<8 { steps.append {} }
+            steps.append {
+                let row = Spots.shared.frames["pads.synth"] ?? .zero
+                check("pad'in nota yüzünde arp ve cutoff satırı var", row.width > 60 && overlapsNow().isEmpty, "\(Int(row.width)) pt")
+                app.pads.mode = was
+            }
+            for _ in 0..<4 { steps.append {} }
+        }
+
         // The drawer: the tabs leave the surface for a column at the right edge; shut, the blocks take
         // the whole width; docked, the tabs are a block again.
         do {

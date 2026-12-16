@@ -64,7 +64,7 @@ struct Skin {
     static let all: [Skin] = [
         Skin(name: "GLASS", about: "Panes of dark glass lit from above; the stage shows through, blurred"),
         {
-            var s = Skin(name: "FLAT", about: "Matte and plain: no blur, no gloss, no shadows; the lightest on the machine")
+            var s = Skin(name: "FLAT", about: "Matte and plain: no blur, no gloss, no shadows")
             s.blur = false
             s.panelTop = Color(red: 0.045, green: 0.05, blue: 0.07); s.panelBottom = s.panelTop
             s.panelOpacity = (0.9, 0.9, 0.9, 0.9)
@@ -124,7 +124,16 @@ struct Skin {
 /// The one place colours, type and radii for the control surface come from: the look in use.
 enum Theme {
     /// The look in use. Changed by `AppModel.setSkin`, which also has the whole surface drawn again.
-    static var skin = Skin.all[0]
+    static var skin: Skin = {
+        // For measuring what a part of the look costs: PULS_LOOK=noshadow,nosheen,nogloss switches parts of GLASS off.
+        var s = Skin.all[0]
+        let off = ProcessInfo.processInfo.environment["PULS_LOOK"] ?? ""
+        if off.contains("noshadow") { s.shadow = 0 }
+        if off.contains("nosheen") { s.sheen = 0 }
+        if off.contains("nogloss") { s.key.gloss = 0 }
+        if off.contains("nolights") { s.lights = [] }
+        return s
+    }()
     static var stroke: Color { skin.stroke }
     static var text: Color { skin.text }
     static var dim: Color { skin.dim }
@@ -395,6 +404,7 @@ final class IslandPump {
     }
 
     func remove(_ island: NSView) { follows[ObjectIdentifier(island)] = nil }
+    var count: Int { follows.count }
 
     func run() {
         Debug.tick()

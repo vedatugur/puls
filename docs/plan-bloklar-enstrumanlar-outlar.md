@@ -139,3 +139,21 @@ Soru soramadığım için aldığım kararlar burada; sabah değiştirilebilir.
   Birden fazla keypad bloğu bu gece yapılmadıysa aşağıda yazar.
 - Dizi: nota şeritleri birden fazladır, her şerit bir enstrüman seçer.
 - Temalar: GLASS'a ek görünümler SETTINGS sekmesinden seçilir.
+
+### Sabah durumu (2026-12-16)
+
+Yapılan: A3 (çoklu giriş; her enstrüman ve giriş için blok; ana bloklarda sayfa), A4 (pad'lerin NOTES yüzü),
+A5 (dizide dört şerit, her biri bir enstrüman), A6 (kod dosyalarında `inst()` ve `out()`, Claude'a bildirim,
+öğreticide ROUTING), beş görünüm (GLASS, FLAT, NEON, WARM, MONO), eklentili enstrümanda boşa giden yükün
+kaldırılması. Gösterinin ve öğreticinin sesi baştan sona bit bit aynı kaldı.
+
+Yolda bulunup düzeltilen hatalar: yüzey yeniden çizilince kontrollerin ekrandaki yer bilgisinin silinmesi;
+büyük bir çizimin (dizi ızgarası) küçük gösterildiğinde sağının ve altının kırpılması (küçük pencerede de
+oluyordu); ekran klavyesinin test edilemeyen bir yoldan fare alması.
+
+Yapılmayan: birden fazla keypad bloğu (tek pad bloğu var, yüzü ve hedefi seçilir); ana blokların hangi
+sayfada olduğunun oturumla saklanması; öğreticide yeni özelliklerin tek tek gösterilmesi (yalnız ROUTING
+sekmesi anılıyor); gerçek fareyle ve kulakla deneme.
+
+Ölçüm notu: deneme penceresi bayrak sırasına göre öne gelir ya da arkada kalır; arkadaki pencere daha az
+çizer ve yükü yarıya yakın düşük görünür. Karşılaştırmalar aynı bayrak sırasıyla yapılmalı.

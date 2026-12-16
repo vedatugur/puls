@@ -153,6 +153,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 app.tab = .plugins
             }
         }
+        if ProcessInfo.processInfo.environment["PULS_ITEMS"] != nil {
+            // What is being drawn again and again, ten seconds in: how many pieces, at what rate and size.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 10) {
+                let items = Drawing.shared.items.values
+                var lines: [String] = []
+                for fps in Drawing.rates {
+                    let these = items.filter { $0.fps == fps }
+                    let shown = these.filter { !$0.paused && $0.frame.width > 0 }
+                    lines.append("\(fps) fps: \(these.count) pieces, \(shown.count) drawn, area \(Int(shown.reduce(0) { $0 + $1.frame.width * $1.frame.height }))")
+                }
+                FileHandle.standardError.write(("ITEMS " + lines.joined(separator: " | ") + "  islands \(IslandPump.shared.count)\n").data(using: .utf8)!)
+            }
+        }
         if args.contains("--hold") {
             // Holds a low note on the synth, to look at its display while it sounds.
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { AppModel.shared.mixer.synth.noteOn(45, velocity: 0.9) }

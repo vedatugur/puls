@@ -214,26 +214,71 @@ enstrüman girişi, sekmeler, dizi). Her blok her yere gidebilir ve boyutu deği
 
 Düzen uygulama kapanıp açılınca korunur. Plan: `docs/plan-bloklar-enstrumanlar-outlar.md` (bu, A1 aşamasıdır).
 
-## Out'lar, enstrümanlar ve yönlendirme
+## Out'lar, enstrümanlar, girişler ve yönlendirme
 
-Ses üç adımda akar: **kaynak → out → MASTER.**
+Ses üç adımda akar: **kaynak → out → MASTER.** Nota çalan şeyler için başta bir adım daha var:
+**kontrolcü → enstrüman → out → MASTER.**
 
 - **Out** bir mikser kanalıdır: GAIN, EQ, FILTER, FX gönderimleri, kulaklık, fader ve crossfader tarafı.
   İlk beşi hep vardır (A, B, SYNTH, PAD, INPUT). Mikserin başlığındaki **+ OUT** yenisini ekler (en çok 12).
   Eklenen bir out'un adına tıklayınca ona neyin çaldığı görünür; oradan yeniden adlandırılır ya da silinir.
   Yedi kanala kadar yan yana sığar; fazlası ▲ ▼ ile sayfa sayfa gösterilir.
-- **Enstrüman** notayla çalınan şeydir: kendi ayarlarıyla bir Puls synth, ya da onun yerine çalan bir eklenti.
-  İlki hep vardır (SYNTH); **ROUTING** sekmesindeki **+ INSTRUMENT** yenisini ekler (en çok 8). İkinci synth'in
-  düğmeleri `synth2.*`, üçüncününki `synth3.*` adını alır. Bir synth dört nota tutarken gerçek zamanın yaklaşık
-  %0,4'ü kadar işlemci harcar.
-- **ROUTING** sekmesi üç listedir: enstrümanlar (ne ile çaldığı, hangi out'a gittiği, **KEYS**), öbür kaynaklar
-  (DECK A, DECK B, INPUT, DRUMS; her biri out'unu seçer) ve out'lar (her birinin efekt eklentisi, MASTER dahil).
+- **Enstrüman** notayla çalınan şeydir: kendi ayarlarıyla bir Puls synth, ya da onun yerine çalan bir eklenti
+  (o zaman synth'in kendisi ses üretmez, yük de getirmez). İlki hep vardır (SYNTH); **+ INSTRUMENT** yenisini
+  ekler (en çok 8). İkinci synth'in düğmeleri `synth2.*`, üçüncününki `synth3.*` adını alır. Dört nota tutan
+  bir synth gerçek zamanın yaklaşık %0,4'ü kadar işlemci harcar.
+- **Giriş** dışarıdan ses alır: ses kartının ilk sekiz girişi okunur. İlk giriş hep vardır (INPUT);
+  **+ INPUT** yenisini ekler (en çok 4): bir kanalda mikrofon, öbüründe gitar. Her giriş hangi kart girişini
+  dinlediğini (IN 1, IN 2…), türünü (gitar / bas, vokal, hat) ve out'unu seçer. OPEN INPUT hepsini birlikte açar.
+- **Davul kiti** de bir kaynaktır (DRUMS) ve out'unu seçer.
+- **ROUTING** sekmesi hepsini tek listede gösterir: enstrümanlar (ne ile çaldığı, hangi out'a gittiği, **KEYS**),
+  girişler, öbür kaynaklar (DECK A, DECK B, DRUMS) ve out'lar (her birinin efekt eklentisi, MASTER dahil).
   Aynı out'a gönderilen kaynaklar orada toplanır. Silinen bir out'a gidenler varsayılan yerine döner.
-- **KEYS** klavyeyi (bilgisayar ve MIDI) ve SYNTH panelini o enstrümana verir. Aynı seçim SYNTH panelinin
-  başlığındaki menüden de yapılır. Dizi şimdilik hep ilk enstrümanı çalar.
 
-Henüz yok: birden fazla giriş (vokal ve gitar ayrı ayrı), her enstrüman için ayrı klavye ve synth bloğu,
-dizide şerit başına enstrüman. Plan: `docs/plan-bloklar-enstrumanlar-outlar.md` (bu, A2 aşamasıdır).
+### Bloklar
+
+Ana SYNTH bloğu ve ana INPUT bloğu başlığındaki "1 / 2 ▾" menüsüyle herhangi bir enstrümana ya da girişe
+döner; yeni bir enstrüman eklemek yer istemez. İkisini aynı anda görmek için üst çubuktaki **+ BLOCK** her
+enstrüman için ayrı bir synth paneli ya da yalnız klavyeden oluşan bir **Keyboard** bloğu, her giriş için ayrı
+bir panel açar. Yeni blok kendi türünden bir bloğun yanına, boyutuna uygun bir payla yerleşir.
+
+**KEYS HERE / TAKE KEYS**: bilgisayar klavyesi ve MIDI notaları tek bir enstrümanı çalar. Bir enstrümanın
+ekran klavyesine basmak ya da başlığındaki TAKE KEYS'e tıklamak tuşları ona verir.
+
+### Pad'ler bir kontrolcü
+
+Pad'lerin **NOTES** yüzü onları seçtiğin enstrümanın klavyesi yapar: sol alttaki pad kök notadır, on altı pad
+seçtiğin gamı tırmanır (Chromatic, Major, Minor, iki pentatonik, Dorian, Harmonic minor), yani her pad
+tondadır; kök notalar beyazdır. LEARN ile bağlanmış donanım pad'leri de aynı notaları çalar. DRUMS yüzü davul
+kitini çalar.
+
+### Dizide şeritler
+
+Dizide dört nota şeridine kadar yer var; her şerit bir enstrüman çalar ve hepsi birlikte duyulur. Başlıktaki
+**LANE 1/2 → SYNTH ▾** menüsü ekrandaki şeridi, şeridin enstrümanını seçer, şerit ekler ve siler. Öbür
+şeritlerin notaları arkada soluk görünür. Elle çaldığın, ekrandaki şeridin enstrümanıysa o şeride kaydedilir.
+Böylece dizi bir synth'te bas çalarken sen başka birini elle çalarsın.
+
+### Kod dosyalarında
+
+`inst('BASS')` o adda bir enstrüman verir (yoksa ekler); `bass.note`, `bass.seq`, `bass.patch`,
+`bass.set('cutoff', 0.4)`, `bass.to('LOW')` (o adda out yoksa ekler ve oraya gönderir).
+`out('LOW').set('fader', 0.8)`, `out('LOW').take('drums')`. `synth` hâlâ ilk enstrümandır; eski dosyalar
+olduğu gibi çalışır. Claude'a enstrümanlar, out'lar ve dizinin şeritleri de bildirilir.
+
+## Görünümler
+
+**SETTINGS → LOOK** yüzeyin görünümünü değiştirir; seçim hatırlanır. Kontrollerin yeri hepsinde aynıdır.
+
+| Görünüm | Ne |
+|---|---|
+| GLASS | Yukarıdan aydınlatılmış koyu cam; sahne arkadan bulanık görünür |
+| FLAT | Mat ve sade: bulanıklık, parlama ve gölge yok |
+| NEON | Siyah üstünde ışıklı çizgiler; düğmeler açılana kadar yalnızca çerçeve |
+| WARM | Donanım masası gibi: sıcak gri metal, krem yazı, yumuşak renkler |
+| MONO | Tek renk: kehribar bir terminal |
+
+Pencere öndeyken, gösteri çalarken beşinde de işlemci yükü aynı aralıkta ölçüldü (%27-33).
 
 ## LEARN: MIDI ve klavye tuşları
 

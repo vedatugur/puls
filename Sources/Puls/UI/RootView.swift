@@ -356,6 +356,8 @@ struct TopBar: View {
                 Divider()
                 Button("New instrument (a synth of its own; the synth block turns to it)") { app.addInstrument(show: true) }.disabled(!app.canAddInstrument)
                 Button("New input (another microphone or instrument; the input block turns to it)") { app.addInput(show: true) }.disabled(!app.canAddInput)
+                Button("New keypad (sixteen pads that play an instrument)") { app.addKeypad(show: true) }.disabled(app.keypads.count >= AppModel.maxKeypads)
+                if !app.keypads.isEmpty { Button("Remove keypad \(app.keypads.count)") { app.removeLastKeypad() } }
             } label: { MenuChip(text: "+ BLOCK") }
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().frame(height: 24)
                 .help("Put a block on the surface: one you closed, a synth panel or a keyboard for an instrument, a panel for an input. Also adds a new instrument or input.")
@@ -403,7 +405,7 @@ struct TopBar: View {
                              at: CGPoint(x: 174, y: size.height / 2 + 1), anchor: .leading)
             }
             .frame(width: 232, height: 26)
-            Chip(text: app.link.enabled ? "LINK \(app.link.peers)" : "LINK", on: app.link.enabled, tint: Color(hue: 0.5, saturation: 0.7, brightness: 1)) {
+            Chip(text: app.link.enabled ? "LINK \(app.link.peers)" : "LINK", on: app.link.enabled, tint: Theme.hue(0.5, 0.7)) {
                 app.link.enabled.toggle()
             }
             .frame(width: 50, height: 22)
@@ -536,6 +538,7 @@ struct RootView: View {
             if block.n == 0 { InputView(input: app.input(at: app.inputPage) ?? app.input, pages: true).id(app.inputPage) }
             else if let input = app.input(at: block.n) { InputView(input: input) }
         case .tabs: TabsView()
+        case .keypad: if block.n < app.keypads.count { KeypadBlock(pad: app.keypads[block.n]) }
         case .seq: SequencerView()
         }
     }

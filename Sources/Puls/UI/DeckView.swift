@@ -6,9 +6,10 @@ import SwiftUI
 /// there is at that moment, so a breakdown is where the red shrinks away and a build is where
 /// the blue grows.
 enum Spectrum {
-    static let low = Color(red: 0.95, green: 0.22, blue: 0.24)
-    static let mid = Color(red: 0.36, green: 0.92, blue: 0.42)
-    static let high = Color(red: 0.62, green: 0.86, blue: 1.0)
+    // In a look of one hue the three are told apart by brightness: the bass the fullest, the top the palest.
+    static var low: Color { Theme.skin.oneHue.map { Color(hue: $0, saturation: 0.95, brightness: 0.75) } ?? Color(red: 0.95, green: 0.22, blue: 0.24) }
+    static var mid: Color { Theme.skin.oneHue.map { Color(hue: $0, saturation: 0.7, brightness: 0.95) } ?? Color(red: 0.36, green: 0.92, blue: 0.42) }
+    static var high: Color { Theme.skin.oneHue.map { Color(hue: $0, saturation: 0.25, brightness: 1) } ?? Color(red: 0.62, green: 0.86, blue: 1.0) }
     /// How much of the half-height each band's shape may take: nested, so all three stay visible.
     static let reach: (low: CGFloat, mid: CGFloat, high: CGFloat) = (0.96, 0.74, 0.52)
 

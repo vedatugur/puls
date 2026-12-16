@@ -428,6 +428,31 @@ final class AppModel {
     /// several of them the block has a page for each. (A block of its own can be added for any.)
     var synthPage = 0 { didSet { if synthPage != oldValue, instrument(synthPage) != nil { setKeys(synthPage) } } }
     var inputPage = 0
+    /// Keypads beside the main pads: each plays an instrument of its own choice.
+    private(set) var keypads: [KeypadModel] = []
+    static let maxKeypads = 4
+
+    /// Adds a keypad block: sixteen pads that play an instrument.
+    @discardableResult
+    func addKeypad(show: Bool = false) -> KeypadModel? {
+        guard keypads.count < AppModel.maxKeypads else { return nil }
+        let model = KeypadModel(index: keypads.count)
+        model.target = keys
+        keypads.append(model)
+        if show { layout.open(.keypad(of: model.index)) }
+        saveSoon()
+        return model
+    }
+
+    /// Takes the last keypad away (they are numbered in the order they were added).
+    func removeLastKeypad() {
+        guard let last = keypads.last else { return }
+        last.releaseAll()
+        layout.forget(.keypad(of: last.index))
+        keypads.removeLast()
+        saveSoon()
+    }
+
     /// The first input; every input is in `inputs`.
     let input: InputModel
     private(set) var inputs: [InputModel]
@@ -675,6 +700,8 @@ final class AppModel {
         s.inputs = inputs.filter(\.removable).map { SavedInput(index: $0.index, name: $0.name, kind: $0.kind.rawValue, source: $0.source, out: $0.out) }
         s.keys = keys
         s.keyMap = midi.keyBindings
+        s.pages = [synthPage, inputPage]
+        s.keypads = keypads.map { [$0.target, $0.root, $0.scale] }
         s.keylock = decks.map(\.keylock)
         s.quantize = decks.map(\.quantize)
         s.xfSides = strips.map(\.xfSide)
@@ -715,6 +742,14 @@ final class AppModel {
             setOut(ofInput: saved.index, to: saved.out)
         }
         setKeys(s.keys)
+        for saved in s.keypads where saved.count == 3 {
+            guard let pad = addKeypad() else { break }
+            pad.target = saved[0]; pad.root = min(108, max(0, saved[1])); pad.scale = min(PadsModel.scales.count - 1, max(0, saved[2]))
+        }
+        if s.pages.count == 2 {
+            if instrument(s.pages[0]) != nil { synthPage = s.pages[0]; setKeys(s.keys) }
+            if input(at: s.pages[1]) != nil { inputPage = s.pages[1] }
+        }
         for (ui, types) in s.fxTypes.enumerated() where ui < fx.count {
             for (si, raw) in types.enumerated() where si < fx[ui].slots.count {
                 if let t = FXType(rawValue: raw) { fx[ui].slots[si].setType(t, keepAmount: true) }
@@ -903,6 +938,7 @@ final class AppModel {
         layout.forget(.synth(of: index)); layout.forget(.keys(of: index))
         seq.instrumentRemoved(index)
         if pads.noteTarget == index { pads.noteTarget = 0 }
+        for pad in keypads where pad.target == index { pad.releaseAll(); pad.target = 0 }
         Registry.shared.remove(prefix: SynthModel.prefix(index) + ".")
         plugins.outsChanged()
         saveSoon()

@@ -198,9 +198,9 @@ struct CodePanel: View {
                 ProgressView().controlSize(.small)
                 Chip(text: "CANCEL") { ai.cancel() }
             } else {
-                Chip(text: "WRITE", on: !ai.prompt.isEmpty, tint: Color(hue: 0.78, saturation: 0.6, brightness: 1)) { ai.ask() }
+                Chip(text: "WRITE", on: !ai.prompt.isEmpty, tint: Theme.hue(0.78, 0.6)) { ai.ask() }
                     .fixedSize().help("Has one file written that does what you typed; it opens in the editor.")
-                Chip(text: "SUGGEST", tint: Color(hue: 0.78, saturation: 0.6, brightness: 1)) { ai.suggest() }
+                Chip(text: "SUGGEST", tint: Theme.hue(0.78, 0.6)) { ai.suggest() }
                     .fixedSize().disabled(!ai.available)
                     .help("Claude looks at the desk as it is now and suggests three different options: sound settings, pads and drums, keyboard. If you typed something in the box it takes that as the direction. You can listen to each first, then play it.")
             }
@@ -224,7 +224,7 @@ struct CodePanel: View {
     /// Three cards in place of the editor: listen, play on the next bar, or keep as a file.
     private var suggestions: some View {
         let ai = app.assistant, engine = app.engine, preview = app.preview
-        let violet = Color(hue: 0.78, saturation: 0.6, brightness: 1)
+        let violet = Theme.hue(0.78, 0.6)
         return VStack(spacing: 5) {
             HStack(spacing: 6) {
                 Text("CLAUDE'S SUGGESTIONS").font(Theme.label(9)).foregroundStyle(violet)

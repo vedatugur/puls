@@ -74,8 +74,7 @@ struct SequencerView: View {
     }
 
     private static let noteNames = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
-    private static let families = [Color(hue: 0.02, saturation: 0.85, brightness: 1), Color(hue: 0.13, saturation: 0.85, brightness: 1),
-                                   Color(hue: 0.33, saturation: 0.7, brightness: 0.95), Color(hue: 0.55, saturation: 0.75, brightness: 1)]
+    private static var families: [Color] { Theme.families }
     /// The lanes shown when not all sixteen are: hat, open hat, rim, perc, clap, snare, bass, kick.
     private static let usual = [15, 14, 10, 7, 5, 4, 2, 0]
 
@@ -381,8 +380,7 @@ struct SequencerCanvas: View {
     let seq: Sequencer
     let drums: DrumMachine
 
-    private static let families = [Color(hue: 0.02, saturation: 0.85, brightness: 1), Color(hue: 0.13, saturation: 0.85, brightness: 1),
-                                   Color(hue: 0.33, saturation: 0.7, brightness: 0.95), Color(hue: 0.55, saturation: 0.75, brightness: 1)]
+    private static var families: [Color] { Theme.families }
     private static let black: Set<Int> = [1, 3, 6, 8, 10]
 
     var body: some View {

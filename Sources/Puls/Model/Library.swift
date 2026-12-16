@@ -288,6 +288,8 @@ struct Session: Codable {
     var keys = 0
     var inputs: [SavedInput] = []
     var keyMap: [MIDIManager.KeyBinding] = []
+    var pages: [Int] = []
+    var keypads: [[Int]] = []
 
     init() {}
 
@@ -301,6 +303,8 @@ struct Session: Codable {
         keys = get(.keys, keys)
         inputs = get(.inputs, inputs)
         keyMap = get(.keyMap, keyMap)
+        pages = get(.pages, pages)
+        keypads = get(.keypads, keypads)
         params = get(.params, params)
         midi = get(.midi, midi)
         folders = get(.folders, folders)

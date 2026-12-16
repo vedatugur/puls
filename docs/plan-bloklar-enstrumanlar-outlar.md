@@ -157,3 +157,13 @@ sekmesi anılıyor); gerçek fareyle ve kulakla deneme.
 
 Ölçüm notu: deneme penceresi bayrak sırasına göre öne gelir ya da arkada kalır; arkadaki pencere daha az
 çizer ve yükü yarıya yakın düşük görünür. Karşılaştırmalar aynı bayrak sırasıyla yapılmalı.
+
+### Ek (2026-12-16, sabah): kalan eksikler
+
+Kapatıldı: ayrı keypad blokları (en çok 4, her biri kendi enstrümanı, kökü ve gamıyla); ana SYNTH ve INPUT
+bloklarının sayfası oturumla saklanıyor; davul aileleri, synth ekranı, dalga formu, LINK ve Claude düğmeleri
+görünümün renklerini izliyor (MONO'da tek renk, parlaklıkla ayrılır); öğretici blok taşımayı, NOTES yüzünü ve
+dizi şeritlerini altyazıyla anıyor (sesi değişmedi).
+
+Hâlâ açık: gerçek bir üçüncü taraf VST3 ile deneme (bu Mac'te kurulu yok), gerçek fare ve kulakla deneme,
+depo yedeği (uzak sunucu yok).

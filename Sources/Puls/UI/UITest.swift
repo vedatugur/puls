@@ -405,6 +405,34 @@ enum UITest {
             for _ in 0..<10 { steps.append {} }
         }
 
+        // A keypad block: added, it sits beside the pads; a press on a pad holds that pad's note on its
+        // instrument and letting go ends it; removed, it is gone.
+        do {
+            var blocks = 0
+            steps.append { blocks = app.layout.frames.count; _ = app.addKeypad(show: true) }
+            for _ in 0..<12 { steps.append {} }
+            var at = CGPoint.zero
+            steps.append {
+                let f = Spots.shared.frames["keypad0"] ?? .zero
+                at = CGPoint(x: f.minX + f.width * 0.12, y: f.maxY - f.height * 0.12)      // the bottom-left pad: the root
+                check("keypad bloğu eklenir", app.layout.frames[.keypad(of: 0)] != nil && f.width > 60 && overlapsNow().isEmpty, "\(Int(f.width))×\(Int(f.height))")
+                send(.leftMouseDown, at)
+            }
+            for _ in 0..<3 { steps.append {} }
+            steps.append {
+                let held = app.synth.engine.isNoteActive(48)
+                send(.leftMouseUp, at)
+                check("keypad'e basınca enstrümanda nota tutulur", held, "C3 tutuldu: \(held)")
+            }
+            for _ in 0..<3 { steps.append {} }
+            steps.append {
+                app.removeLastKeypad()
+                app.layout.reset()
+            }
+            for _ in 0..<10 { steps.append {} }
+            steps.append { check("keypad silinince gider", app.keypads.isEmpty && app.layout.frames.count == blocks, "\(app.layout.frames.count) blok") }
+        }
+
         // The looks change colours and materials only: in each, every control is still there, nothing
         // overlaps, and a knob still turns.
         do {

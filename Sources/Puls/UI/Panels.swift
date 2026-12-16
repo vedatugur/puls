@@ -442,7 +442,7 @@ struct SynthScope: View {
             var x: CGFloat = 0
             var cells: [CGRect] = []
             for share in shares { cells.append(CGRect(x: x, y: 0, width: room * share, height: size.height)); x += room * share + gap }
-            let green = Zone.synth.color, blue = Color(red: 0.45, green: 0.8, blue: 1.0)
+            let green = Zone.synth.color, blue = Theme.hue(0.55, 0.6)
             let names = ["OSC", "FILTER", "ENVELOPES", "OUTPUT"]
             for (i, cell) in cells.enumerated() {
                 ctx.fill(Path(roundedRect: cell, cornerRadius: 7), with: .linearGradient(Gradient(colors: [Color.black.opacity(0.55), Color.black.opacity(0.3)]),

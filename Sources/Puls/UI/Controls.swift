@@ -146,6 +146,15 @@ enum Theme {
     /// measuring what the blur costs.
     static var blur: Bool { skin.blur && ProcessInfo.processInfo.environment["PULS_NOBLUR"] == nil }
 
+    /// A colour by hue that follows the look: as strong as the look has its colours, and in a
+    /// look of one hue that hue, told apart from its neighbours by brightness alone.
+    static func hue(_ h: Double, _ saturation: Double = 0.8, _ brightness: Double = 1) -> Color {
+        if let one = skin.oneHue { return Color(hue: one, saturation: skin.saturation, brightness: brightness * (0.55 + 0.45 * ((h * 2.7).truncatingRemainder(dividingBy: 1)))) }
+        return Color(hue: h, saturation: saturation * skin.saturation / 0.78, brightness: brightness * skin.brightness)
+    }
+    /// The four families of drum sounds: kicks and basses, snares and claps, toms and percussion, cymbals.
+    static var families: [Color] { [hue(0.02, 0.85), hue(0.13, 0.85), hue(0.33, 0.7, 0.95), hue(0.55, 0.75)] }
+
     static func label(_ size: CGFloat = 9) -> Font { .system(size: size, weight: .semibold, design: skin.design) }
     static func mono(_ size: CGFloat, _ weight: Font.Weight = .medium) -> Font { .system(size: size, weight: weight, design: .monospaced) }
 }

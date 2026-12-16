@@ -5,7 +5,7 @@ import CoreGraphics
 /// A block of the control surface. Most there is one of (the decks, the mixer); a synth panel, a
 /// keyboard and an input panel exist once for every instrument and every input.
 struct Block: Hashable, Codable {
-    enum Kind: String, CaseIterable, Codable { case deckA, fxLeft, mixer, deckB, fxRight, synth, pads, input, tabs, seq, keys }
+    enum Kind: String, CaseIterable, Codable { case deckA, fxLeft, mixer, deckB, fxRight, synth, pads, input, tabs, seq, keys, keypad }
 
     var kind: Kind
     /// Which instrument (synth, keys) or which input this block is for; 0 for the first, and for blocks there is one of.
@@ -18,6 +18,7 @@ struct Block: Hashable, Codable {
     static func synth(of instrument: Int) -> Block { Block(kind: .synth, n: instrument) }
     static func keys(of instrument: Int) -> Block { Block(kind: .keys, n: instrument) }
     static func input(of input: Int) -> Block { Block(kind: .input, n: input) }
+    static func keypad(of index: Int) -> Block { Block(kind: .keypad, n: index) }
 
     /// The nine blocks the surface starts with, in the order the standard arrangement places them.
     static let standard: [Block] = [.deckA, .fxLeft, .mixer, .deckB, .fxRight, .synth, .pads, .input, .tabs]
@@ -58,6 +59,7 @@ struct Block: Hashable, Codable {
         case .synth: return "Synth panel: " + (AppModel.shared.instrument(n)?.name ?? "SYNTH")
         case .keys: return "Keyboard: " + (AppModel.shared.instrument(n)?.name ?? "SYNTH")
         case .input: return "Input: " + (AppModel.shared.input(at: n)?.name ?? "INPUT")
+        case .keypad: return "Keypad \(n + 1)"
         }
     }
 
@@ -74,6 +76,7 @@ struct Block: Hashable, Codable {
         case .tabs: CGSize(width: 420, height: 320)
         case .seq: CGSize(width: 780, height: 300)
         case .keys: CGSize(width: 420, height: 130)
+        case .keypad: CGSize(width: 250, height: 290)
         }
     }
 }
@@ -289,6 +292,7 @@ final class Arrangement {
             all.append(.keys(of: instrument.index))
         }
         for input in app.inputs where input.index > 0 { all.append(.input(of: input.index)) }
+        for pad in app.keypads { all.append(.keypad(of: pad.index)) }
         return all
     }
 
@@ -550,7 +554,7 @@ final class Arrangement {
         guard !tree.blocks.contains(block), stash?.blocks.contains(block) != true else { return }
         var next = tree
         let here = frames.filter { next.blocks.contains($0.key) }
-        let family: [Block.Kind] = block.kind == .keys ? [.synth, .keys] : [block.kind]
+        let family: [Block.Kind] = block.kind == .keys ? [.synth, .keys] : (block.kind == .keypad ? [.keypad, .pads] : [block.kind])
         let kin = here.filter { family.contains($0.key.kind) }.max { $0.value.width * $0.value.height < $1.value.width * $1.value.height }
         let biggest = here.max { $0.value.width * $0.value.height < $1.value.width * $1.value.height }
         guard let host = kin ?? biggest ?? next.blocks.first.map({ ($0, CGRect(x: 0, y: 0, width: 2, height: 1)) }) else { return }

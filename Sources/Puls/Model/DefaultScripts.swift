@@ -387,7 +387,8 @@ enum DefaultScripts {
     at(132, () => fx(2).on(2, true));
     ramp('fx2.slot2.amount', 132, 148, 0, 0.8);
     cap(133, "FX 2 is on Deck B. GATER chops the sound in time with the beat.", 'fx2.slot2.amount', 10);
-    cap(145, "The FX1-FX4 buttons under each channel send that channel to that effect unit.", 'mixer.b.fx2', 9);
+    cap(145, "The FX1-FX4 buttons under each channel send that channel to that effect unit.", 'mixer.b.fx2', 8);
+    cap(153, "Every block can be moved by the six dots at its top left, and resized by the line between two blocks. + BLOCK adds more.", 'mixer', 7);
     ramp('mixer.a.filter', 152, 159.6, 0.5, 0.74);
     ramp('mixer.a.fader', 152, 159.6, 0.86, 0.7);
     ramp('synth.cutoff', 152, 159.6, 0.6, 0.82);
@@ -402,7 +403,8 @@ enum DefaultScripts {
     ramp('mixer.a.fader', 160, 162, 0.7, 0);
     ramp('mixer.b.fader', 160, 165, 0.8, 0);
     drums.hit('crash', { at: 160 });
-    cap(160.5, "The pads play drums: each pad is a sound. Click, tap, or hit a MIDI pad.", 'pads', 8);
+    cap(160.5, "The pads play drums: each pad is a sound. Click, tap, or hit a MIDI pad.", 'pads', 6);
+    cap(166.5, "Their NOTES face turns them into a keyboard for any instrument, always in key.", 'pads', 5.5);
     for (let b = 164; b < 172; b++) {
       drums.hit('kick', { at: b }); drums.hit('hat', { at: b + 0.5 });
       if ((b - 164) % 2 === 1) drums.hit('clap', { at: b });
@@ -420,7 +422,8 @@ enum DefaultScripts {
     at(192, () => drums.steps('clap', '....x.......x...'));
     cap(192, "A clap on two and four.", 'seq.drums', 6);
     at(200, () => seq.line('a1 _ ~ a1 ~ ~ a2 ~ a1 _ ~ g1 ~ c2 _ ~'));
-    cap(200, "The grid below is the synth's. I wrote a bass line; drag a note to the right to make it longer.", 'seq.roll', 11);
+    cap(200, "The grid below is the synth's. I wrote a bass line; drag a note to the right to make it longer.", 'seq.roll', 6);
+    cap(206, "LANE: up to four lanes of notes, each playing an instrument of its own, so the sequencer holds a bass while you play another.", 'seq.lanes', 6);
     at(212, () => {
       seq.pattern('B'); seq.bars(2); drums.clear();
       drums.steps('kick', 'x...x...x...x...x...x...x..x..x.');
@@ -483,7 +486,7 @@ enum DefaultScripts {
     cap(408.5, "Finale: a ride, a shimmer on top, a three-octave arpeggio.", 'deckB.wave', 8);
     cap(424, "REC at the top right records what comes out: into Puls in your Music folder.", 'master.rec', 10);
     at(434, () => tab('routing'));
-    cap(434, "ROUTING adds instruments, inputs and outs, and sends each to a mixer channel of its own.", 'tabs', 6);
+    cap(434, "ROUTING adds instruments (more synths, plug-ins), inputs and outs, and sends each to a mixer channel of its own.", 'tabs', 6);
     cap(440, "HIDE (Tab) takes the controls away and leaves the stage full screen. 2ND SCREEN sends the stage to a projector.", 'stage.hideUI', 12);
     cap(456, "The filters close, the delays die away.", 'mixer.a.filter', 8);
     chapter(472, 'Your turn');

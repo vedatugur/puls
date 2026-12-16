@@ -4,6 +4,45 @@ import Observation
 
 /// The sixteen pads beside the keyboard. One grid, five jobs: play drums, jump to hot cues,
 /// punch effects in, change scene or snapshot, or program the step sequencer.
+/// A keypad of its own: sixteen pads that play the notes of one instrument, beside the main pads.
+/// Several can be on the surface, each turned to its own instrument, root and scale.
+@Observable
+final class KeypadModel: Identifiable {
+    let index: Int
+    var target = 0
+    var root = 48
+    var scale = 2
+    /// Bumped when a pad goes down or up, so the block redraws at once.
+    @ObservationIgnored private var playing: [Int: Int] = [:]
+    var id: Int { index }
+
+    init(index: Int) { self.index = index }
+
+    var instrument: InstrumentModel { AppModel.shared.instrument(target) ?? AppModel.shared.instruments[0] }
+
+    func note(of pad: Int) -> Int {
+        let steps = PadsModel.scales[min(max(0, scale), PadsModel.scales.count - 1)].steps
+        return min(127, root + 12 * (pad / steps.count) + steps[pad % steps.count])
+    }
+
+    func lit(_ pad: Int) -> Bool { instrument.synth.engine.isNoteActive(note(of: pad)) }
+
+    /// A pad is held: its note sounds on the instrument until `release`. Sliding to another pad lets the first go.
+    func press(_ pad: Int, velocity: Float = 0.85) {
+        guard pad >= 0, pad < 16, playing[pad] == nil else { return }
+        for other in Array(playing.keys) { release(other) }
+        instrument.synth.noteDown(key: 30_000 + index * 100 + pad, note: note(of: pad), velocity: velocity)
+        playing[pad] = instrument.index
+    }
+
+    func release(_ pad: Int) {
+        guard let on = playing.removeValue(forKey: pad) else { return }
+        AppModel.shared.instrument(on)?.synth.noteUp(key: 30_000 + index * 100 + pad)
+    }
+
+    func releaseAll() { for pad in Array(playing.keys) { release(pad) } }
+}
+
 @Observable
 final class PadsModel {
     enum Mode: Int, CaseIterable {
@@ -128,13 +167,12 @@ final class PadsModel {
         switch mode {
         case .drum, .steps:
             let family = DrumKit.family(mode == .steps ? selected : pad)
-            return [Color(hue: 0.02, saturation: 0.85, brightness: 1), Color(hue: 0.13, saturation: 0.85, brightness: 1),
-                    Color(hue: 0.33, saturation: 0.7, brightness: 0.95), Color(hue: 0.55, saturation: 0.75, brightness: 1)][family]
+            return Theme.families[family]
         case .cue: return pad < 8 ? Zone.deckA.color : Zone.deckB.color
         // The scale's own first note stands out in every octave.
         case .notes: return (note(of: pad) - noteRoot) % 12 == 0 ? Color.white : Zone.synth.color
         case .fx: return pad / 4 < Zone.effects.count ? Zone.effects[pad / 4].color : .gray
-        case .stage: return pad >= 12 ? Zone.stage.color : Color(hue: 0.62, saturation: 0.5, brightness: 1)
+        case .stage: return pad >= 12 ? Zone.stage.color : Theme.hue(0.62, 0.5)
         }
     }
 

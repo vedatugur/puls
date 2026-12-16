@@ -121,8 +121,7 @@ struct PadsView: View {
         }
     }
 
-    static let families = [Color(hue: 0.02, saturation: 0.85, brightness: 1), Color(hue: 0.13, saturation: 0.85, brightness: 1),
-                           Color(hue: 0.33, saturation: 0.7, brightness: 0.95), Color(hue: 0.55, saturation: 0.75, brightness: 1)]
+    static var families: [Color] { Theme.families }
 
     @ViewBuilder private var controls: some View {
         let pads = app.pads
@@ -212,6 +211,89 @@ struct PadsView: View {
 }
 
 /// The pads as a block of their own.
+/// A keypad block: sixteen pads that hold the notes of one instrument, in a scale.
+struct KeypadBlock: View {
+    let pad: KeypadModel
+    @Environment(AppModel.self) private var app
+    private final class Shown { var rect: CGRect = .zero }
+    @State private var shown = Shown()
+
+    private func index(at point: CGPoint) -> Int? {
+        let r = shown.rect
+        guard r.width > 1, r.contains(point) else { return nil }
+        let col = min(3, Int((point.x - r.minX) / r.width * 4)), row = min(3, Int((point.y - r.minY) / r.height * 4))
+        return (3 - row) * 4 + col
+    }
+
+    var body: some View {
+        Panel("KEYPAD \(pad.index + 1)", .pads) {
+            VStack(spacing: 5) {
+                HStack(spacing: 4) {
+                    Menu {
+                        ForEach(app.instruments) { instrument in
+                            Button((instrument.index == pad.instrument.index ? "✓ " : "   ") + instrument.name) { pad.releaseAll(); pad.target = instrument.index; app.saveSoon() }
+                        }
+                    } label: {
+                        Text("→ " + pad.instrument.name + " ▾").font(Theme.label(9.5)).foregroundStyle(.black).lineLimit(1).minimumScaleFactor(0.7)
+                            .padding(.horizontal, 6).frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(RoundedRectangle(cornerRadius: 6).fill(Zone.synth.color)).contentShape(Rectangle())
+                    }
+                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+                    .help("The instrument these pads play")
+                    Chip(text: "−") { pad.releaseAll(); pad.root = max(0, pad.root - 12); app.saveSoon() }.frame(width: 22).help("An octave down")
+                    Menu {
+                        ForEach(0..<12, id: \.self) { n in
+                            Button(((pad.root % 12) == n ? "✓ " : "   ") + PadsModel.noteNames[n]) { pad.releaseAll(); pad.root = pad.root / 12 * 12 + n; app.saveSoon() }
+                        }
+                    } label: {
+                        Text(PadsModel.noteName(pad.root) + " ▾").font(Theme.label(9.5)).foregroundStyle(Theme.text)
+                            .padding(.horizontal, 5).frame(maxHeight: .infinity).background(KeyFace()).contentShape(Rectangle())
+                    }
+                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                    .help("The note of the bottom-left pad")
+                    Chip(text: "+") { pad.releaseAll(); pad.root = min(96, pad.root + 12); app.saveSoon() }.frame(width: 22).help("An octave up")
+                    Menu {
+                        ForEach(PadsModel.scales.indices, id: \.self) { i in
+                            Button((pad.scale == i ? "✓ " : "   ") + PadsModel.scales[i].name) { pad.releaseAll(); pad.scale = i; app.saveSoon() }
+                        }
+                    } label: {
+                        Text(PadsModel.scales[pad.scale].name + " ▾").font(Theme.label(9.5)).foregroundStyle(Theme.text).lineLimit(1)
+                            .padding(.horizontal, 5).frame(maxHeight: .infinity).background(KeyFace()).contentShape(Rectangle())
+                    }
+                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                    .help("The scale the pads climb: every pad is in key")
+                }
+                .frame(height: 22)
+                Drawn(fps: 30) { ctx, size, _ in
+                    let gap = PadsView.gap
+                    let w = (size.width - gap * 3) / 4, h = (size.height - gap * 3) / 4
+                    for row in 0..<4 {
+                        for col in 0..<4 {
+                            let i = (3 - row) * 4 + col
+                            let rect = CGRect(x: CGFloat(col) * (w + gap), y: CGFloat(row) * (h + gap), width: w, height: h)
+                            let note = pad.note(of: i)
+                            let color = (note - pad.root) % 12 == 0 ? Color.white : Zone.synth.color
+                            let level: Double = pad.lit(i) ? 0.85 : 0.14
+                            let shape = Path(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), cornerRadius: 9, style: .continuous)
+                            ctx.fill(shape, with: .linearGradient(Gradient(colors: [color.opacity(min(1, level * 1.18 + 0.05)), color.opacity(level * 0.8)]),
+                                                                  startPoint: CGPoint(x: rect.midX, y: rect.minY), endPoint: CGPoint(x: rect.midX, y: rect.maxY)))
+                            ctx.stroke(shape, with: .color(color.opacity(0.6)), lineWidth: 1)
+                            ctx.draw(ctx.resolve(Text(PadsModel.noteName(note)).font(Theme.label(9.5)).foregroundStyle(level > 0.5 ? Color.black : Theme.text)),
+                                     at: CGPoint(x: rect.minX + 7, y: rect.maxY - 12), anchor: .leading)
+                        }
+                    }
+                }
+                .overlay {
+                    Island(touch: Touch(down: { p, _, _ in if let i = index(at: p) { pad.press(i) } },
+                                        move: { p in if let i = index(at: p) { pad.press(i) } },
+                                        up: { _ in pad.releaseAll() })) { Color.clear }
+                }
+                .modifier(Placed(key: "s.keypad\(pad.index)", set: { shown.rect = $0; Spots.shared.frames["keypad\(pad.index)"] = $0 }, clear: { Spots.shared.frames["keypad\(pad.index)"] = nil }))
+            }
+        }
+    }
+}
+
 struct PadsPanel: View {
     var body: some View {
         Panel("PAD", .pads) { PadsView() }

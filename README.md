@@ -252,6 +252,10 @@ seçtiğin gamı tırmanır (Chromatic, Major, Minor, iki pentatonik, Dorian, Ha
 tondadır; kök notalar beyazdır. LEARN ile bağlanmış donanım pad'leri de aynı notaları çalar. DRUMS yüzü davul
 kitini çalar.
 
+**+ BLOCK → New keypad** ana pad'lerin yanına ayrı bir keypad bloğu ekler (en çok 4): on altı pad, kendi
+enstrümanı, kökü ve gamıyla. Biri basta, biri akorlarda durabilir. Pad'e basılı tutunca nota sürer,
+kaydırınca öbür pad'e geçer.
+
 ### Dizide şeritler
 
 Dizide dört nota şeridine kadar yer var; her şerit bir enstrüman çalar ve hepsi birlikte duyulur. Başlıktaki

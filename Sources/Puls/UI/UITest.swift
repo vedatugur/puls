@@ -139,6 +139,13 @@ enum UITest {
             let p = deck.deck.position
             check("iki parmak parçayı ileri taşır, bırakınca vuruşa oturur", !deck.deck.scratching && p > left && abs(p - deck.deck.snapToBeat(p)) < 2,
                   "tutuluyor: \(deck.deck.scratching), iğne \(Int(left)) → \(Int(p))")
+            left = deck.deck.snapToBeat(p) + deck.deck.beatLength * 1.4
+            deck.land(at: left)
+        }
+        for _ in 0..<3 { steps.append {} }
+        steps.append {
+            let want = deck.deck.snapToBeat(left)
+            check("genel görünümde seçilen yer vuruşa oturur", abs(deck.deck.position - want) < 2 && abs(want - left) > 100, "seçilen \(Int(left)), iğne \(Int(deck.deck.position))")
             deck.quantize = wasQuantize
         }
 

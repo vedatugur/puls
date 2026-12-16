@@ -404,6 +404,16 @@ final class DeckModel {
         if deck.sync && deck.playing { deck.phaseSyncRequest = true }
     }
 
+    /// Puts the needle down at a place picked in the overview strip: on the nearest beat line with
+    /// QNT on, exactly there when `free`.
+    func land(at pos: Double, free: Bool = false) {
+        guard loaded else { return }
+        let last = Double(max(0, deck.frames - 1))
+        let snap = quantize && !free && deck.beatLength > 0
+        deck.seek(min(max(0, snap ? deck.snapToBeat(pos) : pos), last))
+        if deck.sync && deck.playing { deck.phaseSyncRequest = true }
+    }
+
     /// Two fingers on the trackpad (or the wheel) over the waveform: the track follows the fingers
     /// like a drag does. It is let go a moment after the last movement, the glide included.
     @ObservationIgnored private var scrollEnd: DispatchWorkItem?

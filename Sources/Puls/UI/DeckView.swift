@@ -297,6 +297,10 @@ struct OverviewView: View {
                 guard model.loaded else { return }
                 let f = min(1, max(0, g.location.x / max(1, geo.size.width)))
                 model.deck.seek(Double(f) * Double(model.deck.frames))
+            }.onEnded { g in
+                guard model.loaded else { return }
+                let f = min(1, max(0, g.location.x / max(1, geo.size.width)))
+                model.land(at: Double(f) * Double(model.deck.frames), free: NSEvent.modifierFlags.contains(.option))
             })
         }
         .background(RoundedRectangle(cornerRadius: 5).fill(Color.black.opacity(0.5)))

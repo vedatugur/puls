@@ -347,7 +347,7 @@ struct SynthView: View {
             Text(title).font(Theme.label(8)).tracking(0.8).foregroundStyle(Theme.faint)
             HStack(spacing: 2) {
                 ForEach(keys, id: \.self) { key in
-                    if let p = synth.knobs[key] { Knob(param: p, size: 32) }
+                    if let p = synth.knobs[key] { Knob(param: p, size: 28) }
                 }
             }
         }
@@ -364,7 +364,9 @@ struct SynthView: View {
                         Spacer(minLength: 0)
                         group("FILTER", ["cutoff", "reso", "env", "key"])
                     }
-                    HStack(alignment: .top, spacing: 8) {
+                    // Fourteen knobs, each six points wider than its size: at 28 with 4 between the
+                    // groups the row is 508 wide, inside the 512 the block's least width leaves.
+                    HStack(alignment: .top, spacing: 4) {
                         group("FILTER ENVELOPE", ["fa", "fd", "fs", "fr"])
                         Spacer(minLength: 0)
                         group("AMP ENVELOPE", ["aa", "ad", "as", "ar"])
@@ -400,7 +402,8 @@ struct SynthView: View {
                 .font(Theme.label(10)).foregroundStyle(Zone.synth.color)
         }
         .menuStyle(.borderlessButton)
-        .frame(width: 110, height: 18)
+        .frame(width: 84, height: 18)
+        .spot("synth.preset\(synth.index)")
     }
 
     private var selectors: some View {
@@ -718,7 +721,8 @@ struct SoundPicker: View {
             Divider()
             ReadySoundItems(slot: instrument.pluginSlot)
         } label: {
-            Text("♪ " + (slot?.loaded == true ? (slot?.name ?? "") : "Puls synth") + " ▾").font(Theme.label(9)).foregroundStyle(Theme.text).lineLimit(1)
+            Text("♪ " + (slot?.loaded == true ? (slot?.name ?? "") : "Puls synth") + " ▾").font(Theme.label(9)).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.middle)
+                .frame(maxWidth: 92)
                 .padding(.horizontal, 6).frame(height: 16).background(KeyFace())
                 .contentShape(Rectangle())
         }
@@ -747,7 +751,8 @@ struct OutPicker: View {
             Divider()
             Button("New out (a mixer channel of its own)") { if let strip = app.addOut() { set(strip.index) } }.disabled(!app.canAddOut)
         } label: {
-            Text("→ " + (app.strip(at: out)?.name ?? "?") + " ▾").font(Theme.label(9)).foregroundStyle(Theme.text).lineLimit(1)
+            Text("→ " + (app.strip(at: out)?.name ?? "?") + " ▾").font(Theme.label(9)).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.middle)
+                .frame(maxWidth: 76)
                 .padding(.horizontal, 6).frame(height: 16).background(KeyFace())
                 .contentShape(Rectangle())
         }
@@ -764,7 +769,7 @@ struct KeyboardOwner: View {
     var body: some View {
         let mine = app.keys == index
         Button { app.setKeys(index) } label: {
-            Text(app.typing && mine ? "KEYS: TYPING · Esc returns them" : (mine ? "KEYS HERE" : "TAKE KEYS"))
+            Text(app.typing && mine ? "TYPING · Esc" : (mine ? "KEYS HERE" : "TAKE KEYS"))
                 .font(Theme.label(8.5))
                 .foregroundStyle(app.typing && mine ? Color.orange : (mine ? Zone.synth.color : Theme.dim))
                 .lineLimit(1)

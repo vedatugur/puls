@@ -250,6 +250,23 @@ enum UITest {
             idle()
             steps.append { first = layout.frames; controls = shownControls() }
 
+            // A block's contents stay inside the block: with a long instrument name and every picker
+            // in the synth's header, nothing of it reaches over the block beside it.
+            let longName = app.instruments[0].name
+            steps.append { app.instruments[0].name = "VIOLIN SECTION WITH A LONG NAME" }
+            idle()
+            steps.append {
+                let block = layout.frames[.synth] ?? .zero
+                let right = block.maxX * scale + 1, left = block.minX * scale - 1
+                let preset = Spots.shared.frames["synth.preset\(app.instruments[0].index)"] ?? .zero
+                let volume = app.instruments[0].synth.knobs["volume"]?.frame ?? .zero
+                let keyboard = Spots.shared.frames["keyboard"] ?? .zero
+                check("synth bloğu komşusuna taşmaz", preset.width > 0 && volume.width > 0 && preset.maxX <= right && volume.maxX <= right && keyboard.maxX <= right && keyboard.minX >= left,
+                      "blok sağ kenarı \(Int(right)); preset \(Int(preset.maxX)), VOLUME \(Int(volume.maxX)), klavye \(Int(keyboard.minX))–\(Int(keyboard.maxX))")
+                app.instruments[0].name = longName
+            }
+            idle()
+
             // The line between the upper and the lower row, 60 points down.
             var knobY: CGFloat = 0
             carry {

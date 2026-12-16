@@ -573,13 +573,16 @@ struct Panel<Content: View>: View {
     var body: some View {
         let _ = Debug.changes ? Self._printChanges() : ()
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Circle().fill(zone.color).frame(width: 6, height: 6).shadow(color: zone.color, radius: 3)
-                Text(title).font(Theme.label(10)).tracking(1.2).foregroundStyle(Theme.dim)
-                Spacer(minLength: 4)
-                if let trailing { trailing }
+            // The header takes the block's width and never sets it: a long name or a full row of
+            // pickers shortens the title instead of pushing the block's contents out over its neighbour.
+            Color.clear.frame(height: 18).overlay {
+                HStack(spacing: 6) {
+                    Circle().fill(zone.color).frame(width: 6, height: 6).shadow(color: zone.color, radius: 3)
+                    Text(title).font(Theme.label(10)).tracking(1.2).foregroundStyle(Theme.dim).lineLimit(1).truncationMode(.tail)
+                    Spacer(minLength: 4)
+                    if let trailing { trailing.layoutPriority(1) }
+                }
             }
-            .frame(height: 18)
             content.boxed()
         }
         .padding(10)

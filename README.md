@@ -217,7 +217,9 @@ STAGE), her hedef kendi rengini taşır ve bırakıldığı ayarı (LATCH, REPEA
 hatırlar; sondaki dişli seyrek değişenleri tutar (gam, kök nota, arp yönü). **Çalma düğmeleri** büyük
 ve değerini yazar: LATCH, REPEAT, GATE, ARP; basınca açılır kapanır, basıp yukarı aşağı kaydırınca değeri
 değişir. **Pad'lerin** solunda oktav düğmeleri, sağında hedefe göre anlam değiştiren bir şerit durur:
-synth'te CUT (cutoff), eklentili enstrümanda VEL, davulda HIT (vuruş gücü), efektte D/W. **◀ ▶** bir sonrakine geçer ve MIDI LEARN ile bir düğmeye bağlanır. Pad'in
+synth'te CUT (cutoff), eklentili enstrümanda VEL, davulda HIT (vuruş gücü), efektte AMT (halkalı efektin
+miktarı). Efekt yüzünde her satırın ünitesi solda adıyla durur (ünitenin aç/kapa düğmesidir), her pad
+"ON/off" ve miktar çubuğu gösterir. Düğmelerin altındaki tek satır o yüzde bir basışın ne yaptığını söyler. **◀ ▶** bir sonrakine geçer ve MIDI LEARN ile bir düğmeye bağlanır. Pad'in
 çaldığı bloğun çerçevesi turuncu olur ve üstünde **PADS PLAY THIS** yazar. Desende kayıtlı enstrüman notası
 varsa DRUMS bloğu bunu söyler ve **CLEAR NOTES** ile yalnızca onları siler. Hücreleri pad hangi yüzde olursa olsun
 davulu çalar ve MIDI LEARN ile bir kontrol cihazı pad'ine bağlanır.

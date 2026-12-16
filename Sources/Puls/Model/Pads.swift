@@ -56,11 +56,11 @@ final class PadsModel {
         var hint: String {
             switch self {
             case .steps: "The selected sound's 16 steps: a lit step plays, each row is a beat"
-            case .drum: "Each pad is a sound. Right-click: change the sound's character"
-            case .fx: "Hold a pad: its effect is on while held. Slide up for more"
+            case .drum: "Each pad is a drum. Press lower on a pad to hit harder."
+            case .fx: "Press an effect: on while held. The strip is the ringed one's amount."
             case .stage: "Top row: scenes; below: saved snapshots. Press and the desk goes to that state"
-            case .notes: "Each pad is a note of that instrument, in key"
-            case .split: "Top: notes or FX · bottom: drums"
+            case .notes: "Each pad is a note, in key. White pads are the root."
+            case .split: "Top rows: notes or effects. Bottom rows: drums."
             case .cue: ""
             }
         }
@@ -254,6 +254,9 @@ final class PadsModel {
         }
     }
 
+    /// The effect the strip beside the pads turns: the one last pressed (unit * 4 + slot).
+    var fxFocus = 0
+
     /// How hard a press with the mouse lands, set on the strip beside the pads: for the drums, and for
     /// the notes of an instrument that has no filter of Puls's to turn instead.
     var drumForce: Float = 1
@@ -404,6 +407,7 @@ final class PadsModel {
             let unit = pad / 4, col = pad % 4
             guard unit < app.fx.count else { return }
             let slots = col < 3 ? [col] : [0, 1, 2]
+            if col < 3 { fxFocus = pad }
             if latch {
                 // Latched, a pad is a switch: a press turns its effect on, the next one off.
                 let on = !slots.allSatisfy { app.fx[unit].unit.slots[$0].on }

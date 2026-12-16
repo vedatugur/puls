@@ -16,15 +16,24 @@ struct PadsView: View {
             // With many instruments the row shows the six around the one in hand.
             let from = all.count <= 7 ? 0 : min(max(0, at - 3), all.count - 7)
             HStack(spacing: 3) {
-                Pad(trigger: pads.prevTarget, label: "◀").frame(width: 18).help("The pads go to the previous target. MIDI learn gives this to a button.")
+                Pad(trigger: pads.prevTarget, label: "◀").frame(width: 15).help("The pads go to the previous target. MIDI learn gives this to a button.")
                 ForEach(Array(all[from..<min(all.count, from + 7)].enumerated()), id: \.offset) { _, target in
                     let tint = PadsView.tint(target)
-                    Chip(text: all.count > 5 ? PadsView.short(pads.name(of: target)) : pads.name(of: target), on: target == pads.target, tint: tint) { pads.go(to: target) }
-                        .frame(maxWidth: .infinity)
-                        .overlay(alignment: .bottom) { if target != pads.target { Capsule().fill(tint.opacity(0.85)).frame(height: 2).padding(.horizontal, 5).offset(y: -1.5).allowsHitTesting(false) } }
+                    // A key of its own, with almost no margin: seven names have to be read in a narrow block.
+                    let on = target == pads.target
+                    Button { pads.go(to: target) } label: {
+                        Text(all.count > 5 ? PadsView.short(pads.name(of: target)) : pads.name(of: target))
+                            .font(Theme.label(9.5)).lineLimit(1).minimumScaleFactor(0.45).allowsTightening(true)
+                            .foregroundStyle(on ? Color.black : Theme.text)
+                            .padding(.horizontal, 2).frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(KeyFace(on: on, tint: tint)).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .overlay(alignment: .bottom) { if !on { Capsule().fill(tint.opacity(0.85)).frame(height: 2).padding(.horizontal, 4).offset(y: -1.5).allowsHitTesting(false) } }
+                    .accessibilityLabel(pads.name(of: target))
                 }
-                Pad(trigger: pads.nextTarget, label: "▶").frame(width: 18).help("The pads go to the next target. MIDI learn gives this to a button.")
-                PadSetMenu().frame(width: 22)
+                Pad(trigger: pads.nextTarget, label: "▶").frame(width: 15).help("The pads go to the next target. MIDI learn gives this to a button.")
+                PadSetMenu().frame(width: 20)
             }
             .frame(height: 24).spot("pads.plays")
             .help("What the pads play: the drums, an instrument's notes (each pad a note, in key), drums and notes split, the effects, or the stage. One press switches; the block being played wears an orange rim. Each target remembers how you left it.")
@@ -37,10 +46,14 @@ struct PadsView: View {
                 controls.boxed().frame(height: 22)
             } else {
                 PadPlayRow().frame(height: 32).spot("pads.play")
+                // One line that says what a press does here.
+                Text(pads.mode.hint).font(.system(size: 9, weight: .medium)).foregroundStyle(Theme.dim).lineLimit(1).minimumScaleFactor(0.6)
+                    .frame(maxWidth: .infinity, alignment: .leading).frame(height: 11)
             }
             // 3. The pads, with the octave beside them when they are notes and a strip to lean on.
             HStack(spacing: 5) {
                 if notesInHand { PadOctaves().frame(width: 22) }
+                else if pads.mode == .fx { PadUnits().frame(width: 26) }
                 // The pads are drawn in one canvas: redrawing it costs no layout. The hit areas
                 // on top never change, so the thirty redraws a second stay cheap.
                 ZStack {
@@ -161,8 +174,25 @@ struct PadsView: View {
                         ctx.fill(Path(roundedRect: CGRect(x: rect.maxX - 7, y: rect.maxY - 6 - tall, width: 3, height: tall), cornerRadius: 1.5), with: .color(Color.white.opacity(0.85 * glow)))
                     }
                     if face == .fx {
-                        ctx.draw(ctx.resolve(Text("FX \(sound / 4 + 1)").font(Theme.mono(8.5, .bold)).foregroundStyle(ink.opacity(0.75))),
+                        // An effect pad says whether it is on, shows how much of it there is, and the one
+                        // the strip turns wears a ring. Its unit is named once, at the left of its row.
+                        let unit = sound / 4, slot = sound % 4, app = AppModel.shared
+                        if pads.mode != .fx {
+                            ctx.draw(ctx.resolve(Text("FX \(unit + 1)").font(Theme.mono(8, .bold)).foregroundStyle(ink.opacity(0.7))),
+                                     at: CGPoint(x: rect.maxX - 6, y: rect.minY + 5), anchor: .topTrailing)
+                        }
+                        ctx.draw(ctx.resolve(Text(lit ? "ON" : "off").font(Theme.mono(8, .bold)).foregroundStyle(ink.opacity(lit ? 0.85 : 0.45))),
                                  at: CGPoint(x: rect.minX + 6, y: rect.minY + 5), anchor: .topLeading)
+                        if unit < app.fx.count, slot < 3 {
+                            let amount = CGFloat(app.fx[unit].slots[slot].amount.value)
+                            let track = CGRect(x: rect.minX + 6, y: rect.maxY - 7, width: rect.width - 12, height: 3)
+                            ctx.fill(Path(roundedRect: track, cornerRadius: 1.5), with: .color((bright ? Color.black : Color.white).opacity(0.18)))
+                            ctx.fill(Path(roundedRect: CGRect(x: track.minX, y: track.minY, width: track.width * amount, height: 3), cornerRadius: 1.5),
+                                     with: .color(bright ? Color.black.opacity(0.7) : color))
+                            if sound == pads.fxFocus {
+                                ctx.stroke(Path(roundedRect: rect.insetBy(dx: 3, dy: 3), cornerRadius: 7, style: .continuous), with: .color(.white.opacity(0.8)), lineWidth: 1.5)
+                            }
+                        }
                     }
                     // A sound that is not the plain one says which character it has.
                     if face == .drum, pads.custom[sound].isEmpty, drums.variants[sound] != 0 {
@@ -173,8 +203,10 @@ struct PadsView: View {
                     if face == .drum, sound == pads.selected {
                         ctx.stroke(Path(roundedRect: rect.insetBy(dx: 3, dy: 3), cornerRadius: 7, style: .continuous), with: .color(.white.opacity(0.55)), lineWidth: 1)
                     }
-                    let text = Text(pads.label(pad)).font(Theme.label(9.5)).foregroundStyle(ink)
-                    ctx.draw(ctx.resolve(text), in: CGRect(x: rect.minX + 6, y: rect.maxY - 27, width: rect.width - 9, height: 23))
+                    // On a narrow pad the name is set a little smaller, so FLANGER and OPEN HAT are read whole.
+                    let name = pads.label(pad)
+                    let text = Text(name).font(Theme.label(w < 64 ? (name.count > 6 ? 7 : 8) : 9.5)).foregroundStyle(ink)
+                    ctx.draw(ctx.resolve(text), in: CGRect(x: rect.minX + 6, y: rect.maxY - (face == .fx ? 33 : 27), width: rect.width - 9, height: 23))
                 }
             }
         }
@@ -475,6 +507,23 @@ struct PadOctaves: View {
     }
 }
 
+/// The four effect units, named once beside their rows of pads. Each is the unit's own power switch.
+struct PadUnits: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        VStack(spacing: PadsView.gap) {
+            ForEach((0..<4).reversed(), id: \.self) { unit in
+                if unit < app.fx.count {
+                    Pad(trigger: app.fx[unit].power, label: "FX\(unit + 1)", tint: Zone.effects[unit].color).frame(maxHeight: .infinity)
+                        .help("FX \(unit + 1): this row of pads. Lit, the unit is on; press to switch the whole unit off or on.")
+                } else { Color.clear }
+            }
+        }
+        .spot("pads.units")
+    }
+}
+
 /// The strip beside the pads: one thing to lean on while playing, and it is whatever the target
 /// has to offer. A synth's filter, a plug-in's or the drums' strength of blow, the effects' mix.
 struct PadStrip: View {
@@ -484,9 +533,12 @@ struct PadStrip: View {
         let pads = app.pads
         let notes = pads.mode == .notes || (pads.mode == .split && !pads.splitFX)
         if pads.mode == .fx || (pads.mode == .split && pads.splitFX) {
-            let mix = app.fx[0].mix
-            TouchStrip(label: "D/W", tint: Zone.effects[0].color, value: { mix.value }, set: { mix.set($0) })
-                .help("How much of FX 1 is heard against the dry sound: the same control as its D/W knob")
+            // The amount of the effect last pressed: the pad that wears the ring.
+            let unit = min(app.fx.count - 1, pads.fxFocus / 4), slot = min(2, pads.fxFocus % 4)
+            let amount: Param = app.fx[unit].slots[slot].amount
+            TouchStrip(label: "AMT", tint: Zone.effects[unit].color, value: { amount.value }, set: { amount.set($0) })
+                .id(pads.fxFocus)
+                .help("How much of the ringed effect there is: the same control as its AMOUNT knob. Press another effect pad to turn that one.")
         } else if notes {
             let instrument = pads.noteInstrument
             let plugged = app.plugins.slot(instrument.pluginSlot).map { $0.loaded && $0.enabled } ?? false

@@ -48,6 +48,40 @@ struct PulsApp: App {
             fflush(stdout)
             _exit(0)
         }
+        if let i = args.firstIndex(of: "--sound-level"), i + 1 < args.count {
+            // How loud a saved sound (a file of the Sounds folder) comes out, before its gain: one note
+            // soft, one hard, then two at once.  --sound-level "/path/Solo Violin.json"
+            guard let data = try? Data(contentsOf: URL(fileURLWithPath: args[i + 1])), let saved = try? JSONDecoder().decode(SavedPlugin.self, from: data),
+                  let path = saved.path, let uid = saved.uid,
+                  let unit = try? PluginUnit(vst3: PluginInfo(vst3: path, uid: uid, name: saved.name, maker: "", instrument: true), sampleRate: 48_000) else {
+                print("could not open that sound"); exit(1)
+            }
+            unit.state = saved.state
+            let l = UnsafeMutablePointer<Float>.allocate(capacity: 512), r = UnsafeMutablePointer<Float>.allocate(capacity: 512)
+            func run(_ blocks: Int) -> Float {
+                var peak: Float = 0
+                for b in 0..<blocks {
+                    unit.generate(l, r, 512)
+                    for k in 0..<512 { peak = max(peak, abs(l[k]), abs(r[k])) }
+                    if b % 20 == 0 { RunLoop.main.run(until: Date().addingTimeInterval(0.03)) }
+                }
+                return peak
+            }
+            // Samples load in the background: wait until a note sounds, up to 40 s.
+            var waited = 0
+            while waited < 40 { unit.note(69, velocity: 100, offset: 0); let p = run(94); unit.note(69, velocity: 0, offset: 0); _ = run(94); if p > 0.0005 { break }; waited += 2 }
+            var out: [String] = []
+            for (notes, vel) in [([69], 50), ([69], 100), ([69], 127), ([76], 127), ([88], 127), ([69, 76], 127)] as [([Int], Int)] {
+                for n in notes { unit.note(UInt8(n), velocity: UInt8(vel), offset: 0) }
+                let p = run(190)
+                for n in notes { unit.note(UInt8(n), velocity: 0, offset: 0) }
+                _ = run(140)
+                out.append(String(format: "%@ v%d: %.3f", notes.map(String.init).joined(separator: "+"), vel, p))
+            }
+            print("\(saved.name), gain \(saved.gain ?? 1), waited \(waited) s; peaks before gain: " + out.joined(separator: " | "))
+            fflush(stdout)
+            _exit(0)
+        }
         if args.contains("--selftest") { exit(SelfTest.run()) }
         if let i = args.firstIndex(of: "--write-demo"), i + 1 < args.count {
             exit(SelfTest.writeDemo(to: URL(fileURLWithPath: args[i + 1])))
@@ -336,7 +370,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { AppModel.shared.toggleShow(DefaultScripts.tutorialName) }
         }
         if args.contains("--show") {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { AppModel.shared.toggleShow() }
+            // The show that is picked, the one the SHOW button would play: not always the first.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { AppModel.shared.toggleShow(kind: .show) }
         }
     }
 

@@ -526,7 +526,7 @@ enum DefaultScripts {
     // @show
     //
     // The line above makes this file a show: it is listed in the menu beside the SHOW button.
-    // Key: A, in the scale A Bb C# D E F G (the one Turkish music calls Hicaz).
+    // Key: A minor, the plain scale A B C D E F G.
     // Everything is played by the app's own synths and drums; nothing is a recording.
     //
     // THE DESK, so you can reach in while it plays:
@@ -584,14 +584,14 @@ enum DefaultScripts {
     }
     for (const ch of ['a', 'b', 'input', 'synth']) for (const u of [1, 2, 3]) fx(u).assign(ch, false);
     fx(4).assign('synth', true);
-    id.violin.set('mid', 0.6); id.violin.set('lo', 0.4); set('mixer.pad.hi', 0.66);
+    id.violin.set('mid', 0.5); id.violin.set('lo', 0.42); set('mixer.pad.hi', 0.6); set('mixer.pad.lo', 0.58);
     id.bass.set('lo', 0.44);
     id.drone.set('fader', 0.5); set('mixer.pad.fader', 0.3);
     id.violin.set('fader', 0.8); id.bass.set('fader', 0.54); id.acid.set('fader', 0); id.choir.set('fader', 0.5);
     set('mixer.xfader', 0.5); set('master.volume', 0.8);
     fx(1).slot(1, { type: 'phaser', amount: 0.35, param: 0.25, on: false });
-    fx(1).slot(2, { type: 'delay', amount: 0.32, param: 0.31, on: true });
-    fx(1).slot(3, { type: 'reverb', amount: 0.42, param: 0.75, on: true });
+    fx(1).slot(2, { type: 'delay', amount: 0.18, param: 0.31, on: true });
+    fx(1).slot(3, { type: 'reverb', amount: 0.3, param: 0.7, on: true });
     fx(2).slot(1, { type: 'phaser', amount: 0.5, param: 0.35, on: true });
     fx(2).slot(2, { type: 'delay', amount: 0.28, param: 0.31, on: true });
     fx(2).slot(3, { type: 'flanger', amount: 0.4, param: 0.2, on: false });
@@ -603,7 +603,7 @@ enum DefaultScripts {
     fx(4).slot(1, { type: 'delay', amount: 0.25, param: 0.31, on: true });
     fx(4).slot(2, { type: 'reverb', amount: 0.3, param: 0.7, on: true });
     for (const u of [1, 2, 3, 4]) { fx(u).mix(1); fx(u).power(true); }
-    drums.kit('Ethnic'); drums.sound('kick', 'Short');   // hand drums on the middle pads, and a tight kick
+    drums.kit('Ethnic'); drums.sound('kick', 'Deep');    // hand drums on the middle pads, and a low, long kick
     violin.patch(violinPatch, ['saw', 'saw']); violin.set('cutoff', 0.82); violin.set('volume', 0.95);
     bass.patch(bassPatch, ['saw', 'saw']); bass.set('cutoff', 0.36); bass.set('volume', 0.8);
     acid.patch(acidPatch, ['sqr', 'saw']); acid.set('cutoff', 0.3); acid.set('volume', 0.8);
@@ -637,21 +637,26 @@ enum DefaultScripts {
     // Sixteen steps to the bar. D doum (the low stroke), T tek (the high one), k ka (a dry slap),
     // n a ringing tabla-like note, F the frame drum; a dot is a rest.
     const HAND = { D: 'tom1', T: 'perc', k: 'rim', n: 'tom2', F: 'snare2' };
-    const HA = 'D..T..T.D.D.T.k.', HB = 'D.kT.kT.D.DkT.Tk', HC = 'D.kT.nT.D.DkT.nk';
-    const SPARSE = 'F.......D...n...', SPARSE2 = 'F.....n.D.....k.', FILL = 'TkTTkTnn';
+    // HA is maqsum as a darbuka plays it alone (doum tek . tek doum . tek .). Once the kick is in, the
+    // kick is the doum: KA, KB and KC keep only the high strokes between the kicks, so the low end
+    // stays the kick's and the bass's, and the hands answer instead of talking over everything.
+    const HA = 'D.T...T.D...T...';
+    const KA = '..T...T.....T.k.', KB = '..T..kT...k.T...', KC = '..T...T..n..T.nk';
+    const SPARSE = 'F.......D...n...', SPARSE2 = 'F.....n.D.....k.', FILL = 'T.kT.kTn';
     function hand(t, row, level, from = 0) {
       for (let s = from; s < row.length + from && s < 16; s++) {
         const name = HAND[row[s - from]];
-        if (name) drums.hit(name, { at: t + s * 0.25, velocity: Math.min(1, level * (0.82 + 0.3 * rnd()) * (s % 4 === 0 ? 1.1 : 1)) });
+        if (name) drums.hit(name, { at: t + s * 0.25, velocity: Math.min(1, level * (0.92 + 0.1 * rnd()) * (s % 4 === 2 ? 1.12 : 1)) });
       }
     }
-    function kicks(t, level = 0.82) { for (let i = 0; i < 4; i++) drums.hit('kick', { at: t + i, velocity: level }); }
+    function kicks(t, level = 0.9) { for (let i = 0; i < 4; i++) drums.hit('kick', { at: t + i, velocity: level }); }
     function hats(t, level, open) {
       for (let s = 0; s < 16; s++) {
+        // The hat is the off-beat, between the kicks, and nothing else; a quiet shaker on the
+        // sixteenths either side of it rolls along with the bass. Nothing lands on the kick.
         const off = s % 4 === 2;
-        if (off && open) drums.hit('oh', { at: t + s * 0.25, velocity: 0.8 * level });
-        else drums.hit('hat', { at: t + s * 0.25, velocity: (off ? 0.9 : 0.5 + 0.12 * rnd()) * level });
-        if (s % 4 === 3) drums.hit('shaker', { at: t + s * 0.25, velocity: 0.8 * level });
+        if (off) drums.hit(open ? 'oh' : 'hat', { at: t + s * 0.25, velocity: (open ? 0.7 : 0.85) * level });
+        else if (s % 2 === 1) drums.hit('shaker', { at: t + s * 0.25, velocity: (s % 4 === 3 ? 0.42 : 0.3) * level });
       }
     }
     function claps(t, level = 0.7) { drums.hit('clap', { at: t + 1, velocity: level }); drums.hit('clap', { at: t + 3, velocity: level }); }
@@ -669,10 +674,11 @@ enum DefaultScripts {
     // ---- Bass and acid ------------------------------------------------------------------------------------
     // The bass leaves the beat to the kick and plays the three sixteenths after it.
     // The harmony turns once every eight bars, a chord to the bar, and the melody is written over it:
-    //   A · Bb · Gm · A · A · Bb · Dm · A
+    //   Am · F · G · Am · Am · F · Dm · Am   (plain A minor: no flat second, no raised third, so nothing
+    //   of the Hicaz colour the first version had; the names in the tables below are the old ones)
     const HARMONY = ['A', 'Bb', 'Gm', 'A', 'A', 'Bb', 'Dm', 'A'];
-    const ROOTS = { A: 33, Bb: 34, Gm: 31, Dm: 38 };
-    const CHORDS = { A: ['a3', 'c#4', 'e4'], Bb: ['bb3', 'd4', 'f4'], Gm: ['g3', 'bb3', 'd4'], Dm: ['a3', 'd4', 'f4'] };
+    const ROOTS = { A: 33, Bb: 29, Gm: 31, Dm: 38 };   // 'Bb' is now F, a third below: the deepest note of the piece
+    const CHORDS = { A: ['a3', 'c4', 'e4'], Bb: ['a3', 'c4', 'f4'], Gm: ['g3', 'b3', 'd4'], Dm: ['a3', 'd4', 'f4'] };
     // A choir sings the bar's chord; `still` keeps it on A.
     function sing(who, b, t, level, still) {
       for (const n of CHORDS[still ? 'A' : HARMONY[b % 8]]) who.note(n, { at: t, length: 3.9, velocity: level });
@@ -684,8 +690,8 @@ enum DefaultScripts {
         bass.note(root + (up ? 12 : 0), { at: t + i + k * 0.25, length: 0.17, velocity: k === 2 ? 0.95 : 0.84 });
       }
     }
-    const A1 = ['a2', 'a2', null, 'a3', 'a2', null, 'c#3', 'a2', 'bb2', null, 'a2', 'e3', null, 'a2', 'g2', 'bb2'];
-    const A2 = ['a2', 'a3', 'a2', 'c#3', null, 'a2', 'd3', 'a2', 'e3', 'a2', null, 'f3', 'e3', 'c#3', 'bb2', 'a2'];
+    const A1 = ['a2', 'a2', null, 'a3', 'a2', null, 'c3', 'a2', 'b2', null, 'a2', 'e3', null, 'a2', 'g2', 'b2'];
+    const A2 = ['a2', 'a3', 'a2', 'c3', null, 'a2', 'd3', 'a2', 'e3', 'a2', null, 'f3', 'e3', 'c3', 'b2', 'a2'];
     function acidBar(b, t, octave = 0) {
       const row = b % 4 === 3 ? A2 : A1;
       for (let s = 0; s < 16; s++) if (row[s]) {
@@ -707,32 +713,32 @@ enum DefaultScripts {
     }
     // The tune: a two-bar figure, answered a third higher, said again, and closed. Eight bars.
     const THEME = [
-      [0, 'e5', 0.75], [0.75, 'f5', 0.25], [1, 'e5', 0.5], [1.5, 'c#5', 0.5], [2, 'd5', 0.5], [2.5, 'e5', 0.5], [3, 'f5', 0.5], [3.5, 'e5', 0.5],
-      [4, 'd5', 0.75], [4.75, 'c#5', 0.25], [5, 'bb4', 0.5], [5.5, 'c#5', 0.5], [6, 'a4', 2],
+      [0, 'e5', 0.75], [0.75, 'f5', 0.25], [1, 'e5', 0.5], [1.5, 'c5', 0.5], [2, 'd5', 0.5], [2.5, 'e5', 0.5], [3, 'f5', 0.5], [3.5, 'e5', 0.5],
+      [4, 'd5', 0.75], [4.75, 'c5', 0.25], [5, 'b4', 0.5], [5.5, 'c5', 0.5], [6, 'a4', 2],
       [8, 'g5', 0.75], [8.75, 'a5', 0.25], [9, 'g5', 0.5], [9.5, 'f5', 0.5], [10, 'e5', 0.5], [10.5, 'f5', 0.5], [11, 'g5', 0.5], [11.5, 'f5', 0.5],
-      [12, 'e5', 0.75], [12.75, 'd5', 0.25], [13, 'c#5', 0.5], [13.5, 'd5', 0.5], [14, 'e5', 2],
-      [16, 'e5', 0.75], [16.75, 'f5', 0.25], [17, 'e5', 0.5], [17.5, 'c#5', 0.5], [18, 'd5', 0.5], [18.5, 'e5', 0.5], [19, 'f5', 0.5], [19.5, 'e5', 0.5],
-      [20, 'd5', 0.75], [20.75, 'c#5', 0.25], [21, 'bb4', 0.5], [21.5, 'c#5', 0.5], [22, 'a4', 1], [23, 'c#5', 0.5], [23.5, 'e5', 0.5],
-      [24, 'a5', 1.5], [25.5, 'g5', 0.5], [26, 'f5', 0.5], [26.5, 'e5', 0.5], [27, 'd5', 0.5], [27.5, 'c#5', 0.5],
-      [28, 'bb4', 0.5], [28.5, 'c#5', 0.5], [29, 'a4', 2.8],
+      [12, 'e5', 0.75], [12.75, 'd5', 0.25], [13, 'c5', 0.5], [13.5, 'd5', 0.5], [14, 'e5', 2],
+      [16, 'e5', 0.75], [16.75, 'f5', 0.25], [17, 'e5', 0.5], [17.5, 'c5', 0.5], [18, 'd5', 0.5], [18.5, 'e5', 0.5], [19, 'f5', 0.5], [19.5, 'e5', 0.5],
+      [20, 'd5', 0.75], [20.75, 'c5', 0.25], [21, 'b4', 0.5], [21.5, 'c5', 0.5], [22, 'a4', 1], [23, 'c5', 0.5], [23.5, 'e5', 0.5],
+      [24, 'a5', 1.5], [25.5, 'g5', 0.5], [26, 'f5', 0.5], [26.5, 'e5', 0.5], [27, 'd5', 0.5], [27.5, 'c5', 0.5],
+      [28, 'b4', 0.5], [28.5, 'c5', 0.5], [29, 'a4', 2.8],
     ];
     // The same tune with its second half lifted: for the second time round.
     const THEME2 = THEME.filter(n => n[0] < 16).concat([
-      [16, 'a5', 0.75], [16.75, 'bb5', 0.25], [17, 'a5', 0.5], [17.5, 'g5', 0.5], [18, 'f5', 0.5], [18.5, 'g5', 0.5], [19, 'a5', 0.5], [19.5, 'g5', 0.5],
-      [20, 'f5', 0.75], [20.75, 'e5', 0.25], [21, 'd5', 0.5], [21.5, 'e5', 0.5], [22, 'f5', 1], [23, 'e5', 0.5], [23.5, 'c#5', 0.5],
+      [16, 'a5', 0.75], [16.75, 'b5', 0.25], [17, 'a5', 0.5], [17.5, 'g5', 0.5], [18, 'f5', 0.5], [18.5, 'g5', 0.5], [19, 'a5', 0.5], [19.5, 'g5', 0.5],
+      [20, 'f5', 0.75], [20.75, 'e5', 0.25], [21, 'd5', 0.5], [21.5, 'e5', 0.5], [22, 'f5', 1], [23, 'e5', 0.5], [23.5, 'c5', 0.5],
       [24, 'd5', 0.5], [24.5, 'e5', 0.5], [25, 'f5', 0.5], [25.5, 'g5', 0.5], [26, 'a5', 1], [27, 'g5', 0.5], [27.5, 'f5', 0.5],
-      [28, 'e5', 0.5], [28.5, 'c#5', 0.5], [29, 'a4', 2.8],
+      [28, 'e5', 0.5], [28.5, 'c5', 0.5], [29, 'a4', 2.8],
     ]);
     // The slow tune for the quiet parts, and its answer. Eight bars each.
     const SLOW = [
-      [0, 'a4', 3], [3, 'bb4', 0.5], [3.5, 'c#5', 0.5], [4, 'd5', 2.5], [6.5, 'c#5', 0.5], [7, 'bb4', 1], [8, 'c#5', 3], [11, 'd5', 0.5], [11.5, 'e5', 0.5],
+      [0, 'a4', 3], [3, 'b4', 0.5], [3.5, 'c5', 0.5], [4, 'd5', 2.5], [6.5, 'c5', 0.5], [7, 'b4', 1], [8, 'c5', 3], [11, 'd5', 0.5], [11.5, 'e5', 0.5],
       [12, 'f5', 2], [14, 'e5', 2], [16, 'a5', 3], [19, 'g5', 0.5], [19.5, 'f5', 0.5], [20, 'e5', 2], [22, 'f5', 1], [23, 'e5', 1],
-      [24, 'd5', 1], [25, 'c#5', 1], [26, 'bb4', 1], [27, 'c#5', 1], [28, 'a4', 3.8],
+      [24, 'd5', 1], [25, 'c5', 1], [26, 'b4', 1], [27, 'c5', 1], [28, 'a4', 3.8],
     ];
     const SLOW2 = [
-      [0, 'e5', 3], [3, 'f5', 0.5], [3.5, 'g5', 0.5], [4, 'a5', 2.5], [6.5, 'g5', 0.5], [7, 'f5', 1], [8, 'e5', 3], [11, 'd5', 0.5], [11.5, 'c#5', 0.5],
-      [12, 'd5', 2], [14, 'e5', 2], [16, 'f5', 3], [19, 'e5', 0.5], [19.5, 'd5', 0.5], [20, 'c#5', 2], [22, 'd5', 1], [23, 'c#5', 1],
-      [24, 'bb4', 1], [25, 'c#5', 1], [26, 'd5', 1], [27, 'c#5', 1], [28, 'a4', 3.8],
+      [0, 'e5', 3], [3, 'f5', 0.5], [3.5, 'g5', 0.5], [4, 'a5', 2.5], [6.5, 'g5', 0.5], [7, 'f5', 1], [8, 'e5', 3], [11, 'd5', 0.5], [11.5, 'c5', 0.5],
+      [12, 'd5', 2], [14, 'e5', 2], [16, 'f5', 3], [19, 'e5', 0.5], [19.5, 'd5', 0.5], [20, 'c5', 2], [22, 'd5', 1], [23, 'c5', 1],
+      [24, 'b4', 1], [25, 'c5', 1], [26, 'd5', 1], [27, 'c5', 1], [28, 'a4', 3.8],
     ];
     // The breakdown: the slow tune and its answer, sixteen bars.
     const SOLO = SLOW.concat(SLOW2.map(([o, n, len]) => [o + 32, n, len]));
@@ -755,23 +761,23 @@ enum DefaultScripts {
           hand(t, b % 2 ? SPARSE2 : SPARSE, 0.75);
           if (b >= 4) sing(choirOo, b, t, 0.6, true);
         } else if (b < GROOVE) {                       // the hand drums find the rhythm; a kick far away
-          hand(t, HA, 0.8); kicks(t, 0.74);
+          hand(t, b >= 12 ? KA : HA, 0.75); if (b >= 12) kicks(t, 0.74);
           if (b >= 12) hats(t, 0.6, false);
           sing(choirOo, b, t, 0.65, true);
         } else if (b < BUILD1) {                       // kick and bass; the acid line from bar 32
           kicks(t); bassBar(b, t, b >= 32); hats(t, 0.85, false);
-          hand(t, fill ? HB.slice(0, 8) : (b >= 32 ? HB : HA), 0.85);
-          if (fill) hand(t, FILL, 0.9, 8);
+          hand(t, fill ? KA.slice(0, 8) : (b >= 32 && b % 2 ? KB : KA), 0.62);
+          if (fill) hand(t, FILL, 0.7, 8);
           if (b >= 32) { acidBar(b, t); claps(t, 0.5); }
         } else if (b < DROP1) {                        // the first build
           if (b < 62) kicks(t, 0.84);
-          if (b < 56) { bassBar(b, t, false); hats(t, 0.8, false); hand(t, HA, 0.8); }
+          if (b < 56) { bassBar(b, t, false); hats(t, 0.8, false); hand(t, KA, 0.62); }
           if (b < 60) acidBar(b, t);
           if (b >= 56) sing(choir, b, t, 0.6 + 0.04 * (b - 56), true);
         } else if (b < BREAK) {                        // the first drop
           kicks(t); bassBar(b, t, true); hats(t, 1, b >= 80); claps(t);
-          hand(t, fill ? HC.slice(0, 8) : (b % 2 ? HC : HB), 0.9);
-          if (fill) hand(t, FILL, 0.95, 8);
+          hand(t, fill ? KA.slice(0, 8) : (b % 4 === 3 ? KC : (b % 2 ? KB : KA)), 0.66);
+          if (fill) hand(t, FILL, 0.75, 8);
           if ((b >= 72 && b < 80) || b >= 88) acidBar(b, t, b >= 104 ? 1 : 0);
           if (b >= 80) sing(choir, b, t, 0.8);
         } else if (b < BUILD2) {                       // the breakdown: the violin alone over the drone
@@ -780,25 +786,25 @@ enum DefaultScripts {
           if (b >= 136) { hand(t, 'D.......D.......', 0.6); if (fill) hand(t, FILL, 0.8, 8); }
         } else if (b < DROP2) {                        // the second build
           if (b < 158) kicks(t, 0.74);
-          hand(t, HA, 0.8);
+          hand(t, KA, 0.62);
           if (b >= 148 && b < 158) acidBar(b, t, b >= 156 ? 1 : 0);
           if (b >= 152) sing(choir, b, t, 0.6 + 0.04 * (b - 152), true);
         } else if (b < OUTRO) {                        // the second drop: everything
           kicks(t); bassBar(b, t, true); hats(t, 1, true); claps(t, 0.65);
-          hand(t, fill ? HC.slice(0, 8) : (b % 2 ? HC : HB), 0.95);
-          if (fill) hand(t, FILL, 1, 8);
+          hand(t, fill ? KA.slice(0, 8) : (b % 4 === 3 ? KC : (b % 2 ? KB : KA)), 0.7);
+          if (fill) hand(t, FILL, 0.8, 8);
           if ((b >= 168 && b < 176) || (b >= 184 && b < 192) || b >= 200) acidBar(b, t, (b >= 208 || (b >= 184 && b < 192)) ? 1 : 0);
           sing(choir, b, t, 0.85);
         } else {                                       // the way out: things leave one by one
           if (b < 248) kicks(t, b < 240 ? 0.88 : 0.8);
           if (b < 240) { bassBar(b, t, false); hats(t, 0.8, false); }
-          hand(t, b < 248 ? HA : (b % 2 ? SPARSE2 : SPARSE), 0.8);
+          hand(t, b < 248 ? KA : (b % 2 ? SPARSE2 : SPARSE), b < 248 ? 0.62 : 0.75);
           if (b >= 232) sing(choirOo, b, t, 0.7, b >= 248);
         }
       });
     }
     for (const b of [GROOVE, 32, DROP1, 80, 96, DROP2, 176, 192, 208, OUTRO]) drums.hit('crash', { at: bar(b), velocity: b === DROP1 || b === DROP2 ? 0.9 : 0.6 });
-    roll(bar(56), bar(64)); roll(bar(152), bar(160));
+    roll(bar(60), bar(64)); roll(bar(156), bar(160));   // four bars each: long enough to lift, short enough not to nag
 
     // Intro (bars 1-16): the drone, hand drums; the kick comes in muffled.
     hold(INTRO, GROOVE + 0.5);
@@ -826,25 +832,25 @@ enum DefaultScripts {
     // The first build (bars 49-64): the violin calls, the roll climbs, the filters open.
     at(bar(BUILD1), () => { scene('FLOW'); fx(1).on(1, true); });
     phrase(bar(48), CALL, 0.8); phrase(bar(52), ANSWER, 0.8, 0);
-    phrase(bar(56), [[0, 'e5', 4], [4, 'f5', 4], [8, 'g5', 4], [12, 'a5', 8], [20, 'bb5', 4], [24, 'a5', 7.5]], 0.85);
+    phrase(bar(56), [[0, 'e5', 4], [4, 'f5', 4], [8, 'g5', 4], [12, 'a5', 8], [20, 'b5', 4], [24, 'a5', 7.5]], 0.85);
     ramp(acid.id('cutoff'), bar(48), bar(60), 0.42, 0.72);
     ramp(acid.id('reso'), bar(48), bar(60), 0.74, 0.84);
     ramp('mixer.pad.filter', bar(56), bar(63.9), 0.5, 0.74);
-    ramp('fx1.slot2.amount', bar(56), bar(64), 0.32, 0.55);
+    ramp('fx1.slot2.amount', bar(56), bar(64), 0.18, 0.34);
     ramp('stage.strobe', bar(56), bar(63.9), 0, 0.7);
     ramp('stage.zoom', bar(56), bar(63.9), 0.5, 0.88);
 
     // What every drop puts back.
     function land(strobe) {
       set('mixer.pad.filter', 0.5); set('mixer.pad.fader', 0.8);
-      set('fx1.slot2.amount', 0.34); set('fx1.slot3.amount', 0.4);
+      set('fx1.slot2.amount', 0.2); set('fx1.slot3.amount', 0.3);
       acid.set('reso', 0.74); bass.set('cutoff', 0.4);
       set('stage.strobe', strobe); set('stage.zoom', 0.5); set('stage.warp', 0.4); set('stage.trails', 0.6);
     }
 
     // The first drop (bars 65-112): the theme twice, the acid line between and after.
-    at(bar(DROP1), () => { scene('NEON'); land(0.12); fx(1).on(1, false); id.violin.set('fader', 0.94); id.acid.set('fader', 0.76); acid.set('cutoff', 0.5); });
-    phrase(bar(64), THEME); phrase(bar(72), THEME2); phrase(bar(88), THEME);
+    at(bar(DROP1), () => { scene('NEON'); land(0.12); fx(1).on(1, false); id.violin.set('fader', 0.84); id.acid.set('fader', 0.76); acid.set('cutoff', 0.5); });
+    phrase(bar(64), THEME); phrase(bar(72), THEME2);   // then the violin rests until bar 96
     phrase(bar(96), THEME2, 0.88);
     ramp(acid.id('cutoff'), bar(72), bar(80), 0.46, 0.62);
     ramp(acid.id('cutoff'), bar(88), bar(112), 0.5, 0.76);
@@ -857,8 +863,8 @@ enum DefaultScripts {
     hold(BREAK, BUILD2 + 0.5);
     at(bar(BREAK), () => {
       scene('FLOW'); land(0); fx(1).on(1, false);
-      set('fx1.slot2.amount', 0.5); set('fx1.slot3.amount', 0.62);
-      id.violin.set('fader', 0.94); set(droneFader, 0.62); set(droneCut, 0.36);
+      set('fx1.slot2.amount', 0.34); set('fx1.slot3.amount', 0.45);
+      id.violin.set('fader', 0.84); set(droneFader, 0.62); set(droneCut, 0.36);
     });
     phrase(bar(112), SOLO, 0.84);
     phrase(bar(128), SLOW, 0.88); phrase(bar(136), THEME.map(([o, n, len]) => [o * 2, n, len * 2]).filter(n => n[0] < 32), 0.86);
@@ -872,20 +878,20 @@ enum DefaultScripts {
     ramp('mixer.pad.filter', bar(144), bar(152), 0.38, 0.5);
     ramp('mixer.pad.filter', bar(152), bar(159.9), 0.5, 0.76);
     ramp(droneFader, bar(144), bar(160), 0.62, 0.3);
-    phrase(bar(144), [[0, 'a4', 8], [8, 'c#5', 8], [16, 'e5', 8], [24, 'a5', 8], [32, 'bb5', 8], [40, 'a5', 8], [48, 'c#6', 8], [56, 'e6', 7.5]], 0.86);
+    phrase(bar(144), [[0, 'a4', 8], [8, 'c5', 8], [16, 'e5', 8], [24, 'a5', 8], [32, 'b5', 8], [40, 'a5', 8], [48, 'c6', 8], [56, 'c6', 7.5]], 0.86);
     ramp(acid.id('cutoff'), bar(148), bar(158), 0.3, 0.8);
     ramp(acid.id('reso'), bar(148), bar(158), 0.74, 0.86);
-    ramp('fx1.slot2.amount', bar(152), bar(160), 0.4, 0.6);
+    ramp('fx1.slot2.amount', bar(152), bar(160), 0.2, 0.36);
     ramp('stage.strobe', bar(150), bar(159.9), 0, 0.85);
     ramp('stage.zoom', bar(150), bar(159.9), 0.5, 0.9);
 
     // The second drop (bars 161-224): everything, the second theme up high, the acid line wide open.
     at(bar(DROP2), () => {
       scene('NEON'); land(0.2); fx(1).on(1, false); fx(2).on(3, true);
-      id.violin.set('fader', 0.95); id.acid.set('fader', 0.78); acid.set('cutoff', 0.56); bass.set('cutoff', 0.44);
+      id.violin.set('fader', 0.86); id.acid.set('fader', 0.78); acid.set('cutoff', 0.56); bass.set('cutoff', 0.44);
     });
-    phrase(bar(160), THEME, 0.9); phrase(bar(176), THEME2, 0.9); phrase(bar(200), THEME, 0.9);
-    phrase(bar(192), THEME, 0.92); phrase(bar(208), THEME2, 0.92);
+    phrase(bar(160), THEME, 0.9); phrase(bar(176), THEME2, 0.9);
+    phrase(bar(208), THEME2, 0.92);                    // sixteen bars without it before the last time
     ramp(acid.id('cutoff'), bar(168), bar(176), 0.5, 0.7);
     ramp(acid.id('cutoff'), bar(184), bar(192), 0.55, 0.78);
     ramp(acid.id('cutoff'), bar(200), bar(224), 0.56, 0.82);
@@ -897,11 +903,11 @@ enum DefaultScripts {
 
     // The way out (bars 225-256): things leave one by one; the violin says goodbye over the drone.
     hold(OUTRO + 8, END + 1);
-    at(bar(OUTRO), () => { scene('FLOW'); land(0); fx(2).on(3, false); id.acid.set('fader', 0); set(droneFader, 0.3); set('fx1.slot2.amount', 0.45); });
+    at(bar(OUTRO), () => { scene('FLOW'); land(0); fx(2).on(3, false); id.acid.set('fader', 0); set(droneFader, 0.3); set('fx1.slot2.amount', 0.3); });
     ramp(droneFader, bar(232), bar(244), 0.3, 0.6);
     ramp(bass.id('cutoff'), bar(224), bar(240), 0.44, 0.28);
     phrase(bar(232), SLOW, 0.8);
-    phrase(bar(244), [[0, 'e5', 6], [6, 'f5', 2], [8, 'e5', 4], [12, 'c#5', 4], [16, 'a4', 16]], 0.8);
+    phrase(bar(244), [[0, 'e5', 6], [6, 'f5', 2], [8, 'e5', 4], [12, 'c5', 4], [16, 'a4', 16]], 0.8);
     ramp('mixer.pad.filter', bar(240), bar(256), 0.5, 0.3);
     ramp('mixer.pad.fader', bar(248), bar(256), 0.8, 0.3);
     ramp(droneFader, bar(250), bar(257), 0.6, 0);

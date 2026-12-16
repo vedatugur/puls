@@ -708,73 +708,155 @@ final class PadsModel {
         app.saveSoon()
     }
 
-    // MARK: Grooves: whole drum patterns, ready-made and the performer's own
+    // MARK: Grooves: whole drum patterns in folders by style, ready-made and the performer's own
 
-    /// A ready-made groove: for each drum that plays, its sixteen steps (x strikes, o strikes softly).
-    static let grooves: [(name: String, rows: [(pad: Int, steps: String)])] = [
-        ("House", [(0, "x...x...x...x..."), (5, "....x.......x..."), (14, "..x...x...x...x."), (11, "o.o.o.o.o.o.o.o.")]),
-        ("Techno", [(0, "x...x...x...x..."), (15, "..x...x...x...x."), (10, "...o..o...o..o.."), (5, "....x.......x..."), (7, "......o.......o.")]),
-        ("Psy", [(0, "x...x...x...x..."), (2, ".ooo.ooo.ooo.ooo"), (15, "..x...x...x...x."), (4, "....x.......x...")]),
-        ("Breakbeat", [(0, "x......x..x....."), (4, "....x.......x..."), (15, "x.o.x.o.x.o.x.o."), (14, "..............x.")]),
-        ("Boom bap", [(0, "x.......x.x....."), (4, "....x.......x..."), (15, "x.x.x.x.x.x.x.x.")]),
-        ("Half time", [(0, "x.........x....."), (4, "........x......."), (15, "x.x.x.x.x.x.x.x."), (14, "......o.......o.")]),
-        ("Dembow", [(0, "x...x...x...x..."), (4, "...x..x....x..x."), (15, "x.x.x.x.x.x.x.x.")]),
-        ("Hand drums (Ethnic kit)", [(8, "x.......x......."), (7, "..x...x.....x..."), (10, "....o.....o...o."), (11, "o.o.o.o.o.o.o.o."), (6, "............o...")]),
-        ("Four on the floor", [(0, "x...x...x...x...")]),
+    typealias Rows = [(pad: Int, steps: String)]
+    /// The ready-made grooves, a folder to a style. In a row x strikes and o strikes softly.
+    /// Pads: 0 kick, 1 kick 2, 2 bass, 4 snare, 5 clap, 6 snare 2, 7 perc, 8 tom 1, 9 tom 2, 10 rim,
+    /// 11 shaker, 13 ride, 14 open hat, 15 hat.
+    static let library: [(folder: String, grooves: [(name: String, rows: Rows)])] = [
+        ("House", [
+            ("House 1", [(0, "x...x...x...x..."), (5, "....x.......x..."), (14, "..x...x...x...x."), (11, "o.o.o.o.o.o.o.o.")]),
+            ("House 2 · shuffled hats", [(0, "x...x...x...x..."), (5, "....x.......x..."), (15, "o.xoo.xoo.xoo.xo"), (7, "......o......o..")]),
+            ("House 3 · deep", [(0, "x...x...x...x.x."), (6, "....x.......x..."), (14, "..x...x...x...x."), (10, "...o......o....."), (11, "oooooooooooooooo")]),
+            ("House 4 · fill", [(0, "x...x...x...x..."), (5, "....x.......x.xx"), (14, "..x...x...x....."), (4, "............oooo")]),
+        ]),
+        ("Techno", [
+            ("Techno 1", [(0, "x...x...x...x..."), (15, "..x...x...x...x."), (10, "...o..o...o..o.."), (5, "....x.......x..."), (7, "......o.......o.")]),
+            ("Techno 2 · driving", [(0, "x...x...x...x..."), (15, "oooooooooooooooo"), (14, "..x...x...x...x."), (9, ".......o......o.")]),
+            ("Techno 3 · broken", [(0, "x...x..x..x.x..."), (5, "....x.......x..."), (15, "..x...x...x...x."), (13, "o.o.o.o.o.o.o.o.")]),
+            ("Techno 4 · minimal", [(0, "x...x...x...x..."), (10, "....o.......o..o"), (11, "..o...o...o...o.")]),
+        ]),
+        ("Psy", [
+            ("Psy 1", [(0, "x...x...x...x..."), (2, ".ooo.ooo.ooo.ooo"), (15, "..x...x...x...x."), (4, "....x.......x...")]),
+            ("Psy 2 · open", [(0, "x...x...x...x..."), (2, ".ooo.ooo.ooo.ooo"), (14, "..x...x...x...x."), (5, "....x.......x..."), (15, "oooooooooooooooo")]),
+            ("Psy 3 · roll", [(0, "x...x...x...x..."), (2, ".ooo.ooo.ooo.ooo"), (4, "....x.......xxxx"), (15, "..x...x...x...x.")]),
+        ]),
+        ("Breaks", [
+            ("Breakbeat 1", [(0, "x......x..x....."), (4, "....x.......x..."), (15, "x.o.x.o.x.o.x.o."), (14, "..............x.")]),
+            ("Breakbeat 2", [(0, "x.x.......x..x.."), (4, "....x..x....x..."), (15, "x.x.x.x.x.x.x.x.")]),
+            ("Breakbeat 3 · busy", [(0, "x.x.......xx...."), (4, "....x..o.o..x..o"), (13, "x.x.x.x.x.x.x.x.")]),
+        ]),
+        ("Hip hop", [
+            ("Boom bap 1", [(0, "x.......x.x....."), (4, "....x.......x..."), (15, "x.x.x.x.x.x.x.x.")]),
+            ("Boom bap 2", [(0, "x......x.x......"), (4, "....x.......x..."), (15, "x.xxx.x.x.xxx.x.")]),
+            ("Half time", [(0, "x.........x....."), (4, "........x......."), (15, "x.x.x.x.x.x.x.x."), (14, "......o.......o.")]),
+            ("Trap", [(0, "x.....x...x....."), (5, "........x......."), (15, "x.x.x.xxx.x.xxxx"), (14, "..............o.")]),
+        ]),
+        ("Latin", [
+            ("Dembow 1", [(0, "x...x...x...x..."), (4, "...x..x....x..x."), (15, "x.x.x.x.x.x.x.x.")]),
+            ("Dembow 2", [(0, "x...x...x...x..."), (10, "...x..x....x..x."), (11, "oooooooooooooooo"), (5, "....x.......x...")]),
+            ("Afro", [(0, "x.....x...x....."), (7, "..x..x....x..x.."), (11, "o.o.o.o.o.o.o.o."), (10, "....x.......x...")]),
+        ]),
+        ("Hand drums (Ethnic kit)", [
+            ("Maksum", [(8, "x.......x......."), (7, "..x...x.....x..."), (10, "....o.....o...o."), (11, "o.o.o.o.o.o.o.o."), (6, "............o...")]),
+            ("Baladi", [(8, "x.x.....x......."), (7, "......x.....x..."), (10, "....o.....o...o."), (11, "o.o.o.o.o.o.o.o.")]),
+            ("Saidi", [(8, "x.....x.x......."), (7, "..x.........x..."), (10, "....o.....o...o."), (11, "o.o.o.o.o.o.o.o.")]),
+            ("Ayoub", [(8, "x...x...x...x..."), (7, "...x..x....x..x."), (11, "o.o.o.o.o.o.o.o.")]),
+        ]),
+        ("Basics", [
+            ("Four on the floor", [(0, "x...x...x...x...")]),
+            ("Kick and clap", [(0, "x...x...x...x..."), (5, "....x.......x...")]),
+            ("Kick and offbeat hat", [(0, "x...x...x...x..."), (14, "..x...x...x...x.")]),
+            ("Backbeat", [(0, "x.......x......."), (4, "....x.......x..."), (15, "x.x.x.x.x.x.x.x.")]),
+        ]),
     ]
 
-    /// A groove the performer kept: the drum steps of a pattern, by pad.
-    struct Groove: Codable { var name: String; var bars: Int; var cells: [[Int]] }
+    /// A groove the performer kept: the drum steps of a pattern, by pad, in a folder of their own naming.
+    struct Groove: Codable { var name: String; var bars: Int; var cells: [[Int]]; var folder: String? }
     var myGrooves: [Groove] = []
-    /// The groove each of the four patterns was given, to show on the key; empty when none was. A star
-    /// after the name says its steps were changed by hand since.
+    static let myFolder = "Mine"
+    /// The performer's folders, in the order they were first used.
+    var myFolders: [String] {
+        var seen: [String] = []
+        for g in myGrooves { let f = g.folder ?? PadsModel.myFolder; if !seen.contains(f) { seen.append(f) } }
+        return seen
+    }
+    func grooves(in folder: String) -> [Groove] { myGrooves.filter { ($0.folder ?? PadsModel.myFolder) == folder } }
+
+    /// The groove each of the four patterns was given, as "folder/name", to show on the key; empty when
+    /// none was. A star after it says its steps were changed by hand since; ×2 and ÷2 its pace.
     var grooveNames = [String](repeating: "", count: DrumMachine.patternCount)
-    var grooveName: String { grooveNames[min(max(0, drums.editPattern), grooveNames.count - 1)] }
+    private var grooveID: String { grooveNames[min(max(0, drums.editPattern), grooveNames.count - 1)] }
     private func nameGroove(_ name: String) { grooveNames[min(max(0, drums.editPattern), grooveNames.count - 1)] = name }
     /// The steps were changed by hand: the pattern is no longer exactly the groove it was given.
-    private func grooveEdited() { let n = grooveName; if !n.isEmpty, !n.hasSuffix("*") { nameGroove(n + "*") } }
+    private func grooveEdited() { let n = grooveID; if !n.isEmpty, !n.hasSuffix("*") { nameGroove(n + "*") } }
+    /// The folder and the name the pattern's groove was taken from, without the marks after it.
+    var grooveOrigin: (folder: String, name: String)? {
+        var id = grooveID
+        for mark in ["*", " ×2", " ÷2", "*"] where id.hasSuffix(mark) { id.removeLast(mark.count) }
+        guard let slash = id.firstIndex(of: "/") else { return nil }
+        return (String(id[..<slash]), String(id[id.index(after: slash)...]))
+    }
+    /// What the key shows: the groove's name with its marks.
+    var grooveName: String { grooveID.firstIndex(of: "/").map { String(grooveID[grooveID.index(after: $0)...]) } ?? grooveID }
+    /// Where the groove stands in its folder, as "2/4", for the keys that step through it.
+    var groovePlace: String {
+        guard let o = grooveOrigin else { return "" }
+        let names = folderNames(o.folder)
+        guard let at = names.firstIndex(of: o.name) else { return "" }
+        return "\(at + 1)/\(names.count)"
+    }
+    private func folderNames(_ folder: String) -> [String] {
+        if let ready = PadsModel.library.first(where: { $0.folder == folder }) { return ready.grooves.map(\.name) }
+        return grooves(in: folder).map(\.name)
+    }
 
     /// Writes a ready-made groove over the drums of the pattern on the pads, in every bar. Undo brings back what was there.
-    func applyGroove(_ index: Int) {
-        guard index >= 0, index < PadsModel.grooves.count else { return }
+    func applyGroove(folder: Int, _ index: Int) {
+        guard folder >= 0, folder < PadsModel.library.count, index >= 0, index < PadsModel.library[folder].grooves.count else { return }
+        let groove = PadsModel.library[folder].grooves[index]
         app.seq.pushUndo()
         let length = drums.length(drums.editPattern)
         for pad in 0..<DrumMachine.padCount { for s in 0..<length { drums.setStep(pad, s, 0) } }
-        for row in PadsModel.grooves[index].rows {
+        for row in groove.rows {
             let steps = Array(row.steps)
             for s in 0..<length {
                 let c = steps[s % steps.count]
                 if c != "." { drums.setStep(row.pad, s, c == "o" ? 70 : 105) }
             }
         }
-        nameGroove(PadsModel.grooves[index].name)
+        nameGroove(PadsModel.library[folder].folder + "/" + groove.name)
         gridVersion += 1
         app.saveSoon()
     }
 
-    /// Keeps the drums of the pattern on the pads as a groove of the performer's own.
-    func saveGroove(_ name: String) {
-        let clean = name.trimmingCharacters(in: .whitespaces)
+    /// Keeps the drums of the pattern on the pads as a groove of the performer's own, in a folder.
+    func saveGroove(_ name: String, folder: String = PadsModel.myFolder) {
+        let clean = name.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "/", with: "-")
+        var place = folder.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "/", with: "-")
         guard !clean.isEmpty else { return }
+        // A folder of the performer's never takes the name of a ready-made one.
+        if place.isEmpty { place = PadsModel.myFolder }
+        if PadsModel.library.contains(where: { $0.folder == place }) { place += " (mine)" }
         let length = drums.length(drums.editPattern)
         let cells = (0..<DrumMachine.padCount).map { pad in (0..<length).map { Int(drums.step(pad, $0)) } }
-        myGrooves.removeAll { $0.name == clean }
-        myGrooves.append(Groove(name: clean, bars: max(1, length / DrumMachine.stepCount), cells: cells))
-        nameGroove(clean)
+        myGrooves.removeAll { $0.name == clean && ($0.folder ?? PadsModel.myFolder) == place }
+        myGrooves.append(Groove(name: clean, bars: max(1, length / DrumMachine.stepCount), cells: cells, folder: place))
+        nameGroove(place + "/" + clean)
         app.saveSoon()
     }
 
-    func applyMyGroove(_ name: String) {
-        guard let g = myGrooves.first(where: { $0.name == name }), g.cells.count == DrumMachine.padCount else { return }
+    func applyMyGroove(_ name: String, folder: String = PadsModel.myFolder) {
+        guard let g = grooves(in: folder).first(where: { $0.name == name }), g.cells.count == DrumMachine.padCount else { return }
         app.seq.pushUndo()
         if app.seq.steps(app.seq.edit) != g.bars * DrumMachine.stepCount, [1, 2, 4].contains(g.bars) { app.seq.setBars(g.bars) }
         let length = drums.length(drums.editPattern)
         for pad in 0..<DrumMachine.padCount {
             for s in 0..<length { drums.setStep(pad, s, UInt8(max(0, min(127, g.cells[pad].isEmpty ? 0 : g.cells[pad][s % g.cells[pad].count])))) }
         }
-        nameGroove(g.name)
+        nameGroove(folder + "/" + g.name)
         gridVersion += 1
         app.saveSoon()
+    }
+
+    /// The next or the previous groove of the folder the pattern's groove came from: a walk through one style.
+    func stepGroove(_ by: Int) {
+        guard let o = grooveOrigin else { applyGroove(folder: 0, 0); return }
+        let names = folderNames(o.folder)
+        guard !names.isEmpty else { return }
+        let to = ((names.firstIndex(of: o.name) ?? -1) + by + names.count) % names.count
+        if let f = PadsModel.library.firstIndex(where: { $0.folder == o.folder }) { applyGroove(folder: f, to) } else { applyMyGroove(names[to], folder: o.folder) }
     }
 
     /// The groove on the pads at another pace. Twice as fast: every second step is kept and the bar
@@ -796,16 +878,22 @@ final class PadsModel {
             }
         }
         // The name says the pace it is played at now.
-        let base = grooveName.replacingOccurrences(of: " ×2", with: "").replacingOccurrences(of: " ÷2", with: "")
+        let id = grooveID
+        let base = id.replacingOccurrences(of: " ×2", with: "").replacingOccurrences(of: " ÷2", with: "")
         if !base.isEmpty {
-            let was = grooveName.hasSuffix(" ×2") ? 1 : (grooveName.hasSuffix(" ÷2") ? -1 : 0), now = was + (faster ? 1 : -1)
-            nameGroove(base + (now > 0 ? " ×2" : (now < 0 ? " ÷2" : "")))
+            let was = id.hasSuffix(" ×2") ? 1 : (id.hasSuffix(" ÷2") ? -1 : 0), pace = was + (faster ? 1 : -1)
+            nameGroove(base + (pace > 0 ? " ×2" : (pace < 0 ? " ÷2" : "")))
         }
         gridVersion += 1
         app.saveSoon()
     }
 
-    func deleteGroove(_ name: String) { myGrooves.removeAll { $0.name == name }; app.saveSoon() }
+    func deleteGroove(_ name: String, folder: String = PadsModel.myFolder) {
+        myGrooves.removeAll { $0.name == name && ($0.folder ?? PadsModel.myFolder) == folder }
+        app.saveSoon()
+    }
+
+    func deleteFolder(_ folder: String) { myGrooves.removeAll { ($0.folder ?? PadsModel.myFolder) == folder }; app.saveSoon() }
 
     // MARK: Snaps: four moments of an instrument's pads, to go between with one press
 

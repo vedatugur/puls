@@ -252,6 +252,12 @@ Pad bir enstrümanı çalarken **1 2 3 4** o enstrümanın kayıtlı anlarıdır
 kök nota ve gam. Boş yere basmak o anı kaydeder, dolu yere basmak ona geçer; **KEEP** menüsü üstüne yazar ya da
 boşaltır.
 
+**Yürüyüş klasörleri.** GROOVE menüsü türlere göre klasörlüdür: House, Techno, Psy, Breaks, Hip hop, Latin,
+Hand drums (Ethnic kit), Basics; her klasörde üç dört çeşit vardır. Açıklama satırının sağındaki **◀ 2/4 ▶**,
+desendeki yürüyüşün geldiği klasörde bir öncekine ve sonrakine geçer: aynı türün içinde yürürsün. "Keep this
+pattern in a folder of mine…" klasör ve ad sorar; yeni bir klasör adı yeni klasör açar. Kendi klasörlerin
+menüde "(yours)" diye durur, ◀ ▶ onlarda da çalışır; içinden tek yürüyüş ya da bütün klasör silinebilir.
+
 **Çekmece.** Üst çubuktaki **☰** sekmeleri (LIBRARY, STAGE, CODE, ROUTING, MIDI, SETTINGS) yüzeyden alıp
 sağ kenarda bir çekmeceye koyar. Kapalıyken bütün yüzey deck'lere, enstrümanlara ve pad'lere kalır;
 açıkken bloklar soluna sığar. Bir sekme istendiğinde (ör. LEARN) kendiliğinden açılır; **DOCK** sekmeleri

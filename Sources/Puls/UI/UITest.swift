@@ -944,26 +944,36 @@ enum UITest {
                 was = pads.mode; latch = pads.latch; wasRepeat = pads.repeatOn; rate = pads.repeatRate
                 kept = (0..<DrumMachine.padCount).map { p in (0..<16).map { drums.step(p, $0) } }
                 mine = pads.myGrooves.count
-                pads.applyGroove(0)                                              // House
-                let named = pads.grooveName == "House"
+                let basics = PadsModel.library.count - 1
+                pads.applyGroove(folder: 0, 0)                                   // House 1
+                let named = pads.grooveName == "House 1" && pads.groovePlace == "1/4"
                 pads.toggleStep(3); pads.toggleStep(3)
-                let starred = pads.grooveName == "House*"
+                let starred = pads.grooveName == "House 1*"
                 check("seçilen yürüyüşün adı düğmede yazar; elle değişince yıldız alır", named && starred, "ad: \(named), yıldız: \(starred)")
                 let house = drums.step(0, 0) > 0 && drums.step(0, 4) > 0 && drums.step(5, 4) > 0 && drums.step(0, 1) == 0
-                pads.saveGroove("uitest groove")
-                pads.applyGroove(8)                                              // Four on the floor
+                // A walk through the folder: the next one is the second House, and from the last it comes round to the first.
+                pads.applyGroove(folder: 0, 0)
+                pads.stepGroove(1)
+                let second = pads.grooveOrigin?.name == PadsModel.library[0].grooves[1].name && pads.groovePlace == "2/4"
+                pads.stepGroove(-1); pads.stepGroove(-1)
+                let round = pads.groovePlace == "4/4"
+                check("klasör içinde ◀ ▶ ile aynı türün yürüyüşleri arasında gezilir", second && round, "ikinci: \(second), baştan sona: \(round)")
+                // A groove of the performer's own, in a folder of their naming.
+                pads.applyGroove(folder: 0, 0)
+                pads.saveGroove("uitest groove", folder: "uitest set")
+                pads.applyGroove(folder: basics, 0)                              // Four on the floor
                 let plain = drums.step(5, 4) == 0
-                pads.applyMyGroove("uitest groove")
-                let back = drums.step(5, 4) > 0 && drums.step(14, 2) > 0
-                pads.deleteGroove("uitest groove")
+                pads.applyMyGroove("uitest groove", folder: "uitest set")
+                let back = drums.step(5, 4) > 0 && drums.step(14, 2) > 0 && pads.grooveOrigin?.folder == "uitest set" && pads.myFolders.contains("uitest set")
+                pads.deleteFolder("uitest set")
                 // Twice as fast: four on the floor becomes eight to the bar; undo takes it back.
-                pads.applyGroove(8)
+                pads.applyGroove(folder: basics, 0)
                 pads.paceGroove(faster: true)
                 let eight = (0..<16).allSatisfy { (drums.step(0, $0) > 0) == ($0 % 2 == 0) }
                 app.seq.undo()
                 let four = (0..<16).allSatisfy { (drums.step(0, $0) > 0) == ($0 % 4 == 0) }
                 check("yürüyüş iki kat hızlanır, geri al eskiyi getirir", eight && four, "8 vuruş: \(eight), geri 4: \(four)")
-                check("davul yürüyüşleri: hazır olan yazılır, kendi kaydettiğin geri gelir", house && plain && back && pads.myGrooves.count == mine, "house: \(house), sade: \(plain), geri: \(back)")
+                check("davul yürüyüşleri: hazır olan yazılır, kendi klasörüne kaydettiğin geri gelir", house && plain && back && pads.myGrooves.count == mine, "house: \(house), sade: \(plain), geri: \(back)")
                 for p in 0..<DrumMachine.padCount { for s in 0..<16 { drums.setStep(p, s, kept[p][s]) } }
                 pads.gridVersion += 1
                 // A snap of the first instrument: one latched note, kept; let go; brought back.

@@ -53,7 +53,7 @@ struct PadsView: View {
                 HStack(spacing: 3) {
                     Text(pads.mode.hint).font(.system(size: 9, weight: .medium)).foregroundStyle(Theme.dim).lineLimit(1).minimumScaleFactor(0.6)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    if pads.mode == .notes { PadSnaps() }
+                    if pads.mode == .drum { GrooveSteps() } else if pads.mode == .notes { PadSnaps() }
                 }
                 .frame(height: 16)
             }
@@ -678,43 +678,71 @@ struct PadSnaps: View {
     }
 }
 
-/// Whole drum patterns to put in the one on show: ready-made grooves, and the ones the performer kept.
+/// Whole drum patterns to put in the one on show, in folders by style: the ready-made ones, and the
+/// folders the performer made. A style is walked through with the two keys beside the pads' line.
 struct GrooveMenu: View {
     @Environment(AppModel.self) private var app
 
+    /// Asks for a folder and a name, and keeps the pattern on show there.
+    private func keep() {
+        let pads = app.pads
+        let alert = NSAlert()
+        alert.messageText = "Keep this groove"
+        alert.informativeText = "The drums of the pattern on show are kept under this name, in a folder of yours. A new folder name makes a new folder."
+        let folder = NSTextField(frame: NSRect(x: 0, y: 30, width: 260, height: 24))
+        // The folder the groove came from, when it is one of the performer's; else the last one used.
+        let mine = pads.myFolders
+        folder.stringValue = pads.grooveOrigin.flatMap { mine.contains($0.folder) ? $0.folder : nil } ?? mine.last ?? PadsModel.myFolder
+        folder.placeholderString = "Folder, e.g. My set"
+        let name = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+        name.placeholderString = "Name, e.g. Walk 1"
+        let box = NSView(frame: NSRect(x: 0, y: 0, width: 260, height: 54))
+        box.addSubview(folder); box.addSubview(name)
+        alert.accessoryView = box
+        alert.addButton(withTitle: "Keep")
+        alert.addButton(withTitle: "Cancel")
+        alert.window.initialFirstResponder = name
+        if alert.runModal() == .alertFirstButtonReturn { pads.saveGroove(name.stringValue, folder: folder.stringValue) }
+    }
+
     var body: some View {
         let pads = app.pads
+        let origin = pads.grooveOrigin
         Menu {
-            Text("Ready-made grooves")
-            ForEach(PadsModel.grooves.indices, id: \.self) { i in Button((pads.grooveName.hasPrefix(PadsModel.grooves[i].name) ? "✓ " : "   ") + PadsModel.grooves[i].name) { pads.applyGroove(i) } }
-            Divider()
-            if pads.myGrooves.isEmpty { Text("Your own grooves appear here") } else {
-                Text("Yours")
-                ForEach(pads.myGrooves, id: \.name) { g in Button((pads.grooveName.hasPrefix(g.name) ? "✓ " : "   ") + g.name) { pads.applyMyGroove(g.name) } }
+            // A folder to a style; the one the pattern's groove came from, and the groove itself, are ticked.
+            ForEach(PadsModel.library.indices, id: \.self) { f in
+                let folder = PadsModel.library[f]
+                Menu((origin?.folder == folder.folder ? "✓ " : "   ") + folder.folder) {
+                    ForEach(folder.grooves.indices, id: \.self) { i in
+                        Button((origin?.folder == folder.folder && origin?.name == folder.grooves[i].name ? "✓ " : "   ") + folder.grooves[i].name) { pads.applyGroove(folder: f, i) }
+                    }
+                }
             }
+            Divider()
+            if pads.myFolders.isEmpty { Text("Your own folders appear here") } else {
+                ForEach(pads.myFolders, id: \.self) { folder in
+                    Menu((origin?.folder == folder ? "✓ " : "   ") + folder + "  (yours)") {
+                        ForEach(pads.grooves(in: folder), id: \.name) { g in
+                            Button((origin?.folder == folder && origin?.name == g.name ? "✓ " : "   ") + g.name) { pads.applyMyGroove(g.name, folder: folder) }
+                        }
+                        Divider()
+                        Menu("Delete from this folder") {
+                            ForEach(pads.grooves(in: folder), id: \.name) { g in Button(g.name) { pads.deleteGroove(g.name, folder: folder) } }
+                            Divider()
+                            Button("The whole folder") { pads.deleteFolder(folder) }
+                        }
+                    }
+                }
+            }
+            Divider()
+            Button("Keep this pattern in a folder of mine…") { keep() }
             Divider()
             Text("The groove that is playing")
             Button("Twice as fast (double time)") { pads.paceGroove(faster: true) }
             Button("Twice as slow (half time)") { pads.paceGroove(faster: false) }
-            Divider()
-            Button("Keep this pattern as a groove of mine…") {
-                let alert = NSAlert()
-                alert.messageText = "Keep this groove"
-                alert.informativeText = "The drums of the pattern on show are kept under this name."
-                let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
-                field.placeholderString = "e.g. My walk"
-                alert.accessoryView = field
-                alert.addButton(withTitle: "Keep")
-                alert.addButton(withTitle: "Cancel")
-                alert.window.initialFirstResponder = field
-                if alert.runModal() == .alertFirstButtonReturn { pads.saveGroove(field.stringValue) }
-            }
-            if !pads.myGrooves.isEmpty {
-                Menu("Delete one of mine") { ForEach(pads.myGrooves, id: \.name) { g in Button(g.name) { pads.deleteGroove(g.name) } } }
-            }
             Button("Undo (⌘Z)") { app.seq.undo() }.disabled(!app.seq.canUndo)
         } label: {
-            // A key like its neighbours in the play row: its name, and under it what a click offers.
+            // A key like its neighbours in the play row: its name, and under it the groove in the pattern.
             VStack(alignment: .leading, spacing: 0) {
                 Text("GROOVE").font(Theme.label(10)).foregroundStyle(Theme.text).lineLimit(1).minimumScaleFactor(0.6)
                 // The groove the pattern was given; a star says its steps were changed by hand since.
@@ -728,7 +756,27 @@ struct GrooveMenu: View {
             .background(KeyFace()).contentShape(Rectangle())
         }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).spot("pads.groove")
-            .help("Put a whole groove in the pattern on show: a ready-made one, or one you kept; play it twice as fast or twice as slow; keep the pattern you made as a groove of your own. Undo brings back what was there. (REPEAT is for a pad you hold, not for the groove.)")
+            .help("Put a whole groove in the pattern on show. The grooves are in folders by style, and you can keep your own in folders you name. The two arrows beside the line under the keys walk through the folder the groove came from. Undo brings back what was there. (REPEAT is for a pad you hold, not for the groove.)")
+    }
+}
+
+/// The walk through a style: the groove before and the groove after, in the folder the pattern's
+/// groove came from, with where it stands ("2/4").
+struct GrooveSteps: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        let pads = app.pads
+        let _ = pads.gridVersion
+        HStack(spacing: 2) {
+            Chip(text: "◀") { pads.stepGroove(-1) }.frame(width: 20)
+                .help("The groove before, in the same folder")
+            Text(pads.groovePlace.isEmpty ? "–" : pads.groovePlace).font(Theme.mono(8.5, .bold)).foregroundStyle(Theme.dim).frame(minWidth: 22)
+                .help(pads.grooveOrigin.map { "Folder: " + $0.folder } ?? "No groove picked yet: the arrows start with the first one")
+            Chip(text: "▶") { pads.stepGroove(1) }.frame(width: 20)
+                .help("The next groove, in the same folder: a walk through one style")
+        }
+        .spot("pads.grooveSteps")
     }
 }
 

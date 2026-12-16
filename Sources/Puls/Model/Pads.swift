@@ -56,7 +56,7 @@ final class PadsModel {
         var hint: String {
             switch self {
             case .steps: "The selected sound's 16 steps: a lit step plays, each row is a beat"
-            case .drum: "Each pad is a drum. Press lower on a pad to hit harder."
+            case .drum: "Each pad is a drum. LATCH + REPEAT: it goes on by itself."
             case .fx: "Press an effect: on while held. The strip is the ringed one's amount."
             case .stage: "Top row: scenes; below: saved snapshots. Press and the desk goes to that state"
             case .notes: "Each pad is a note, in key. White pads are the root."
@@ -82,7 +82,7 @@ final class PadsModel {
     static let repeatBeats: [Double] = [4, 2, 1, 0.5, 0.25, 0.125]
     static let repeatNames = ["1/bar", "2/bar", "4/bar", "8/bar", "16/bar", "32/bar"]
 
-    var mode: Mode = .drum { didSet { if mode != oldValue, !switching { releaseAll() } } }
+    var mode: Mode = .drum { didSet { if mode != oldValue, !switching { releaseAll(); clearDrumLatch(); syncDrumRepeat() } } }
     /// The drum sound the step sequencer is editing.
     var selected = 0
     var running = false
@@ -131,7 +131,7 @@ final class PadsModel {
     /// How long each repeated note lasts, as a part of the way to the next one: 1 runs them together.
     var noteGate: Float = 0.5
     static let gates: [Float] = [0.25, 0.5, 0.75, 1]
-    var latch = false { didSet { if !latch, oldValue { releaseAll() } } }
+    var latch = false { didSet { if !latch, oldValue { releaseAll(); if mode == .drum || mode == .split { clearDrumLatch() } } } }
     /// What a single pad was given from its own menu. A note of -1 is the scale's own note.
     var padNote = [Int](repeating: -1, count: 16)
     var padChord = [Int](repeating: 0, count: 16)
@@ -258,6 +258,8 @@ final class PadsModel {
             parked[key(self.target)] = (playing, Pulse(on: repeatOn, rate: repeatRate, pattern: notePattern, gate: noteGate))
             playing = [:]
         }
+        // Latched drums go on too, with the speed they have now.
+        if !drumLatched.isEmpty, mode == .drum || mode == .split { drumPulse = Pulse(on: repeatOn, rate: repeatRate, pattern: 0, gate: 1) }
         releaseAll()
         switching = true
         defer { switching = false }
@@ -280,6 +282,7 @@ final class PadsModel {
         }
         if let back = parked.removeValue(forKey: key(target)) { playing = back.notes }
         if pulsing { startRepeater() }
+        syncDrumRepeat()
         app.saveSoon()
     }
 
@@ -293,14 +296,16 @@ final class PadsModel {
     @ObservationIgnored private var switching = false
 
     /// Whether a target the pads are not on still holds latched notes.
-    func holds(_ target: Target) -> Bool { !(parked[key(target)]?.notes.isEmpty ?? true) }
-    var anythingParked: Bool { parked.values.contains { !$0.notes.isEmpty } }
+    func holds(_ target: Target) -> Bool { !(parked[key(target)]?.notes.isEmpty ?? true) || (target == .drums && self.target != .drums && !drumLatched.isEmpty) }
+    var anythingParked: Bool { parked.values.contains { !$0.notes.isEmpty } || !drumLatched.isEmpty }
 
     /// Ends every note the pads hold anywhere: here, and on the targets they left latched.
     func stopEverything() {
         for (_, group) in parked { for (_, held) in group.notes { for key in held.keys { app.instrument(held.instrument)?.synth.noteUp(key: key) } } }
         parked = [:]
         releaseAll()
+        clearDrumLatch()
+        syncDrumRepeat()
     }
 
     /// What a target was left with, to be found again on coming back to it.
@@ -427,7 +432,7 @@ final class PadsModel {
         let physical = pad
         let (face, pad) = part(pad)
         switch face {
-        case .drum: return false
+        case .drum: return drumLatched.contains(pad)
         case .cue: return app.decks[pad < 8 ? 0 : 1].hotCues[pad % 8] != nil
         case .fx:
             let unit = pad / 4, col = pad % 4
@@ -465,6 +470,11 @@ final class PadsModel {
         if face != .drum { struck[physical] = Date().timeIntervalSinceReferenceDate }
         switch face {
         case .drum:
+            // Latched and repeating: the drum goes on by itself until its pad is pressed again.
+            if latch, repeatOn {
+                if drumLatched.contains(pad) { drumLatched.remove(pad); drums.held[pad] = 0; break }
+                drumLatched.insert(pad)
+            }
             strike(pad, velocity: velocity * drumForce)
         case .cue:
             app.decks[pad < 8 ? 0 : 1].hotCue(pad % 8)
@@ -556,8 +566,8 @@ final class PadsModel {
     }
 
     private func release(_ physical: Int) {
-        // A drum is held under its own number, whichever pad of the face it sits on.
-        drums.held[physical] = 0
+        // A drum is held under its own number, whichever pad of the face it sits on. A latched one stays held.
+        if !drumLatched.contains(physical) { drums.held[physical] = 0 }
         if !latch { endNotes(physical) }
         if let turned = punched.removeValue(forKey: physical) {
             for t in turned { app.setSlot(t.unit, t.slot, on: false) }
@@ -700,8 +710,44 @@ final class PadsModel {
     }
 
     func setRepeat(on: Bool? = nil, rate: Int? = nil) {
-        if let on { repeatOn = on; drums.repeatOn = on; if pulsing { startRepeater() } }
-        if let rate { repeatRate = rate; drums.repeatBeats = PadsModel.repeatBeats[rate] }
+        if let on { repeatOn = on; if pulsing { startRepeater() } }
+        if let rate { repeatRate = rate }
+        syncDrumRepeat()
+    }
+
+    /// The drums repeat by the controls while the pads are on them, and by what they were left with
+    /// while latched drums go on turning under another target.
+    private func syncDrumRepeat() {
+        let onDrums = mode == .drum || mode == .split || mode == .steps || mode == .cue
+        let pulse = onDrums || drumLatched.isEmpty ? Pulse(on: repeatOn, rate: repeatRate, pattern: 0, gate: 1) : (drumPulse ?? Pulse(on: false, rate: repeatRate, pattern: 0, gate: 1))
+        drums.repeatOn = pulse.on
+        drums.repeatBeats = PadsModel.repeatBeats[min(max(0, pulse.rate), PadsModel.repeatBeats.count - 1)]
+        // A latched drum whose repeat went off has nothing left to do.
+        if onDrums, !repeatOn { clearDrumLatch() }
+    }
+
+    /// The drums that go on repeating without a hand on them: pressed once with LATCH and REPEAT on.
+    private(set) var drumLatched: Set<Int> = []
+    @ObservationIgnored private var drumPulse: Pulse?
+
+    private func clearDrumLatch() {
+        for pad in drumLatched { drums.held[pad] = 0 }
+        if !drumLatched.isEmpty { drumLatched = [] }
+    }
+
+    /// A control of an instrument changed under notes the pads hold on it: they are struck again so
+    /// the change is heard at once. Groups that repeat strike again by themselves and are left alone.
+    func restrike(instrument: Int) {
+        var groups: [[Int: Held]] = []
+        if !repeatOn { groups.append(playing) }
+        groups += parked.values.filter { !$0.pulse.on }.map(\.notes)
+        for notes in groups {
+            for held in notes.values where held.instrument == instrument {
+                guard let synth = app.instrument(instrument)?.synth else { continue }
+                for key in held.keys { synth.noteUp(key: key) }
+                for (key, note) in zip(held.keys, held.notes) { synth.noteDown(key: key, note: note, velocity: held.velocity) }
+            }
+        }
     }
 
     func selectSound(_ delta: Int) {

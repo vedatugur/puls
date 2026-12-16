@@ -859,6 +859,50 @@ enum UITest {
             for _ in 0..<4 { steps.append {} }
         }
 
+        // A control that changes under held notes is heard at once: the arpeggiator switched on strikes a
+        // latched note again. And a drum pressed once with LATCH and REPEAT goes on by itself, also while
+        // the pads play an instrument.
+        do {
+            let pads = app.pads, drums = pads.drums
+            var was = PadsModel.Mode.drum, latch = false, wasRepeat = false, rate = 0, arpWas = false
+            var on = 0, off = 0, hits = 0, later = 0
+            steps.append {
+                was = pads.mode; latch = pads.latch; wasRepeat = pads.repeatOn; rate = pads.repeatRate
+                pads.memory = [:]
+                pads.noteTarget = 0; pads.noteRoot = 48; pads.noteScale = 2
+                pads.mode = .notes
+                pads.latch = true; pads.notePattern = 0
+                pads.setRepeat(on: false)
+                arpWas = app.synth.arp.isOn
+                if arpWas { app.setArp(false) }
+                pads.triggers[0].press(); pads.triggers[0].release()
+            }
+            for _ in 0..<5 { steps.append {} }
+            steps.append { app.setArp(true) }
+            for _ in 0..<70 { steps.append { if app.synth.engine.isNoteActive(48) { on += 1 } else { off += 1 } } }
+            steps.append {
+                check("ARP açılınca kilitli nota yeniden basmadan arpeje girer", on >= 4 && off >= 4, "nota \(on) kare açık, \(off) kare kapalı")
+                app.setArp(arpWas)
+                pads.stopEverything()
+                pads.go(to: .drums)
+                pads.latch = true; pads.setRepeat(on: true, rate: 4)
+                pads.triggers[0].press(); pads.triggers[0].release()
+            }
+            for _ in 0..<6 { steps.append {} }
+            steps.append { hits = drums.hits[0]; pads.go(to: .instrument(0)); pads.setRepeat(on: false) }
+            for _ in 0..<40 { steps.append {} }
+            steps.append {
+                later = drums.hits[0]
+                check("davulda LATCH: bir kez basılan davul kendi kendine tekrarlar, hedef değişince de sürer", later > hits + 2 && pads.holds(.drums), "\(hits) → \(later) vuruş")
+                pads.stopEverything()
+                pads.memory = [:]
+                pads.latch = latch; pads.setRepeat(on: wasRepeat, rate: rate)
+                pads.mode = was
+            }
+            for _ in 0..<6 { steps.append {} }
+            steps.append { check("hepsini durdur davulu da susturur", pads.drumLatched.isEmpty && drums.held[0] == 0, "kilitli davul: \(pads.drumLatched.count)") }
+        }
+
         // The pads' three parts: the row of targets, the play keys, and the pads with their octave and strip.
         // Each target finds again what it was left with.
         do {

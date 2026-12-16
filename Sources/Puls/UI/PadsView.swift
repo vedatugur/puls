@@ -167,6 +167,10 @@ struct PadsView: View {
                     // On the effects face every pad says which unit it belongs to.
                     let (face, sound) = pads.part(pad)
                     // A pad that is holding a note says so; a drum shows for a moment how hard it was hit.
+                    if face == .drum, pads.drumLatched.contains(sound) {
+                        ctx.draw(ctx.resolve(Text("LATCHED").font(Theme.mono(7.5, .bold)).foregroundStyle(Color.black.opacity(0.7))),
+                                 at: CGPoint(x: rect.minX + 6, y: rect.minY + 5), anchor: .topLeading)
+                    }
                     if face == .notes, pads.holding(pad) {
                         ctx.draw(ctx.resolve(Text(pads.latch ? "LATCHED" : "HELD").font(Theme.mono(7.5, .bold)).foregroundStyle(Color.black.opacity(0.7))),
                                  at: CGPoint(x: rect.minX + 6, y: rect.minY + 5), anchor: .topLeading)
@@ -413,9 +417,11 @@ struct PadPlayRow: View {
         let rate = PadsModel.repeatNames[min(pads.repeatRate, PadsModel.repeatNames.count - 1)]
         HStack(spacing: 4) {
             if pads.mode == .drum || pads.mode == .cue {
+                PlayKey(title: "LATCH", value: pads.latch ? "holds" : "off", on: pads.latch) { pads.latch.toggle(); app.saveSoon() }.spot("pads.latch")
+                    .help("With REPEAT on, a drum pressed once goes on repeating by itself; press its pad again to end it")
+                repeatKey(rate)
                 Pad(trigger: pads.run, label: pads.running ? "■ STOP" : "▶ PLAY")
                     .help("Run or stop the drum sequencer; it takes its tempo from the playing deck")
-                repeatKey(rate)
                 PlayKey(title: "SOUNDS ↗", value: "kit · steps · rec") { app.layout.open(.drums) }.spot("pads.sounds")
                     .help("Open the DRUMS block: the kit, every sound, the steps and the recording")
             } else {

@@ -235,6 +235,9 @@ final class SynthModel {
         arp = Trigger("\(prefix).arp", "ARP", .synth) { [unowned self] in
             p.arpOn.toggle()
             self.arp.isOn = p.arpOn
+            // The arpeggiator takes notes as they are struck: what the pads are already holding on this
+            // instrument is struck again, so it joins in (or leaves) at once.
+            AppModel.shared.pads.restrike(instrument: self.index)
         }
         latch = Trigger("\(prefix).latch", "LATCH", .synth) { [unowned self] in
             p.arpLatch.toggle()

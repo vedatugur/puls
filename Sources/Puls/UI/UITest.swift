@@ -830,6 +830,35 @@ enum UITest {
             for _ in 0..<4 { steps.append {} }
         }
 
+        // A latched note that was repeating goes on repeating when the pads move to the drums, whose own
+        // repeat is off: each group left behind keeps the repeat it was left with.
+        do {
+            let pads = app.pads
+            var was = PadsModel.Mode.drum, latch = false, wasRepeat = false, rate = 0, turns = 0, before = false
+            steps.append {
+                was = pads.mode; latch = pads.latch; wasRepeat = pads.repeatOn; rate = pads.repeatRate
+                pads.memory = [:]
+                pads.go(to: .drums)
+                pads.latch = false; pads.setRepeat(on: false)
+                pads.noteTarget = 0; pads.noteRoot = 48; pads.noteScale = 2
+                pads.go(to: .instrument(0))
+                pads.latch = true; pads.noteGate = 0.5; pads.notePattern = 0
+                pads.setRepeat(on: true, rate: 4)
+                pads.triggers[0].press(); pads.triggers[0].release()
+            }
+            for _ in 0..<6 { steps.append {} }
+            steps.append { pads.go(to: .drums); before = app.synth.engine.isNoteActive(48) }
+            for _ in 0..<60 { steps.append { let now = app.synth.engine.isNoteActive(48); if now != before { turns += 1; before = now } } }
+            steps.append {
+                check("arkada bırakılan kilitli nota davula geçince tekrarlamaya devam eder", !pads.repeatOn && turns >= 6, "davulda REPEAT kapalı: \(!pads.repeatOn), nota \(turns) kez açılıp kapandı")
+                pads.stopEverything()
+                pads.memory = [:]
+                pads.latch = latch; pads.setRepeat(on: wasRepeat, rate: rate)
+                pads.mode = was
+            }
+            for _ in 0..<4 { steps.append {} }
+        }
+
         // The pads' three parts: the row of targets, the play keys, and the pads with their octave and strip.
         // Each target finds again what it was left with.
         do {

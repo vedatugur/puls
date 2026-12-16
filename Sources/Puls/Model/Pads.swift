@@ -254,7 +254,8 @@ final class PadsModel {
         // What the hand is holding lets go. What is latched stays: it goes on sounding on its
         // instrument while the pads play something else, and is found again on coming back.
         if latch, !playing.isEmpty {
-            parked[key(self.target)] = playing
+            // They take their own repeat with them: the speed, the sequence and the gate they were left with.
+            parked[key(self.target)] = (playing, Pulse(on: repeatOn, rate: repeatRate, pattern: notePattern, gate: noteGate))
             playing = [:]
         }
         releaseAll()
@@ -277,22 +278,27 @@ final class PadsModel {
             noteRoot = min(108, max(0, m.root))
             noteScale = min(PadsModel.scales.count - 1, max(0, m.scale))
         }
-        if let back = parked.removeValue(forKey: key(target)) { playing = back }
-        if repeatOn, !(playing.isEmpty && parked.isEmpty) { startRepeater() }
+        if let back = parked.removeValue(forKey: key(target)) { playing = back.notes }
+        if pulsing { startRepeater() }
         app.saveSoon()
     }
 
     /// Latched notes left sounding on a target the pads have moved away from, by the target's key.
-    private(set) var parked: [String: [Int: (instrument: Int, keys: [Int], notes: [Int], velocity: Float)]] = [:]
+    /// How a group of held notes repeats: on or not, how often, which sequence, how long each note.
+    struct Pulse { var on: Bool; var rate: Int; var pattern: Int; var gate: Float }
+    typealias Held = (instrument: Int, keys: [Int], notes: [Int], velocity: Float)
+    private(set) var parked: [String: (notes: [Int: Held], pulse: Pulse)] = [:]
+    /// Whether anything the pads hold, here or left behind, is repeating.
+    private var pulsing: Bool { (repeatOn && !playing.isEmpty) || parked.values.contains { $0.pulse.on && !$0.notes.isEmpty } }
     @ObservationIgnored private var switching = false
 
     /// Whether a target the pads are not on still holds latched notes.
-    func holds(_ target: Target) -> Bool { !(parked[key(target)]?.isEmpty ?? true) }
-    var anythingParked: Bool { parked.values.contains { !$0.isEmpty } }
+    func holds(_ target: Target) -> Bool { !(parked[key(target)]?.notes.isEmpty ?? true) }
+    var anythingParked: Bool { parked.values.contains { !$0.notes.isEmpty } }
 
     /// Ends every note the pads hold anywhere: here, and on the targets they left latched.
     func stopEverything() {
-        for (_, notes) in parked { for (_, held) in notes { for key in held.keys { app.instrument(held.instrument)?.synth.noteUp(key: key) } } }
+        for (_, group) in parked { for (_, held) in group.notes { for key in held.keys { app.instrument(held.instrument)?.synth.noteUp(key: key) } } }
         parked = [:]
         releaseAll()
     }
@@ -334,7 +340,7 @@ final class PadsModel {
     @ObservationIgnored var samplePaths = [String](repeating: "", count: DrumMachine.padCount)
     @ObservationIgnored private var punched: [Int: [(unit: Int, slot: Int)]] = [:]
     /// The instrument each held pad of the NOTES face is sounding on.
-    @ObservationIgnored private var playing: [Int: (instrument: Int, keys: [Int], notes: [Int], velocity: Float)] = [:]
+    @ObservationIgnored private var playing: [Int: Held] = [:]
     /// The amounts the effects of a held pad had before the hand slid: they come back when it lets go.
     @ObservationIgnored private var slid: [Int: [(unit: Int, slot: Int, amount: Float)]] = [:]
     @ObservationIgnored private var repeater: DispatchSourceTimer?
@@ -597,50 +603,60 @@ final class PadsModel {
     }
 
     /// REPEAT on the notes: the pads that are held, or latched, strike again on the tempo's own grid
-    /// (the one the drums repeat on), and each strike lasts `noteGate` of the way to the next. So a
-    /// sustained sound pulses in time instead of running on.
+    /// (the one the drums repeat on), and each strike lasts its gate of the way to the next. The notes
+    /// in hand follow the controls; a latched group left on another target keeps the repeat it was
+    /// left with, so several instruments go on turning while the pads play something else.
     private func startRepeater() {
         guard repeater == nil else { return }
         let timer = DispatchSource.makeTimerSource(queue: .main)
-        // A sequence runs on sixteenths; plain repeat on the chosen speed.
-        func period() -> Double { notePattern > 0 ? 0.25 : max(0.0625, PadsModel.repeatBeats[repeatRate]) }
-        var last = Int((app.mixer.transport / period()).rounded(.down)), open = true
-        func each(_ body: (SynthModel, Int, Int, Float) -> Void) {
-            // The notes in hand, and the latched ones left on other targets: they all pulse together.
-            for held in Array(playing.values) + parked.values.flatMap({ Array($0.values) }) {
+        var state: [String: (last: Int, open: Bool)] = [:]
+        func each(_ notes: [Int: Held], _ body: (SynthModel, Int, Int, Float) -> Void) {
+            for held in notes.values {
                 guard let synth = app.instrument(held.instrument)?.synth else { continue }
                 for (key, note) in zip(held.keys, held.notes) { body(synth, key, note, held.velocity) }
             }
         }
         timer.schedule(deadline: .now() + 0.004, repeating: 0.004, leeway: .milliseconds(1))
         timer.setEventHandler { [unowned self] in
-            guard repeatOn, !(playing.isEmpty && parked.isEmpty) else {
-                // REPEAT went off between two strikes: what is still held sounds on.
-                if !open { each { synth, key, note, velocity in synth.noteDown(key: key, note: note, velocity: velocity) } }
-                repeater?.cancel(); repeater = nil
-                return
-            }
-            let place = app.mixer.transport / period(), now = Int(place.rounded(.down))
-            if now != last {
-                last = now
-                if notePattern > 0 {
-                    // The step of the bar the transport is on: a rest lets the notes go, a number moves them up.
-                    let steps = PadsModel.patterns[min(notePattern, PadsModel.patterns.count) - 1].steps
-                    if let up = steps[((now % steps.count) + steps.count) % steps.count] {
-                        each { synth, key, note, velocity in synth.noteUp(key: key); if note + up <= 127 { synth.noteDown(key: key, note: note + up, velocity: velocity) } }
-                        open = true
-                    } else {
-                        each { synth, key, _, _ in synth.noteUp(key: key) }
-                        open = false
-                    }
-                } else {
-                    each { synth, key, note, velocity in synth.noteUp(key: key); synth.noteDown(key: key, note: note, velocity: velocity) }
-                    open = true
+            // "" is what the pads hold now, with the controls as they stand; the rest are the groups left behind.
+            var groups: [(key: String, notes: [Int: Held], pulse: Pulse)] = parked.map { ($0.key, $0.value.notes, $0.value.pulse) }
+            groups.append(("", playing, Pulse(on: repeatOn, rate: repeatRate, pattern: notePattern, gate: noteGate)))
+            for group in groups where !group.notes.isEmpty {
+                guard group.pulse.on else {
+                    // Its repeat went off between two strikes: what is still held sounds on.
+                    if state[group.key]?.open == false { each(group.notes) { synth, key, note, velocity in synth.noteDown(key: key, note: note, velocity: velocity) } }
+                    state[group.key] = nil
+                    continue
                 }
-            } else if open, noteGate < 0.99, place - Double(now) >= Double(noteGate) {
-                each { synth, key, _, _ in synth.noteUp(key: key) }
-                open = false
+                // A sequence runs on sixteenths; plain repeat on the chosen speed.
+                let pattern = min(max(0, group.pulse.pattern), PadsModel.patterns.count)
+                let period = pattern > 0 ? 0.25 : max(0.0625, PadsModel.repeatBeats[min(max(0, group.pulse.rate), PadsModel.repeatBeats.count - 1)])
+                let place = app.mixer.transport / period, now = Int(place.rounded(.down))
+                var st = state[group.key] ?? (now, true)
+                if now != st.last {
+                    st.last = now
+                    if pattern > 0 {
+                        // The step of the bar the transport is on: a rest lets the notes go, a number moves them up.
+                        let steps = PadsModel.patterns[pattern - 1].steps
+                        if let up = steps[((now % steps.count) + steps.count) % steps.count] {
+                            each(group.notes) { synth, key, note, velocity in synth.noteUp(key: key); if note + up <= 127 { synth.noteDown(key: key, note: note + up, velocity: velocity) } }
+                            st.open = true
+                        } else {
+                            each(group.notes) { synth, key, _, _ in synth.noteUp(key: key) }
+                            st.open = false
+                        }
+                    } else {
+                        each(group.notes) { synth, key, note, velocity in synth.noteUp(key: key); synth.noteDown(key: key, note: note, velocity: velocity) }
+                        st.open = true
+                    }
+                } else if st.open, group.pulse.gate < 0.99, place - Double(now) >= Double(group.pulse.gate) {
+                    each(group.notes) { synth, key, _, _ in synth.noteUp(key: key) }
+                    st.open = false
+                }
+                state[group.key] = st
             }
+            for key in Array(state.keys) where !groups.contains(where: { $0.key == key && !$0.notes.isEmpty }) { state[key] = nil }
+            if !pulsing { repeater?.cancel(); repeater = nil }
         }
         repeater = timer
         timer.resume()
@@ -684,7 +700,7 @@ final class PadsModel {
     }
 
     func setRepeat(on: Bool? = nil, rate: Int? = nil) {
-        if let on { repeatOn = on; drums.repeatOn = on; if on, !(playing.isEmpty && parked.isEmpty) { startRepeater() } }
+        if let on { repeatOn = on; drums.repeatOn = on; if pulsing { startRepeater() } }
         if let rate { repeatRate = rate; drums.repeatBeats = PadsModel.repeatBeats[rate] }
     }
 

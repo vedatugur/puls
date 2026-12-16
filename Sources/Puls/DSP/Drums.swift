@@ -20,7 +20,8 @@ enum DrumKit {
     /// on the others a softer, drier version of the plain sound.
     static let variants = ["Classic", "Deep", "Bright", "Hard", "Short", "Metallic", "Hand"]
     /// What the middle pads become with the Hand character: SNARE 2 a frame drum, PERC a darbuka's high
-    /// "tek", TOM 1 its low "doum", TOM 2 a tabla-like ringing note on A, RIM the dry slap "ka", SHAKER a jingle.
+    /// "tek", TOM 1 its low "doum", TOM 2 an open tone on a hand drum, RIM the dry slap "ka", SHAKER a jingle.
+    /// SNARE, outside the six, becomes a soft bendir stroke.
     static let handPads = 6...11
     private static let handSeconds: [Double] = [0.55, 0.24, 0.5, 0.6, 0.09, 0.13]
     /// The names these went by while the app was in Turkish: files written then still say them.
@@ -52,7 +53,7 @@ enum DrumKit {
         ("Minimal", "Short and dry", [Int](repeating: 4, count: 16)),
         ("Bright", "Bright and lively: electro", [0, 2, 0, 0, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2]),
         ("Metallic", "Ringing cymbals and percussion", [0, 3, 0, 0, 2, 0, 5, 5, 5, 5, 5, 2, 5, 5, 5, 5]),
-        ("Ethnic", "Hand drums in the middle: frame drum, darbuka, tabla", [0, 0, 0, 0, 0, 0, 6, 6, 6, 6, 6, 6, 0, 0, 0, 0]),
+        ("Ethnic", "Hand drums in the middle: bendir, frame drum, darbuka", [0, 0, 0, 0, 6, 0, 6, 6, 6, 6, 6, 6, 0, 0, 0, 0]),
     ]
 
     static func render(_ pad: Int, sampleRate: Double) -> TrackBuffer { render(pad, variant: 0, sampleRate: sampleRate) }
@@ -61,8 +62,9 @@ enum DrumKit {
         let sr = Float(sampleRate)
         let k = tweaks[min(tweaks.count - 1, max(0, variant))]
         let seconds: [Double] = [0.45, 0.3, 0.7, 1.3, 0.25, 0.25, 0.14, 0.2, 0.42, 0.34, 0.05, 0.07, 1.7, 0.6, 0.32, 0.06]
-        let hand = variant == 6 && handPads.contains(pad)
-        let length = hand ? handSeconds[pad - 6] : seconds[pad] * Double(min(2.2, max(0.55, k.decay)))
+        // SNARE has a hand drum of its own too: a soft bendir stroke.
+        let hand = variant == 6 && (handPads.contains(pad) || pad == 4)
+        let length = hand ? (pad == 4 ? 0.5 : handSeconds[pad - 6]) : seconds[pad] * Double(min(2.2, max(0.55, k.decay)))
         let t = TrackBuffer(frames: Int(length * sampleRate), sampleRate: sampleRate)
         var ph3: Float = 0
         var noise = Noise()
@@ -103,6 +105,15 @@ enum DrumKit {
             let time = Float(i) / sr
             var l: Float = 0, r: Float = 0
             switch pad {
+            case 4 where hand: // bendir: the flat of the fingers on a wide skin, soft, with the gut strings
+                // under the head humming along instead of a snare's crack
+                if i == 0 { hp.set(500, q: 0.7, sr: sr); lp.set(2600, q: 0.7, sr: sr) }
+                ph += (148 + 26 * expf(-time * 30)) / sr; ph2 += 148 * 1.59 / sr; ph3 += 148 * 2.3 / sr
+                let skin = sinf(2 * .pi * ph) * expf(-time * 9) + sinf(2 * .pi * ph2) * 0.3 * expf(-time * 15) + sinf(2 * .pi * ph3) * 0.12 * expf(-time * 24)
+                // The strings follow the skin's movement, so the buzz breathes with the note and dies with it.
+                let hum = lp.lowpass(hp.highpass(noise.next())) * (0.35 + 0.65 * abs(sinf(2 * .pi * ph))) * expf(-time * 11) * 0.5
+                let touch = lp.lowpass(noise.next()) * expf(-time * 220) * 0.25
+                l = fastTanh((skin * 0.85 + hum + touch) * min(1, time / 0.004)) * 0.78; r = l * 0.92
             case 6 where hand: // frame drum: a low skin note with the buzz of the snares under the head
                 if i == 0 { hp.set(1400, q: 0.8, sr: sr); lp.set(4200, q: 0.7, sr: sr) }
                 ph += (104 + 55 * expf(-time * 38)) / sr; ph2 += 247 / sr

@@ -627,6 +627,8 @@ enum UITest {
                 let wrote = pads.stepLit(5) != was
                 pads.toggleStep(5)
                 check("davul bloğunda adım sırası var ve adımı yazar", row.width > 60 && wrote && pads.stepLit(5) == was, "sıra \(Int(row.width)) pt, yazdı: \(wrote)")
+                let rec = Spots.shared.frames["drums.rec"] ?? .zero
+                check("davul bloğunda REC düğmesi var", rec.width > 20, "\(Int(rec.width)) pt")
                 if added > 0 { app.removeInstrument(added) }
                 app.layout.reset()
             }

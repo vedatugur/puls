@@ -328,6 +328,9 @@ struct DrumsBlock: View {
                 HStack(spacing: 4) {
                     Pad(trigger: pads.run, label: pads.running ? "■ STOP" : "▶ PLAY").frame(width: 54)
                         .help("Run or stop the drum sequencer; it takes its tempo from the playing deck")
+                    Chip(text: app.seq.recording ? "● REC" : "○ REC", on: app.seq.recording, tint: .red) { app.seq.recording.toggle() }
+                        .fixedSize().spot("drums.rec")
+                        .help("Record what you play: while the sequencer runs, every pad you hit is written to the nearest 1/16 and keeps playing. Press again to stop writing; the pattern plays on until STOP. ⌘Z undoes the last pass.")
                     Text(DrumKit.names[pads.selected]).font(Theme.label(9.5)).foregroundStyle(Theme.families[DrumKit.family(pads.selected)]).lineLimit(1).fixedSize()
                     if pads.bars > 1 { StepBars(pads: pads, compact: true) } else { Spacer(minLength: 0) }
                     Chip(text: "CLEAR") { pads.clear(pads.selected) }.fixedSize().help("Clear this sound's steps")

@@ -209,7 +209,7 @@ bırakınca eski hâline döner. Sağ tık: davulda karakter, seviye ve renk; no
 akoru (beşli, majör, minör, oktav) ve seviyesi.
 
 **DRUMS bloğu** davulun tamamıdır ve pad'in yanında durur: kit, on altı sesin her biri, kendi örneğin,
-davulun gittiği out, **▶ PLAY** ve seçili sesin on altı adımı (tıkla ya da sürükleyerek boya; bar düğmeleri
+davulun gittiği out, **▶ PLAY**, **● REC** (dizi çalarken pad'den çaldığın yazılır ve dönmeye devam eder) ve seçili sesin on altı adımı (tıkla ya da sürükleyerek boya; bar düğmeleri
 burada da var). PAD artık yalnızca bir kumandadır: başlığındaki **PLAYS →** neyi çalacağını seçer (davul, bir
 enstrümanın notaları, bölünmüş, efektler, sahne). Hücreleri pad hangi yüzde olursa olsun
 davulu çalar ve MIDI LEARN ile bir kontrol cihazı pad'ine bağlanır.
@@ -225,9 +225,9 @@ yeniden blok yapar.
 ### Davul kitleri
 
 DRUMS yüzündeki **KIT** menüsü on altı sesi birden değiştirir: Classic, Deep, Hard, Minimal, Bright,
-Metallic, Ethnic. **Ethnic** ortadaki altı pad'i el davullarına çevirir (hepsi uygulamanın kendi
-ürettiği seslerdir, kayıt değildir): SNARE 2 bendir, PERC darbukanın "tek"i, TOM 1 "düm"ü, TOM 2 La'ya
-akortlu tabla benzeri çınlayan bir vuruş, RIM kuru "ka", SHAKER zil; kick ve ziller olduğu gibi kalır.
+Metallic, Ethnic. **Ethnic** SNARE'i ve ortadaki altı pad'i el davullarına çevirir (hepsi uygulamanın kendi
+ürettiği seslerdir, kayıt değildir): SNARE yumuşak bir bendir vuruşu, SNARE 2 çerçeve davulu, PERC darbukanın "tek"i, TOM 1 "düm"ü, TOM 2
+el davulunun açık tonu, RIM kuru "ka", SHAKER zil; kick ve ziller olduğu gibi kalır.
 Tek pad için karakter adı **Hand**'dir. Tek bir sesi değiştirmek için pad'e sağ tıkla (ya da SEQ yüzünde ses adına bas) ve
 karakterini seç: Classic, Deep, Bright, Hard, Short, Metallic, Hand. Her karakter pad'in düz sesiyle aynı
 düzeye getirilir, yani kit değiştirmek dengeyi bozmaz. Kendi yüklediğin sesler yerinde kalır.

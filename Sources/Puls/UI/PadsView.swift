@@ -407,6 +407,8 @@ struct DrumCell: View {
 
     var body: some View {
         let pads = app.pads
+        // A kit or a character put back with the session changes the names: the cell reads them again.
+        let _ = pads.kitVersion
         let color = pads.drumTint[sound] > 0 ? PadsModel.tints[pads.drumTint[sound]].color : Theme.families[DrumKit.family(sound)]
         let own = !pads.custom[sound].isEmpty
         let detail = own ? "your sound" : DrumKit.variants[pads.variants[sound]]

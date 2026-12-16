@@ -481,7 +481,13 @@ final class AppModel {
 
     /// The DRAWER button: the first press takes the tabs off the surface into the drawer; after that it opens and shuts it.
     func toggleDrawer() {
-        if tabsInDrawer { drawerOpen.toggle() } else { layout.close(.tabs); drawerOpen = true }
+        if tabsInDrawer { drawerOpen.toggle() } else {
+            // The row the tabs leave is shared out again among the blocks that stay.
+            let neighbour = layout.shown.first { $0 != .tabs && [.pads, .synth, .input, .drums].contains($0) }
+            layout.close(.tabs)
+            if let neighbour { layout.balanceRow(of: neighbour) }
+            drawerOpen = true
+        }
     }
 
     /// Puts the tabs back on the surface as a block.

@@ -362,6 +362,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 app.saveSoon()
             }
         }
+        if let name = value("--balance"), let block = Block(rawValue: name) {
+            // Shares out the row a block sits in by what each block needs: --balance=pads
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { AppModel.shared.layout.balanceRow(of: block) }
+        }
         if let name = value("--pads") {
             let wanted = ["dizi": PadsModel.Mode.steps, "davul": .drum, "fx": .fx, "sahne": .stage, "notes": .notes, "split": .split]
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { if let m = wanted[name] { AppModel.shared.pads.mode = m } }

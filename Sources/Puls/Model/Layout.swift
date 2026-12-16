@@ -548,6 +548,22 @@ final class Arrangement {
     }
 
     /// Takes a block off the surface; "+ BLOK" brings it back. The last block stays.
+    /// Shares a row out again by what each of its pieces needs, so none is drawn small beside a
+    /// neighbour with room to spare.
+    static func balance(_ tree: inout Pane, rowOf block: Block) {
+        guard let path = tree.path(to: block), !path.isEmpty else { return }
+        let parent = Array(path.dropLast())
+        guard tree[parent].axis == .row else { return }
+        for i in tree[parent].children.indices { tree[parent].children[i].weight = Double(least(tree[parent].children[i]).width) }
+    }
+
+    /// The row a block sits in is shared out again by what each block needs.
+    func balanceRow(of block: Block) {
+        var next = tree
+        Arrangement.balance(&next, rowOf: block)
+        commit(next)
+    }
+
     func close(_ block: Block) {
         var next = tree
         guard next.blocks.count > 1, next.remove(block) else { return }
@@ -577,12 +593,7 @@ final class Arrangement {
         if block.kind == .drums, next.blocks.contains(.pads) {
             _ = next.insert(block, beside: .pads, .right, share: 0.5)
             next.tidy()
-            if let path = next.path(to: block), !path.isEmpty {
-                let parent = Array(path.dropLast())
-                if next[parent].axis == .row {
-                    for i in next[parent].children.indices { next[parent].children[i].weight = Double(Arrangement.least(next[parent].children[i]).width) }
-                }
-            }
+            Arrangement.balance(&next, rowOf: block)
             commit(next)
             return
         }

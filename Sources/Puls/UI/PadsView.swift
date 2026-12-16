@@ -48,9 +48,14 @@ struct PadsView: View {
                 controls.boxed().frame(height: 22)
             } else {
                 PadPlayRow().frame(height: 32).spot("pads.play")
-                // One line that says what a press does here.
-                Text(pads.mode.hint).font(.system(size: 9, weight: .medium)).foregroundStyle(Theme.dim).lineLimit(1).minimumScaleFactor(0.6)
-                    .frame(maxWidth: .infinity, alignment: .leading).frame(height: 11)
+                // One line that says what a press does here; beside it, the quick changes of the target in hand:
+                // the drums' four patterns, or an instrument's four kept moments.
+                HStack(spacing: 3) {
+                    Text(pads.mode.hint).font(.system(size: 9, weight: .medium)).foregroundStyle(Theme.dim).lineLimit(1).minimumScaleFactor(0.6)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if pads.mode == .drum { PadPatterns() } else if pads.mode == .notes { PadSnaps() }
+                }
+                .frame(height: 16)
             }
             // 3. The pads, with the octave beside them when they are notes and a strip to lean on.
             HStack(spacing: 5) {
@@ -422,8 +427,6 @@ struct PadPlayRow: View {
                 repeatKey(rate)
                 Pad(trigger: pads.run, label: pads.running ? "■ STOP" : "▶ PLAY")
                     .help("Run or stop the drum sequencer; it takes its tempo from the playing deck")
-                PlayKey(title: "SOUNDS ↗", value: "kit · steps · rec") { app.layout.open(.drums) }.spot("pads.sounds")
-                    .help("Open the DRUMS block: the kit, every sound, the steps and the recording")
             } else {
                 PlayKey(title: "LATCH", value: pads.latch ? "holds" : "off", on: pads.latch) { pads.latch.toggle(); app.saveSoon() }.spot("pads.latch")
                     .help("On, a note or an effect stays on when you let the pad go; press the pad again to end it")
@@ -622,6 +625,94 @@ struct TouchStrip: View {
     }
 }
 
+/// The drums' four patterns, to go between without opening the sequencer. While the sequencer runs
+/// the change waits for the end of the pattern that is playing; the one waiting is yellow.
+struct PadPatterns: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        let seq = app.seq
+        let _ = app.pads.gridVersion
+        HStack(spacing: 2) {
+            ForEach(0..<DrumMachine.patternCount, id: \.self) { p in
+                Chip(text: Sequencer.patternNames[p], on: seq.edit == p || seq.queued == p, tint: seq.queued == p ? .yellow : Zone.pads.color) { seq.select(p) }
+                    .frame(width: 20)
+                    .help("Pattern \(Sequencer.patternNames[p]): the drums go to it. While the sequencer runs it takes over at the end of the bar that is playing.")
+            }
+        }
+        .spot("pads.patterns")
+    }
+}
+
+/// An instrument's four kept moments: the notes the pads held and how they were played. A press on a
+/// full place goes to it; on an empty one, keeps what is playing now there.
+struct PadSnaps: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        let pads = app.pads
+        let on = pads.snapOn[pads.key(pads.target)]
+        HStack(spacing: 2) {
+            ForEach(0..<PadsModel.snapCount, id: \.self) { i in
+                let full = pads.hasSnap(i)
+                Chip(text: "\(i + 1)", on: full && on == i, tint: Zone.synth.color) { if full { pads.recallSnap(i) } else { pads.saveSnap(i) } }
+                    .frame(width: 20).opacity(full ? 1 : 0.45)
+                    .contextMenu {
+                        Button("Keep what is playing now in \(i + 1)") { pads.saveSnap(i) }
+                        Button("Empty \(i + 1)") { pads.clearSnap(i) }.disabled(!full)
+                    }
+                    .help(full ? "Go to moment \(i + 1): its notes and the way they were played come back at once. Right-click to keep the present one here instead."
+                               : "Empty. Press to keep what the pads are doing now on this instrument: the held notes, repeat, sequence, gate, key.")
+            }
+            Menu {
+                ForEach(0..<PadsModel.snapCount, id: \.self) { i in Button("Keep what is playing now in \(i + 1)") { pads.saveSnap(i) } }
+                Divider()
+                ForEach(0..<PadsModel.snapCount, id: \.self) { i in Button("Empty \(i + 1)") { pads.clearSnap(i) }.disabled(!pads.hasSnap(i)) }
+            } label: { MenuChip(text: "KEEP") }
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                .help("Keep what the pads are doing now in one of the four places, or empty a place")
+        }
+        .spot("pads.snaps")
+    }
+}
+
+/// Whole drum patterns to put in the one on show: ready-made grooves, and the ones the performer kept.
+struct GrooveMenu: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        let pads = app.pads
+        Menu {
+            Text("Ready-made grooves")
+            ForEach(PadsModel.grooves.indices, id: \.self) { i in Button(PadsModel.grooves[i].name) { pads.applyGroove(i) } }
+            Divider()
+            if pads.myGrooves.isEmpty { Text("Your own grooves appear here") } else {
+                Text("Yours")
+                ForEach(pads.myGrooves, id: \.name) { g in Button(g.name) { pads.applyMyGroove(g.name) } }
+            }
+            Divider()
+            Button("Keep this pattern as a groove of mine…") {
+                let alert = NSAlert()
+                alert.messageText = "Keep this groove"
+                alert.informativeText = "The drums of the pattern on show are kept under this name."
+                let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
+                field.placeholderString = "e.g. My walk"
+                alert.accessoryView = field
+                alert.addButton(withTitle: "Keep")
+                alert.addButton(withTitle: "Cancel")
+                alert.window.initialFirstResponder = field
+                if alert.runModal() == .alertFirstButtonReturn { pads.saveGroove(field.stringValue) }
+            }
+            if !pads.myGrooves.isEmpty {
+                Menu("Delete one of mine") { ForEach(pads.myGrooves, id: \.name) { g in Button(g.name) { pads.deleteGroove(g.name) } } }
+            }
+            Button("Undo (⌘Z)") { app.seq.undo() }.disabled(!app.seq.canUndo)
+        } label: { MenuChip(text: "GROOVE") }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().spot("drums.groove")
+            .help("Put a whole groove in the pattern on show: a ready-made one, or one you kept. Keep the pattern you made as a groove of your own. Undo brings back what was there.")
+    }
+}
+
 /// What a drum can be given: its character, its level, its colour. The same menu on a pad and in the drum block.
 struct DrumSoundMenu: View {
     let sound: Int
@@ -704,6 +795,14 @@ struct DrumsBlock: View {
                         .help("See all the sounds and the synth notes on one screen: opens the sequencer")
                 }
                 .frame(height: 20)
+                // The four patterns, and whole grooves to put in the one on show: ready-made, or kept by the performer.
+                HStack(spacing: 4) {
+                    Text("PATTERN").font(Theme.label(8.5)).foregroundStyle(Theme.faint)
+                    PadPatterns()
+                    Spacer(minLength: 0)
+                    GrooveMenu()
+                }
+                .frame(height: 18)
                 if app.seq.noteCount > 0 {
                     // PLAY runs the whole pattern: what was recorded on an instrument sounds with the drums.
                     let _ = pads.gridVersion

@@ -243,6 +243,14 @@ vuruş, offbeat, 2 ve 4. LATCH ile kilitlenen nota, pad başka hedefe geçince �
 (adımları gösterilir), yanındaki nokta sesi kapatır ya da açar: kapalı ses desende durur ama duyulmaz, pad'den
 basınca da çıkmaz. Kayıt (REC) yalnızca büyük sequencer'dadır.
 
+**Hazır yürüyüşler ve kayıtlı anlar.** DRUMS bloğundaki **GROOVE** menüsü, ekrandaki desene bütün bir davul
+yürüyüşü yazar: hazır olanlar (House, Techno, Psy, Breakbeat, Boom bap, Half time, Dembow, Hand drums, Four on
+the floor) ya da senin "Keep this pattern as a groove of mine…" ile kaydettiklerin. **PATTERN A B C D**
+davulun dört deseni arasında geçer; aynı düğmeler pad'in davul yüzünde de vardır, sequencer'ı açmak gerekmez.
+Pad bir enstrümanı çalarken **1 2 3 4** o enstrümanın kayıtlı anlarıdır: tutulan notalar, REPEAT, dizi, GATE,
+kök nota ve gam. Boş yere basmak o anı kaydeder, dolu yere basmak ona geçer; **KEEP** menüsü üstüne yazar ya da
+boşaltır.
+
 **Çekmece.** Üst çubuktaki **☰** sekmeleri (LIBRARY, STAGE, CODE, ROUTING, MIDI, SETTINGS) yüzeyden alıp
 sağ kenarda bir çekmeceye koyar. Kapalıyken bütün yüzey deck'lere, enstrümanlara ve pad'lere kalır;
 açıkken bloklar soluna sığar. Bir sekme istendiğinde (ör. LEARN) kendiliğinden açılır; **DOCK** sekmeleri

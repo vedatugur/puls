@@ -934,6 +934,52 @@ enum UITest {
             for _ in 0..<8 { steps.append {} }
         }
 
+        // Grooves and snaps: a ready-made groove fills the drums, one of the performer's own comes back as it
+        // was kept; an instrument's kept moment brings its notes and its settings back with one press.
+        do {
+            let pads = app.pads, drums = pads.drums
+            var was = PadsModel.Mode.drum, latch = false, wasRepeat = false, rate = 0
+            var kept: [[UInt8]] = [], mine = 0
+            steps.append {
+                was = pads.mode; latch = pads.latch; wasRepeat = pads.repeatOn; rate = pads.repeatRate
+                kept = (0..<DrumMachine.padCount).map { p in (0..<16).map { drums.step(p, $0) } }
+                mine = pads.myGrooves.count
+                pads.applyGroove(0)                                              // House
+                let house = drums.step(0, 0) > 0 && drums.step(0, 4) > 0 && drums.step(5, 4) > 0 && drums.step(0, 1) == 0
+                pads.saveGroove("uitest groove")
+                pads.applyGroove(8)                                              // Four on the floor
+                let plain = drums.step(5, 4) == 0
+                pads.applyMyGroove("uitest groove")
+                let back = drums.step(5, 4) > 0 && drums.step(14, 2) > 0
+                pads.deleteGroove("uitest groove")
+                check("davul yürüyüşleri: hazır olan yazılır, kendi kaydettiğin geri gelir", house && plain && back && pads.myGrooves.count == mine, "house: \(house), sade: \(plain), geri: \(back)")
+                for p in 0..<DrumMachine.padCount { for s in 0..<16 { drums.setStep(p, s, kept[p][s]) } }
+                pads.gridVersion += 1
+                // A snap of the first instrument: one latched note, kept; let go; brought back.
+                pads.memory = [:]
+                pads.noteTarget = 0; pads.noteRoot = 48; pads.noteScale = 2
+                pads.mode = .notes
+                pads.latch = true; pads.notePattern = 0; pads.setRepeat(on: false)
+                pads.triggers[0].press(); pads.triggers[0].release()
+                pads.saveSnap(3)
+                pads.triggers[0].press(); pads.triggers[0].release()
+                pads.noteRoot = 60
+            }
+            for _ in 0..<5 { steps.append {} }
+            steps.append { pads.recallSnap(3) }
+            for _ in 0..<5 { steps.append {} }
+            steps.append {
+                let ok = pads.holding(0) && pads.noteRoot == 48 && app.synth.engine.isNoteActive(48)
+                let keys = Spots.shared.frames["pads.snaps"] ?? .zero
+                check("synth pad'inde kayıtlı an: notalar ve ayarlar tek basışla geri gelir", ok && keys.width > 40, "tutuluyor: \(pads.holding(0)), kök \(pads.noteRoot), düğmeler \(Int(keys.width)) pt")
+                pads.clearSnap(3)
+                pads.stopEverything()
+                pads.latch = latch; pads.setRepeat(on: wasRepeat, rate: rate)
+                pads.mode = was
+            }
+            for _ in 0..<4 { steps.append {} }
+        }
+
         // The pads' three parts: the row of targets, the play keys, and the pads with their octave and strip.
         // Each target finds again what it was left with.
         do {

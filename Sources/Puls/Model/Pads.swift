@@ -59,7 +59,7 @@ final class PadsModel {
             case .drum: "Each pad is a drum. LATCH + REPEAT: it goes on by itself."
             case .fx: "Press an effect: on while held. The strip is the ringed one's amount."
             case .stage: "Top row: scenes; below: saved snapshots. Press and the desk goes to that state"
-            case .notes: "Each pad is a note, in key. White pads are the root."
+            case .notes: "Each pad is a note, in key."
             case .split: "Top rows: notes or effects. Bottom rows: drums."
             case .cue: ""
             }
@@ -153,6 +153,8 @@ final class PadsModel {
         var gate: Float = 0.5, drumForce: Float = 1, noteForce: Float = 1
         var pattern = 0
         var off: [Bool] = []
+        var grooves: [Groove] = []
+        var snaps: [String: [Snap?]] = [:]
         var memory: [String: Memory] = [:]
         var notes: [Int] = [], chords: [Int] = [], noteLevels: [Float] = [], drumLevels: [Float] = [], tints: [Int] = []
 
@@ -162,7 +164,7 @@ final class PadsModel {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             func get<T: Decodable>(_ key: CodingKeys, _ fallback: T) -> T { (try? c.decodeIfPresent(T.self, forKey: key)) ?? fallback }
             splitFX = get(.splitFX, false); latch = get(.latch, false); follow = get(.follow, false); drumsShown = get(.drumsShown, false); gate = get(.gate, 0.5)
-            drumForce = get(.drumForce, 1); noteForce = get(.noteForce, 1); memory = get(.memory, [:]); pattern = get(.pattern, 0); off = get(.off, [])
+            drumForce = get(.drumForce, 1); noteForce = get(.noteForce, 1); memory = get(.memory, [:]); pattern = get(.pattern, 0); off = get(.off, []); grooves = get(.grooves, []); snaps = get(.snaps, [:])
             notes = get(.notes, []); chords = get(.chords, []); noteLevels = get(.noteLevels, []); drumLevels = get(.drumLevels, []); tints = get(.tints, [])
         }
     }
@@ -171,7 +173,7 @@ final class PadsModel {
     var setup: Setup {
         get {
             var s = Setup()
-            s.splitFX = splitFX; s.latch = latch; s.follow = followBar; s.drumsShown = drumsShown; s.gate = noteGate; s.drumForce = drumForce; s.noteForce = noteForce; s.memory = memory; s.pattern = notePattern; s.off = drumOff
+            s.splitFX = splitFX; s.latch = latch; s.follow = followBar; s.drumsShown = drumsShown; s.gate = noteGate; s.drumForce = drumForce; s.noteForce = noteForce; s.memory = memory; s.pattern = notePattern; s.off = drumOff; s.grooves = myGrooves; s.snaps = snaps
             s.notes = padNote; s.chords = padChord; s.noteLevels = noteLevel; s.drumLevels = drumLevel; s.tints = drumTint
             return s
         }
@@ -179,6 +181,7 @@ final class PadsModel {
             splitFX = newValue.splitFX; latch = newValue.latch; followBar = newValue.follow; drumsShown = newValue.drumsShown; noteGate = min(1, max(0.1, newValue.gate))
             drumForce = min(1, max(0.2, newValue.drumForce)); noteForce = min(1, max(0.2, newValue.noteForce)); memory = newValue.memory; notePattern = min(PadsModel.patterns.count, max(0, newValue.pattern))
             if newValue.off.count == 16 { drumOff = newValue.off }
+            myGrooves = newValue.grooves; snaps = newValue.snaps
             if newValue.notes.count == 16 { padNote = newValue.notes.map { min(127, max(-1, $0)) } }
             if newValue.chords.count == 16 { padChord = newValue.chords.map { min(PadsModel.chords.count - 1, max(0, $0)) } }
             if newValue.noteLevels.count == 16 { noteLevel = newValue.noteLevels.map { min(1, max(0.1, $0)) } }
@@ -698,6 +701,113 @@ final class PadsModel {
         app.seq.pushUndo()
         for s in 0..<drums.length(drums.editPattern) { drums.setStep(selected, s, s % f.every == f.at ? 100 : 0) }
         gridVersion += 1
+        app.saveSoon()
+    }
+
+    // MARK: Grooves: whole drum patterns, ready-made and the performer's own
+
+    /// A ready-made groove: for each drum that plays, its sixteen steps (x strikes, o strikes softly).
+    static let grooves: [(name: String, rows: [(pad: Int, steps: String)])] = [
+        ("House", [(0, "x...x...x...x..."), (5, "....x.......x..."), (14, "..x...x...x...x."), (11, "o.o.o.o.o.o.o.o.")]),
+        ("Techno", [(0, "x...x...x...x..."), (15, "..x...x...x...x."), (10, "...o..o...o..o.."), (5, "....x.......x..."), (7, "......o.......o.")]),
+        ("Psy", [(0, "x...x...x...x..."), (2, ".ooo.ooo.ooo.ooo"), (15, "..x...x...x...x."), (4, "....x.......x...")]),
+        ("Breakbeat", [(0, "x......x..x....."), (4, "....x.......x..."), (15, "x.o.x.o.x.o.x.o."), (14, "..............x.")]),
+        ("Boom bap", [(0, "x.......x.x....."), (4, "....x.......x..."), (15, "x.x.x.x.x.x.x.x.")]),
+        ("Half time", [(0, "x.........x....."), (4, "........x......."), (15, "x.x.x.x.x.x.x.x."), (14, "......o.......o.")]),
+        ("Dembow", [(0, "x...x...x...x..."), (4, "...x..x....x..x."), (15, "x.x.x.x.x.x.x.x.")]),
+        ("Hand drums (Ethnic kit)", [(8, "x.......x......."), (7, "..x...x.....x..."), (10, "....o.....o...o."), (11, "o.o.o.o.o.o.o.o."), (6, "............o...")]),
+        ("Four on the floor", [(0, "x...x...x...x...")]),
+    ]
+
+    /// A groove the performer kept: the drum steps of a pattern, by pad.
+    struct Groove: Codable { var name: String; var bars: Int; var cells: [[Int]] }
+    var myGrooves: [Groove] = []
+
+    /// Writes a ready-made groove over the drums of the pattern on the pads, in every bar. Undo brings back what was there.
+    func applyGroove(_ index: Int) {
+        guard index >= 0, index < PadsModel.grooves.count else { return }
+        app.seq.pushUndo()
+        let length = drums.length(drums.editPattern)
+        for pad in 0..<DrumMachine.padCount { for s in 0..<length { drums.setStep(pad, s, 0) } }
+        for row in PadsModel.grooves[index].rows {
+            let steps = Array(row.steps)
+            for s in 0..<length {
+                let c = steps[s % steps.count]
+                if c != "." { drums.setStep(row.pad, s, c == "o" ? 70 : 105) }
+            }
+        }
+        gridVersion += 1
+        app.saveSoon()
+    }
+
+    /// Keeps the drums of the pattern on the pads as a groove of the performer's own.
+    func saveGroove(_ name: String) {
+        let clean = name.trimmingCharacters(in: .whitespaces)
+        guard !clean.isEmpty else { return }
+        let length = drums.length(drums.editPattern)
+        let cells = (0..<DrumMachine.padCount).map { pad in (0..<length).map { Int(drums.step(pad, $0)) } }
+        myGrooves.removeAll { $0.name == clean }
+        myGrooves.append(Groove(name: clean, bars: max(1, length / DrumMachine.stepCount), cells: cells))
+        app.saveSoon()
+    }
+
+    func applyMyGroove(_ name: String) {
+        guard let g = myGrooves.first(where: { $0.name == name }), g.cells.count == DrumMachine.padCount else { return }
+        app.seq.pushUndo()
+        if app.seq.steps(app.seq.edit) != g.bars * DrumMachine.stepCount, [1, 2, 4].contains(g.bars) { app.seq.setBars(g.bars) }
+        let length = drums.length(drums.editPattern)
+        for pad in 0..<DrumMachine.padCount {
+            for s in 0..<length { drums.setStep(pad, s, UInt8(max(0, min(127, g.cells[pad].isEmpty ? 0 : g.cells[pad][s % g.cells[pad].count])))) }
+        }
+        gridVersion += 1
+        app.saveSoon()
+    }
+
+    func deleteGroove(_ name: String) { myGrooves.removeAll { $0.name == name }; app.saveSoon() }
+
+    // MARK: Snaps: four moments of an instrument's pads, to go between with one press
+
+    /// What the pads were doing on an instrument: the notes they held and how they were played.
+    struct Snap: Codable { var latch: Bool; var repeatOn: Bool; var rate: Int; var pattern: Int; var gate: Float; var root: Int; var scale: Int; var pads: [Int] }
+    static let snapCount = 4
+    /// By target, four places; nil is an empty one.
+    var snaps: [String: [Snap?]] = [:]
+    /// The snap each target was last put to.
+    var snapOn: [String: Int] = [:]
+
+    func hasSnap(_ slot: Int) -> Bool { (snaps[key(target)] ?? []).indices.contains(slot) && snaps[key(target)]?[slot] != nil }
+
+    /// Keeps what the pads are doing now in one of the four places of the instrument in hand.
+    func saveSnap(_ slot: Int) {
+        guard case .instrument = target, slot >= 0, slot < PadsModel.snapCount else { return }
+        var list = snaps[key(target)] ?? [Snap?](repeating: nil, count: PadsModel.snapCount)
+        while list.count < PadsModel.snapCount { list.append(nil) }
+        list[slot] = Snap(latch: latch, repeatOn: repeatOn, rate: repeatRate, pattern: notePattern, gate: noteGate, root: noteRoot, scale: noteScale, pads: playing.keys.sorted())
+        snaps[key(target)] = list
+        snapOn[key(target)] = slot
+        app.saveSoon()
+    }
+
+    /// Goes to a kept moment: what is held now lets go, the settings come back, and its pads are pressed again.
+    func recallSnap(_ slot: Int) {
+        guard case .instrument = target, let snap = (snaps[key(target)] ?? []).indices.contains(slot) ? snaps[key(target)]?[slot] : nil else { return }
+        for pad in Array(playing.keys) { endNotes(pad) }
+        noteRoot = min(108, max(0, snap.root))
+        noteScale = min(PadsModel.scales.count - 1, max(0, snap.scale))
+        notePattern = min(PadsModel.patterns.count, max(0, snap.pattern))
+        noteGate = min(1, max(0.1, snap.gate))
+        latch = snap.latch || !snap.pads.isEmpty
+        setRepeat(on: snap.repeatOn, rate: min(PadsModel.repeatNames.count - 1, max(0, snap.rate)))
+        for pad in snap.pads where pad >= 0 && pad < 16 { triggers[pad].velocity = 0.85; press(pad) }
+        snapOn[key(target)] = slot
+        app.saveSoon()
+    }
+
+    func clearSnap(_ slot: Int) {
+        guard var list = snaps[key(target)], list.indices.contains(slot) else { return }
+        list[slot] = nil
+        snaps[key(target)] = list
+        if snapOn[key(target)] == slot { snapOn[key(target)] = nil }
         app.saveSoon()
     }
 

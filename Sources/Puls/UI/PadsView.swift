@@ -30,6 +30,8 @@ struct PadsView: View {
                     }
                     .buttonStyle(.plain)
                     .overlay(alignment: .bottom) { if !on { Capsule().fill(tint.opacity(0.85)).frame(height: 2).padding(.horizontal, 4).offset(y: -1.5).allowsHitTesting(false) } }
+                    // A target left with latched notes still sounding wears a dot.
+                    .overlay(alignment: .topTrailing) { if pads.holds(target) { Circle().fill(Color.white).frame(width: 5, height: 5).offset(x: -2, y: 2).allowsHitTesting(false) } }
                     .accessibilityLabel(pads.name(of: target))
                 }
                 Pad(trigger: pads.nextTarget, label: "▶").frame(width: 15).help("The pads go to the next target. MIDI learn gives this to a button.")
@@ -503,6 +505,7 @@ struct PadSetMenu: View {
                 Button("Open the DRUMS block: kit, sounds, steps") { app.layout.open(.drums) }
             }
             Divider()
+            Button("Stop every latched note, on every instrument") { pads.stopEverything() }.disabled(!pads.anythingParked && !pads.latch)
             Text("Right-click a pad for its own note, chord, level or colour")
             Button("Forget what each target remembers") { pads.memory = [:]; app.saveSoon() }.disabled(pads.memory.isEmpty)
         } label: {

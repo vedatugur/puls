@@ -754,6 +754,37 @@ enum UITest {
             for _ in 0..<4 { steps.append {} }
         }
 
+        // A latched note goes on sounding on its instrument while the pads play something else, and is
+        // found again on coming back.
+        do {
+            let pads = app.pads
+            var was = PadsModel.Mode.drum, latch = false, wasRepeat = false
+            steps.append {
+                was = pads.mode; latch = pads.latch; wasRepeat = pads.repeatOn
+                pads.memory = [:]
+                pads.setRepeat(on: false)
+                pads.noteTarget = 0; pads.noteRoot = 48; pads.noteScale = 2
+                pads.mode = .notes
+                pads.latch = true
+                pads.triggers[0].press(); pads.triggers[0].release()
+            }
+            for _ in 0..<4 { steps.append {} }
+            steps.append { pads.go(to: .drums) }
+            for _ in 0..<6 { steps.append {} }
+            steps.append {
+                let rings = app.synth.engine.isNoteActive(48), marked = pads.holds(.instrument(0))
+                pads.go(to: .instrument(0))
+                let found = pads.holding(0)
+                pads.triggers[0].press(); pads.triggers[0].release()
+                check("kilitli nota başka hedefe geçince çalmaya devam eder, dönünce bulunur", rings && marked && found && !pads.holding(0), "çalıyor: \(rings), işaretli: \(marked), dönünce yanık: \(found)")
+                pads.stopEverything()
+                pads.memory = [:]
+                pads.latch = latch; pads.setRepeat(on: wasRepeat)
+                pads.mode = was
+            }
+            for _ in 0..<4 { steps.append {} }
+        }
+
         // The pads' three parts: the row of targets, the play keys, and the pads with their octave and strip.
         // Each target finds again what it was left with.
         do {

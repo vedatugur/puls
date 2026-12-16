@@ -81,7 +81,7 @@ final class PadsModel {
     static let repeatBeats: [Double] = [1, 0.5, 0.25, 0.125]
     static let repeatNames = ["1/4", "1/8", "1/16", "1/32"]
 
-    var mode: Mode = .drum { didSet { if mode != oldValue { releaseAll() } } }
+    var mode: Mode = .drum { didSet { if mode != oldValue, !switching { releaseAll() } } }
     /// The drum sound the step sequencer is editing.
     var selected = 0
     var running = false
@@ -220,7 +220,15 @@ final class PadsModel {
 
     func go(to target: Target) {
         guard target != self.target else { return }
+        // What the hand is holding lets go. What is latched stays: it goes on sounding on its
+        // instrument while the pads play something else, and is found again on coming back.
+        if latch, !playing.isEmpty {
+            parked[key(self.target)] = playing
+            playing = [:]
+        }
         releaseAll()
+        switching = true
+        defer { switching = false }
         // Each target keeps the way it was left: the drums their repeat, a synth its latch, key and scale.
         memory[key(self.target)] = Memory(latch: latch, repeatOn: repeatOn, rate: repeatRate, gate: noteGate, root: noteRoot, scale: noteScale)
         switch target {
@@ -237,7 +245,24 @@ final class PadsModel {
             noteRoot = min(108, max(0, m.root))
             noteScale = min(PadsModel.scales.count - 1, max(0, m.scale))
         }
+        if let back = parked.removeValue(forKey: key(target)) { playing = back }
+        if repeatOn, !(playing.isEmpty && parked.isEmpty) { startRepeater() }
         app.saveSoon()
+    }
+
+    /// Latched notes left sounding on a target the pads have moved away from, by the target's key.
+    private(set) var parked: [String: [Int: (instrument: Int, keys: [Int], notes: [Int], velocity: Float)]] = [:]
+    @ObservationIgnored private var switching = false
+
+    /// Whether a target the pads are not on still holds latched notes.
+    func holds(_ target: Target) -> Bool { !(parked[key(target)]?.isEmpty ?? true) }
+    var anythingParked: Bool { parked.values.contains { !$0.isEmpty } }
+
+    /// Ends every note the pads hold anywhere: here, and on the targets they left latched.
+    func stopEverything() {
+        for (_, notes) in parked { for (_, held) in notes { for key in held.keys { app.instrument(held.instrument)?.synth.noteUp(key: key) } } }
+        parked = [:]
+        releaseAll()
     }
 
     /// What a target was left with, to be found again on coming back to it.
@@ -546,14 +571,15 @@ final class PadsModel {
         func period() -> Double { max(0.0625, PadsModel.repeatBeats[repeatRate]) }
         var last = Int((app.mixer.transport / period()).rounded(.down)), open = true
         func each(_ body: (SynthModel, Int, Int, Float) -> Void) {
-            for (_, held) in playing {
+            // The notes in hand, and the latched ones left on other targets: they all pulse together.
+            for held in Array(playing.values) + parked.values.flatMap({ Array($0.values) }) {
                 guard let synth = app.instrument(held.instrument)?.synth else { continue }
                 for (key, note) in zip(held.keys, held.notes) { body(synth, key, note, held.velocity) }
             }
         }
         timer.schedule(deadline: .now() + 0.004, repeating: 0.004, leeway: .milliseconds(1))
         timer.setEventHandler { [unowned self] in
-            guard repeatOn, !playing.isEmpty else {
+            guard repeatOn, !(playing.isEmpty && parked.isEmpty) else {
                 // REPEAT went off between two strikes: what is still held sounds on.
                 if !open { each { synth, key, note, velocity in synth.noteDown(key: key, note: note, velocity: velocity) } }
                 repeater?.cancel(); repeater = nil
@@ -595,7 +621,7 @@ final class PadsModel {
     }
 
     func setRepeat(on: Bool? = nil, rate: Int? = nil) {
-        if let on { repeatOn = on; drums.repeatOn = on; if on, !playing.isEmpty { startRepeater() } }
+        if let on { repeatOn = on; drums.repeatOn = on; if on, !(playing.isEmpty && parked.isEmpty) { startRepeater() } }
         if let rate { repeatRate = rate; drums.repeatBeats = PadsModel.repeatBeats[rate] }
     }
 

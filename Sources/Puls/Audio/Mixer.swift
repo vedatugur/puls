@@ -163,9 +163,9 @@ final class Mixer {
     /// The outs the mixer starts with (A, B, SYNTH, INPUT, PAD); more can be added, up to `maxOuts`.
     static let channelCount = 5
     /// Room is set aside for this many outs and instruments, so adding one never allocates while sound runs.
-    static let maxOuts = 12
+    static let maxOuts = 16
     /// Room for the performer's own and for a show's on top: the psy show brings six.
-    static let maxInstruments = 12
+    static let maxInstruments = 16
     /// Inputs of the sound card that are read, and input strips that can listen to them.
     static let maxInputChannels = 8
     static let maxInputs = 4

@@ -297,7 +297,13 @@ struct TopBar: View {
             GeometryReader { geo in
                 if geo.size.width >= 104 {
                     HStack(spacing: 6) {
-                        Image(systemName: "waveform").font(.system(size: 13, weight: .bold))
+                        // The logo's seven bars (docs/logo/puls-mark.svg), in the same proportions.
+                        HStack(spacing: 1.6) {
+                            ForEach(Array([100, 220, 560, 300, 440, 200, 100].enumerated()), id: \.offset) { _, h in
+                                Capsule().frame(width: 2, height: max(2, 16 * CGFloat(h) / 560))
+                            }
+                        }
+                        .frame(height: 16)
                         Text("PULS").font(.system(size: 15, weight: .heavy, design: .rounded)).tracking(5)
                     }
                     .foregroundStyle(LinearGradient(colors: [Color.white, Color.white.opacity(0.6)], startPoint: .top, endPoint: .bottom))

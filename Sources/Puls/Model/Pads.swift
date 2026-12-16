@@ -56,7 +56,7 @@ final class PadsModel {
         var hint: String {
             switch self {
             case .steps: "The selected sound's 16 steps: a lit step plays, each row is a beat"
-            case .drum: "Each pad is a drum. LATCH + REPEAT: it goes on by itself."
+            case .drum: "REPEAT is for a pad you hold. GROOVE changes the pattern."
             case .fx: "Press an effect: on while held. The strip is the ringed one's amount."
             case .stage: "Top row: scenes; below: saved snapshots. Press and the desk goes to that state"
             case .notes: "Each pad is a note, in key."
@@ -758,6 +758,28 @@ final class PadsModel {
         let length = drums.length(drums.editPattern)
         for pad in 0..<DrumMachine.padCount {
             for s in 0..<length { drums.setStep(pad, s, UInt8(max(0, min(127, g.cells[pad].isEmpty ? 0 : g.cells[pad][s % g.cells[pad].count])))) }
+        }
+        gridVersion += 1
+        app.saveSoon()
+    }
+
+    /// The groove on the pads at another pace. Twice as fast: every second step is kept and the bar
+    /// is played twice in the room of one. Twice as slow: the steps move apart, and the pattern grows
+    /// to twice its bars when there is room (up to four). Undo brings back what was there.
+    func paceGroove(faster: Bool) {
+        app.seq.pushUndo()
+        let length = drums.length(drums.editPattern)
+        let old = (0..<DrumMachine.padCount).map { pad in (0..<length).map { drums.step(pad, $0) } }
+        if !faster {
+            let bars = max(1, length / DrumMachine.stepCount)
+            if bars * 2 <= 4 { app.seq.setBars(bars * 2) }
+        }
+        let now = drums.length(drums.editPattern)
+        for pad in 0..<DrumMachine.padCount {
+            for s in 0..<now {
+                let v: UInt8 = faster ? old[pad][(s * 2) % length] : (s % 2 == 0 && s / 2 < length ? old[pad][s / 2] : 0)
+                drums.setStep(pad, s, v)
+            }
         }
         gridVersion += 1
         app.saveSoon()

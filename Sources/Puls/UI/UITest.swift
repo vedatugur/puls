@@ -952,6 +952,13 @@ enum UITest {
                 pads.applyMyGroove("uitest groove")
                 let back = drums.step(5, 4) > 0 && drums.step(14, 2) > 0
                 pads.deleteGroove("uitest groove")
+                // Twice as fast: four on the floor becomes eight to the bar; undo takes it back.
+                pads.applyGroove(8)
+                pads.paceGroove(faster: true)
+                let eight = (0..<16).allSatisfy { (drums.step(0, $0) > 0) == ($0 % 2 == 0) }
+                app.seq.undo()
+                let four = (0..<16).allSatisfy { (drums.step(0, $0) > 0) == ($0 % 4 == 0) }
+                check("yürüyüş iki kat hızlanır, geri al eskiyi getirir", eight && four, "8 vuruş: \(eight), geri 4: \(four)")
                 check("davul yürüyüşleri: hazır olan yazılır, kendi kaydettiğin geri gelir", house && plain && back && pads.myGrooves.count == mine, "house: \(house), sade: \(plain), geri: \(back)")
                 for p in 0..<DrumMachine.padCount { for s in 0..<16 { drums.setStep(p, s, kept[p][s]) } }
                 pads.gridVersion += 1

@@ -693,6 +693,10 @@ struct GrooveMenu: View {
                 ForEach(pads.myGrooves, id: \.name) { g in Button(g.name) { pads.applyMyGroove(g.name) } }
             }
             Divider()
+            Text("The groove that is playing")
+            Button("Twice as fast (double time)") { pads.paceGroove(faster: true) }
+            Button("Twice as slow (half time)") { pads.paceGroove(faster: false) }
+            Divider()
             Button("Keep this pattern as a groove of mine…") {
                 let alert = NSAlert()
                 alert.messageText = "Keep this groove"
@@ -722,7 +726,7 @@ struct GrooveMenu: View {
             .background(KeyFace()).contentShape(Rectangle())
         }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).spot("pads.groove")
-            .help("Put a whole groove in the pattern on show: a ready-made one, or one you kept. Keep the pattern you made as a groove of your own. Undo brings back what was there.")
+            .help("Put a whole groove in the pattern on show: a ready-made one, or one you kept; play it twice as fast or twice as slow; keep the pattern you made as a groove of your own. Undo brings back what was there. (REPEAT is for a pad you hold, not for the groove.)")
     }
 }
 

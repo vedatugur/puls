@@ -81,7 +81,7 @@ struct Block: Hashable, Codable {
         case .seq: CGSize(width: 780, height: 300)
         case .keys: CGSize(width: 420, height: 130)
         case .keypad: CGSize(width: 250, height: 290)
-        case .drums: CGSize(width: 320, height: 334)
+        case .drums: CGSize(width: 320, height: 310)
         }
     }
 }

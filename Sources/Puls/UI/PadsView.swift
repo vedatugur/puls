@@ -427,6 +427,8 @@ struct PadPlayRow: View {
                 repeatKey(rate)
                 Pad(trigger: pads.run, label: pads.running ? "■ STOP" : "▶ PLAY")
                     .help("Run or stop the drum sequencer; it takes its tempo from the playing deck")
+                // Whole grooves for the pattern on the pads: ready-made, or the performer's own.
+                GrooveMenu()
             } else {
                 PlayKey(title: "LATCH", value: pads.latch ? "holds" : "off", on: pads.latch) { pads.latch.toggle(); app.saveSoon() }.spot("pads.latch")
                     .help("On, a note or an effect stays on when you let the pad go; press the pad again to end it")
@@ -707,8 +709,19 @@ struct GrooveMenu: View {
                 Menu("Delete one of mine") { ForEach(pads.myGrooves, id: \.name) { g in Button(g.name) { pads.deleteGroove(g.name) } } }
             }
             Button("Undo (⌘Z)") { app.seq.undo() }.disabled(!app.seq.canUndo)
-        } label: { MenuChip(text: "GROOVE") }
-            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().spot("drums.groove")
+        } label: {
+            // A key like its neighbours in the play row: its name, and under it what a click offers.
+            VStack(alignment: .leading, spacing: 0) {
+                Text("GROOVE").font(Theme.label(10)).foregroundStyle(Theme.text).lineLimit(1).minimumScaleFactor(0.6)
+                Text("pick ▾").font(Theme.mono(9, .bold)).foregroundStyle(Theme.text).lineLimit(1).minimumScaleFactor(0.7)
+                    .padding(.horizontal, 5).frame(maxWidth: .infinity, alignment: .leading).frame(height: 14)
+                    .background(RoundedRectangle(cornerRadius: 4).fill(Color.white.opacity(0.14)))
+            }
+            .padding(.horizontal, 5).padding(.vertical, 2)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .background(KeyFace()).contentShape(Rectangle())
+        }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).spot("pads.groove")
             .help("Put a whole groove in the pattern on show: a ready-made one, or one you kept. Keep the pattern you made as a groove of your own. Undo brings back what was there.")
     }
 }
@@ -795,14 +808,6 @@ struct DrumsBlock: View {
                         .help("See all the sounds and the synth notes on one screen: opens the sequencer")
                 }
                 .frame(height: 20)
-                // The four patterns, and whole grooves to put in the one on show: ready-made, or kept by the performer.
-                HStack(spacing: 4) {
-                    Text("PATTERN").font(Theme.label(8.5)).foregroundStyle(Theme.faint)
-                    PadPatterns()
-                    Spacer(minLength: 0)
-                    GrooveMenu()
-                }
-                .frame(height: 18)
                 if app.seq.noteCount > 0 {
                     // PLAY runs the whole pattern: what was recorded on an instrument sounds with the drums.
                     let _ = pads.gridVersion

@@ -282,6 +282,16 @@ final class SynthModel {
         held = [:]
     }
 
+    /// Lets go of what the keyboard holds (the computer's keys, the screen keyboard), and leaves what the
+    /// pads and keypads hold: their notes go on sounding when the keyboard is handed to another instrument.
+    func releaseKeyboard() {
+        for (key, note) in held where key < SynthModel.padKeys { engine.noteOff(note); AppModel.shared.seq.noteUp(note) }
+        held = held.filter { $0.key >= SynthModel.padKeys }
+    }
+
+    /// Key ids from here up belong to the pads (20 000…) and the keypads (30 000…).
+    static let padKeys = 20_000
+
     /// The key id used for the mouse or a finger on the screen keyboard.
     static let pointerKey = 10_000
 
@@ -1054,7 +1064,7 @@ final class AppModel {
     /// Hands the keyboard (computer and MIDI) and the synth panel to an instrument.
     func setKeys(_ index: Int) {
         guard let model = instrument(index), index != keys else { return }
-        keysSynth.releaseAll()
+        keysSynth.releaseKeyboard()
         keys = index
         midi.synth = model.synth.engine
         saveSoon()

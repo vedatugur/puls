@@ -903,6 +903,37 @@ enum UITest {
             steps.append { check("hepsini durdur davulu da susturur", pads.drumLatched.isEmpty && drums.held[0] == 0, "kilitli davul: \(pads.drumLatched.count)") }
         }
 
+        // The synth panel turned to another instrument takes the keyboard there, and what the pads hold
+        // on the first one goes on sounding.
+        do {
+            let pads = app.pads
+            var was = PadsModel.Mode.drum, latch = false, wasRepeat = false, second = -1, page = 0
+            steps.append {
+                was = pads.mode; latch = pads.latch; wasRepeat = pads.repeatOn; page = app.synthPage
+                second = app.addInstrument()?.index ?? -1
+                app.synthPage = 0
+                pads.noteTarget = 0; pads.noteRoot = 48; pads.noteScale = 2
+                pads.mode = .notes
+                pads.latch = true; pads.notePattern = 0
+                pads.setRepeat(on: false)
+                pads.triggers[0].press(); pads.triggers[0].release()
+            }
+            for _ in 0..<5 { steps.append {} }
+            steps.append { app.synthPage = second }
+            for _ in 0..<6 { steps.append {} }
+            steps.append {
+                let rings = app.synth.engine.isNoteActive(48)
+                check("synth bloğu başka enstrümana dönünce pad'in tuttuğu nota sürer", second > 0 && app.keys == second && rings, "klavye \(app.keys). enstrümanda, C3 çalıyor: \(rings)")
+                pads.stopEverything()
+                app.synthPage = page
+                if second > 0 { app.removeInstrument(second) }
+                pads.latch = latch; pads.setRepeat(on: wasRepeat)
+                pads.mode = was
+                app.layout.reset()
+            }
+            for _ in 0..<8 { steps.append {} }
+        }
+
         // The pads' three parts: the row of targets, the play keys, and the pads with their octave and strip.
         // Each target finds again what it was left with.
         do {

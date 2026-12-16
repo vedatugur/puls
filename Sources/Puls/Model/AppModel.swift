@@ -230,6 +230,7 @@ final class SynthModel {
         knob("lfoPitch", "→PITCH", 0) { p.lfoPitch = $0 }
         knob("lfoCut", "→CUT", 0) { p.lfoCutoff = $0 }
         knob("glide", "GLIDE", 0, text: { SynthModel.timeText($0 * $0) }) { p.glide = $0 * $0 }
+        knob("body", "BODY", 0) { p.body = $0 }
         knob("volume", "VOLUME", 0.7) { p.volume = $0 }
         arp = Trigger("\(prefix).arp", "ARP", .synth) { [unowned self] in
             p.arpOn.toggle()

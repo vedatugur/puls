@@ -371,7 +371,7 @@ struct SynthView: View {
                         Spacer(minLength: 0)
                         group("LFO", ["lfoRate", "lfoPitch", "lfoCut"])
                         Spacer(minLength: 0)
-                        group("OUTPUT", ["glide", "volume"])
+                        group("OUTPUT", ["glide", "body", "volume"])
                     }
                     if let plug = AppModel.shared.plugins.slot("inst\(synth.index)"), plug.loaded, plug.enabled {
                         // A plug-in sounds in this synth's place: the knobs above are not what is heard.

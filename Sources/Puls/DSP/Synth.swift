@@ -23,6 +23,7 @@ final class SynthParams {
     var lfoPitch: Float = 0     // 0...1 => up to one semitone
     var lfoCutoff: Float = 0    // 0...1 => up to three octaves
     var glide: Float = 0        // seconds
+    var body: Float = 0         // 0 = none; up to 1 = the sound passes through the wooden body of a violin
     var volume: Float = 0.7
     var bend: Float = 0         // -1...1 => two semitones
     var mod: Float = 0          // mod wheel, adds vibrato
@@ -79,6 +80,16 @@ final class Synth {
     private let voices: UnsafeMutablePointer<Voice>
     private let phases: UnsafeMutablePointer<Float>   // voice * 10: five unison phases per oscillator
     private var noise = Noise()
+    /// The resonances of a violin's body: where the wood and the air inside ring, how narrowly, how strongly.
+    /// A string alone is a plain buzz; these peaks, fixed whatever note is played, are what makes it a violin
+    /// (and what turns vibrato into the shimmer in loudness a bowed note has).
+    private static let bodyModes: [(hz: Float, q: Float, gain: Float)] = [
+        (278, 9, 1.0), (455, 11, 0.95), (552, 10, 0.8), (735, 6, 0.5), (1040, 5, 0.5), (1650, 3, 0.35), (2550, 2.2, 0.75), (3350, 3, 0.5),
+    ]
+    private var bodyL = [SVF](repeating: SVF(), count: Synth.bodyModes.count)
+    private var bodyR = [SVF](repeating: SVF(), count: Synth.bodyModes.count)
+    private var bodyTopL = SVF(), bodyTopR = SVF()
+    private var bodyRate: Float = 0
     private var lfoPhase: Float = 0
     private var lastFreq: Float = 440
     private var counter = 0
@@ -428,6 +439,25 @@ final class Synth {
                 voices[vi] = v
             }
             done += m
+        }
+        if p.body > 0.001 {
+            if bodyRate != sr {
+                bodyRate = sr
+                for (i, m) in Synth.bodyModes.enumerated() { bodyL[i].set(m.hz, q: m.q, sr: sr); bodyR[i].set(m.hz, q: m.q, sr: sr) }
+                bodyTopL.set(5200, q: 0.7, sr: sr); bodyTopR.set(5200, q: 0.7, sr: sr)
+            }
+            let wet = p.body, dry = 1 - 0.88 * wet
+            for i in 0..<n {
+                let xl = outL[i], xr = outR[i]
+                var sl: Float = 0, sr2: Float = 0
+                for k in 0..<Synth.bodyModes.count {
+                    let g = Synth.bodyModes[k].gain
+                    sl += bodyL[k].bandpass(xl) * g
+                    sr2 += bodyR[k].bandpass(xr) * g
+                }
+                outL[i] = xl * dry + bodyTopL.lowpass(sl) * wet * 1.5
+                outR[i] = xr * dry + bodyTopR.lowpass(sr2) * wet * 1.5
+            }
         }
         let vol = p.volume * 0.8
         for i in 0..<n {

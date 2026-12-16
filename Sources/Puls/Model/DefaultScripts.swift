@@ -537,17 +537,19 @@ enum DefaultScripts {
     // The sections, in bars.
     const INTRO = 0, GROOVE = 16, BUILD1 = 48, DROP1 = 64, BREAK = 112, BUILD2 = 144, DROP2 = 160, OUTRO = 224, END = 256;
 
-    const violin = inst('VIOLIN'), bass = inst('BASS'), acid = inst('ACID');
-    violin.to('VIOLIN'); bass.to('BASS'); acid.to('ACID');
-    const outs = ['synth', 'pad', 'VIOLIN', 'BASS', 'ACID'];
-    const id = { violin: out('VIOLIN'), bass: out('BASS'), acid: out('ACID') };
+    // The first synth (SYNTH) is left alone on purpose: it stays yours, as you set it, to play along on.
+    const violin = inst('VIOLIN'), bass = inst('BASS'), acid = inst('ACID'), drone = inst('DRONE');
+    violin.to('VIOLIN'); bass.to('BASS'); acid.to('ACID'); drone.to('DRONE');
+    const outs = ['DRONE', 'pad', 'VIOLIN', 'BASS', 'ACID'];
+    const id = { violin: out('VIOLIN'), bass: out('BASS'), acid: out('ACID'), drone: out('DRONE') };
+    const droneFader = id.drone.id('fader'), droneCut = drone.id('cutoff');
     const macros = ['hue', 'warp', 'zoom', 'density', 'glow', 'speed', 'trails', 'strobe'];
 
     // The sounds.
-    // Violin: a saw with a narrow pulse under it, a slow bow attack, a filter that stays put like the body
-    // of the instrument, a glide between notes; the vibrato is brought in by hand on every long note.
-    const violinPatch = { mix: 0.3, pw: 0.28, detune: 0.1, sub: 0, noise: 0.05, unison: 0, reso: 0.36, env: 0.1, key: 0.18,
-      fa: 0.45, fd: 0.6, fs: 0.7, fr: 0.5, aa: 0.5, ad: 0.6, as: 0.9, ar: 0.46, glide: 0.3, lfoRate: 0.79, lfoPitch: 0 };
+    // Violin: a saw (what a bowed string gives) through BODY, the resonances of the instrument's wood;
+    // a slow bow attack, a glide between notes; the vibrato is brought in by hand on every long note.
+    const violinPatch = { mix: 0, detune: 0, sub: 0, noise: 0.04, unison: 0, reso: 0.1, env: 0.15, key: 0.5,
+      fa: 0.45, fd: 0.6, fs: 0.8, fr: 0.5, aa: 0.5, ad: 0.6, as: 0.9, ar: 0.45, glide: 0.25, lfoRate: 0.79, lfoPitch: 0, body: 0.9 };
     const bassPatch = { mix: 0, sub: 0, detune: 0, unison: 0, reso: 0.22, env: 0.55, key: 0.3,
       fa: 0, fd: 0.36, fs: 0.05, fr: 0.2, aa: 0, ad: 0.44, as: 0.2, ar: 0.16, glide: 0 };
     const acidPatch = { mix: 0.2, sub: 0, detune: 0.05, unison: 0, reso: 0.74, env: 0.55, key: 0.4,
@@ -561,17 +563,17 @@ enum DefaultScripts {
 
     // Set the desk up.
     seq.run(false);
-    for (const i of [synth, violin, bass, acid]) { i.arp(false); i.latch(false); i.allOff(); }
+    for (const i of [drone, violin, bass, acid]) { i.arp(false); i.latch(false); i.allOff(); }
     for (const ch of outs) {
       for (const k of ['gain', 'hi', 'mid', 'lo', 'filter']) set(`mixer.${ch}.${k}`, 0.5);
-      fx(1).assign(ch, ch === 'VIOLIN' || ch === 'synth');
+      fx(1).assign(ch, ch === 'VIOLIN' || ch === 'DRONE');
       fx(2).assign(ch, ch === 'ACID');
       fx(3).assign(ch, false); fx(4).assign(ch, false);
     }
-    for (const ch of ['a', 'b', 'input']) { fx(1).assign(ch, false); fx(2).assign(ch, false); }
+    for (const ch of ['a', 'b', 'input', 'synth']) { fx(1).assign(ch, false); fx(2).assign(ch, false); }
     id.violin.set('mid', 0.6); id.violin.set('lo', 0.4); set('mixer.pad.hi', 0.66);
     id.bass.set('lo', 0.44);
-    set('mixer.synth.fader', 0.5); set('mixer.pad.fader', 0.3);
+    id.drone.set('fader', 0.5); set('mixer.pad.fader', 0.3);
     id.violin.set('fader', 0.8); id.bass.set('fader', 0.54); id.acid.set('fader', 0);
     set('mixer.xfader', 0.5); set('master.volume', 0.8);
     fx(1).slot(1, { type: 'phaser', amount: 0.35, param: 0.25, on: false });
@@ -582,23 +584,23 @@ enum DefaultScripts {
     fx(2).slot(3, { type: 'flanger', amount: 0.4, param: 0.2, on: false });
     for (const u of [1, 2]) { fx(u).mix(1); fx(u).power(true); }
     drums.kit('Ethnic'); drums.sound('kick', 'Short');   // hand drums on the middle pads, and a tight kick
-    violin.patch(violinPatch, ['saw', 'sqr']); violin.set('cutoff', 0.77); violin.set('volume', 0.95);
+    violin.patch(violinPatch, ['saw', 'saw']); violin.set('cutoff', 0.82); violin.set('volume', 0.95);
     bass.patch(bassPatch, ['saw', 'saw']); bass.set('cutoff', 0.36); bass.set('volume', 0.8);
     acid.patch(acidPatch, ['sqr', 'saw']); acid.set('cutoff', 0.3); acid.set('volume', 0.8);
-    synth.patch(dronePatch, ['saw', 'saw']); set('synth.cutoff', 0.34); set('synth.volume', 0.8);
+    drone.patch(dronePatch, ['saw', 'saw']); drone.set('cutoff', 0.34); drone.set('volume', 0.8);
     for (const m of macros) reset('stage.' + m);
     scene('FLOW');
 
-    // Tidy the desk when the show ends or is stopped. The three instruments and their channels stay,
+    // Tidy the desk when the show ends or is stopped. The show's instruments and their channels stay,
     // so they can be played afterwards.
     function tidy() {
-      for (const i of [synth, violin, bass, acid]) i.allOff();
+      for (const i of [drone, violin, bass, acid]) i.allOff();
       for (const ch of outs) for (const k of ['hi', 'mid', 'lo', 'filter']) set(`mixer.${ch}.${k}`, 0.5);
-      set('mixer.synth.fader', 0.8); set('mixer.pad.fader', 0.85);
+      id.drone.set('fader', 0.8); set('mixer.pad.fader', 0.85);
       id.violin.set('fader', 0.8); id.bass.set('fader', 0.8); id.acid.set('fader', 0.8);
       fx(1).on(1, false); fx(2).on(3, false);
       set('fx1.slot2.amount', 0.3); set('fx1.slot3.amount', 0.25);
-      violin.set('lfoPitch', 0.12); acid.set('cutoff', 0.5); set('synth.cutoff', 0.55);
+      violin.set('lfoPitch', 0.12); acid.set('cutoff', 0.5); drone.set('cutoff', 0.55);
       for (const m of macros) reset('stage.' + m);
       drums.kit('Classic'); set('master.volume', 0.9);
     }
@@ -699,9 +701,9 @@ enum DefaultScripts {
     const ANSWER = [[0, 'a5', 1.5], [1.5, 'g5', 0.5], [2, 'f5', 0.5], [2.5, 'g5', 0.5], [3, 'a5', 4.5]];
 
     // The drone: an A with its fifth, held under the quiet parts.
-    function drone(from, to) {
+    function hold(from, to) {
       const a = bar(from), len = bar(to) - a - 0.5;
-      at(Math.max(0, a - 0.2), () => { for (const n of ['a2', 'e3', 'a3']) synth.note(n, { at: a, length: len, velocity: 0.7 }); });
+      at(Math.max(0, a - 0.2), () => { for (const n of ['a2', 'e3', 'a3']) drone.note(n, { at: a, length: len, velocity: 0.7 }); });
     }
 
     // ---- The arrangement: what plays in each bar ----------------------------------------------------------
@@ -751,9 +753,9 @@ enum DefaultScripts {
     roll(bar(56), bar(64)); roll(bar(152), bar(160));
 
     // Intro (bars 1-16): the drone, hand drums; the kick comes in muffled.
-    drone(INTRO, GROOVE + 0.5);
-    ramp('mixer.synth.fader', 0, 16, 0.3, 0.62);
-    ramp('synth.cutoff', 0, 64, 0.3, 0.46);
+    hold(INTRO, GROOVE + 0.5);
+    ramp(droneFader, 0, 16, 0.3, 0.62);
+    ramp(droneCut, 0, 64, 0.3, 0.46);
     ramp('mixer.pad.fader', 0, 16, 0.45, 0.8);
     ramp('mixer.pad.filter', 32, 64, 0.3, 0.5);
     at(0, () => set('mixer.pad.filter', 0.3));
@@ -763,7 +765,7 @@ enum DefaultScripts {
     ramp('stage.warp', 0, 64, 0.2, 0.5);
 
     // Groove (bars 17-48): kick and bass, then the acid line under a closed filter.
-    at(bar(GROOVE), () => { scene('GEO'); set('mixer.pad.filter', 0.5); set('mixer.pad.fader', 0.8); set('mixer.synth.fader', 0.3); });
+    at(bar(GROOVE), () => { scene('GEO'); set('mixer.pad.filter', 0.5); set('mixer.pad.fader', 0.8); set(droneFader, 0.3); });
     ramp(id.acid.id('fader'), bar(32), bar(40), 0.25, 0.68);
     ramp(acid.id('cutoff'), bar(32), bar(48), 0.26, 0.42);
     ramp(bass.id('cutoff'), bar(16), bar(48), 0.32, 0.4);
@@ -803,15 +805,15 @@ enum DefaultScripts {
     ramp('mixer.pad.filter', bar(110), bar(111.9), 0.5, 0.8);
 
     // The breakdown (bars 113-144): no kick, no bass. The violin alone over the drone, wide echoes.
-    drone(BREAK, BUILD2 + 0.5);
+    hold(BREAK, BUILD2 + 0.5);
     at(bar(BREAK), () => {
       scene('FLOW'); land(0); fx(1).on(1, false);
       set('fx1.slot2.amount', 0.5); set('fx1.slot3.amount', 0.62);
-      id.violin.set('fader', 0.94); set('mixer.synth.fader', 0.62); set('synth.cutoff', 0.36);
+      id.violin.set('fader', 0.94); set(droneFader, 0.62); set(droneCut, 0.36);
     });
     phrase(bar(112), SOLO, 0.84);
     phrase(bar(128), SOLO, 0.88, 0);
-    ramp('synth.cutoff', bar(112), bar(144), 0.36, 0.52);
+    ramp(droneCut, bar(112), bar(144), 0.36, 0.52);
     ramp('stage.warp', bar(112), bar(144), 0.3, 0.85);
     ramp('stage.trails', bar(112), bar(128), 0.6, 0.92);
     ramp('stage.hue', bar(112), bar(144), 0.7, 0.45);
@@ -820,7 +822,7 @@ enum DefaultScripts {
     at(bar(BUILD2), () => { set('mixer.pad.filter', 0.38); id.acid.set('fader', 0.68); fx(1).on(1, true); });
     ramp('mixer.pad.filter', bar(144), bar(152), 0.38, 0.5);
     ramp('mixer.pad.filter', bar(152), bar(159.9), 0.5, 0.76);
-    ramp('mixer.synth.fader', bar(144), bar(160), 0.62, 0.3);
+    ramp(droneFader, bar(144), bar(160), 0.62, 0.3);
     phrase(bar(144), [[0, 'a4', 8], [8, 'c#5', 8], [16, 'e5', 8], [24, 'a5', 8], [32, 'bb5', 8], [40, 'a5', 8], [48, 'c#6', 8], [56, 'e6', 7.5]], 0.86);
     ramp(acid.id('cutoff'), bar(148), bar(158), 0.3, 0.8);
     ramp(acid.id('reso'), bar(148), bar(158), 0.74, 0.86);
@@ -845,15 +847,15 @@ enum DefaultScripts {
     ramp('mixer.pad.filter', bar(222), bar(223.9), 0.5, 0.8);
 
     // The way out (bars 225-256): things leave one by one; the violin says goodbye over the drone.
-    drone(OUTRO + 8, END + 1);
-    at(bar(OUTRO), () => { scene('FLOW'); land(0); fx(2).on(3, false); id.acid.set('fader', 0); set('mixer.synth.fader', 0.3); set('fx1.slot2.amount', 0.45); });
-    ramp('mixer.synth.fader', bar(232), bar(244), 0.3, 0.6);
+    hold(OUTRO + 8, END + 1);
+    at(bar(OUTRO), () => { scene('FLOW'); land(0); fx(2).on(3, false); id.acid.set('fader', 0); set(droneFader, 0.3); set('fx1.slot2.amount', 0.45); });
+    ramp(droneFader, bar(232), bar(244), 0.3, 0.6);
     ramp(bass.id('cutoff'), bar(224), bar(240), 0.44, 0.28);
     phrase(bar(232), THEME.slice(13), 0.8);
     phrase(bar(244), [[0, 'e5', 6], [6, 'f5', 2], [8, 'e5', 4], [12, 'c#5', 4], [16, 'a4', 16]], 0.8);
     ramp('mixer.pad.filter', bar(240), bar(256), 0.5, 0.3);
     ramp('mixer.pad.fader', bar(248), bar(256), 0.8, 0.3);
-    ramp('mixer.synth.fader', bar(250), bar(257), 0.6, 0);
+    ramp(droneFader, bar(250), bar(257), 0.6, 0);
     ramp(id.violin.id('fader'), bar(251), bar(257), 0.88, 0.2);
     ramp('stage.trails', bar(224), bar(256), 0.6, 0.9);
     ramp('stage.warp', bar(240), bar(258), 0.4, 0.15);

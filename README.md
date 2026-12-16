@@ -27,7 +27,7 @@ tıklama (ya da LEARN ile bağladığın MIDI kontrolü / tuş) hep onu başlat�
 | Dosya | Ne |
 | --- | --- |
 | `show` | İki dakikalık melodic techno, 124 BPM, La minör: iki deck, arpej, efektler |
-| `show-psy-violin` | Yedi dakika, 145 BPM, La Hicaz: yuvarlanan bas ve sıkı kick üstünde keman (gecikmeli vibrato, notalar arası kayma), el davulları (darbuka düm/tek/ka, bendir, tabla benzeri), acid hattı, phaser ve delay; giriş, yükseliş, drop, kemanın dem üstünde yalnız kaldığı ara bölüm, ikinci drop, çıkış. VIOLIN, BASS ve ACID adında üç enstrüman ve üç out ekler (bittiğinde yerlerinde kalırlar, çalabilirsin); davul kitini ETHNIC'e alır, bitince Classic'e döndürür |
+| `show-psy-violin` | Yedi dakika, 145 BPM, La Hicaz: yuvarlanan bas ve sıkı kick üstünde keman (gecikmeli vibrato, notalar arası kayma), el davulları (darbuka düm/tek/ka, bendir, tabla benzeri), acid hattı, phaser ve delay; giriş, yükseliş, drop, kemanın dem üstünde yalnız kaldığı ara bölüm, ikinci drop, çıkış. VIOLIN, BASS, ACID ve DRONE adında dört enstrüman ve dört out ekler (bittiğinde yerlerinde kalırlar, çalabilirsin); ilk SYNTH'e hiç dokunmaz, o sana kalır: show çalarken klavyeden hemen eşlik edebilirsin; davul kitini ETHNIC'e alır, bitince Classic'e döndürür |
 | `tutorial` | Dört dakikalık tam tur (aşağıda) |
 | `tutorial-blocks` | Bir buçuk dakikalık kısa tur: bloklar, enstrümanlar ve out'lar |
 
@@ -47,7 +47,7 @@ Gerekenler: macOS 15 ya da üstü, Xcode komut satırı araçları. Dışarıdan
 | Deck A / B | Kayan dalga formu, BPM ve anahtar analizi, sync, tempo fader'ı (±8 / 16 / 50), key lock, 8 hot cue, loop (1/8–32 vuruş), beat jump, quantize, dalga formunu sürükleyerek scratch, vuruş ızgarası düzeltme |
 | Mixer | 4 kanal (A, B, synth, giriş): gain, 3 bant EQ (tam kısınca bandı siler), filtre, fader, crossfader tarafı, kulaklık ön dinleme, master limiter, set kaydı (`~/Music/Puls`) |
 | FX 1 / FX 2 | Her birinde 3 efekt: filter, delay, reverb, flanger, phaser, chorus, gater, crush, repeat, drive, pitch (sesi hızını değiştirmeden bir oktava kadar inceltir ya da kalınlaştırır). Tempoya kilitli olanlar master deck'i izler |
-| Synth | 8 sesli analog tarzı polysynth: 2 osilatör + sub + noise, unison, rezonanslı filtre, iki zarf, LFO, glide, arpej, hazır sesler. Düğmelerin altındaki ekran sesin nasıl oluştuğunu soldan sağa çizer: osilatörlerin dalgası, filtrenin geçirdiği (nota çalarken zarfla birlikte oynar), iki zarf ve üstlerinde notanın o anki yerini gösteren nokta, en sağda çıkan ses |
+| Synth | 8 sesli analog tarzı polysynth: 2 osilatör + sub + noise, unison, rezonanslı filtre, iki zarf, LFO, glide, arpej, hazır sesler. **BODY** düğmesi sesi bir keman gövdesinin rezonanslarından geçirir (0'da kapalı): testere dalgasını yaylı çalgıya yaklaştırır. Düğmelerin altındaki ekran sesin nasıl oluştuğunu soldan sağa çizer: osilatörlerin dalgası, filtrenin geçirdiği (nota çalarken zarfla birlikte oynar), iki zarf ve üstlerinde notanın o anki yerini gösteren nokta, en sağda çıkan ses |
 | Enstrüman girişi | Gitar/bas, vokal ya da line: trim, gate, kompresör, amfi drive, ton, akort göstergesi |
 | Sahne | Üç sahne (NEON, FLOW, GEO), 8 makro ve her makroya bağlanabilen iki sinyal (ses, vuruş ya da herhangi bir düğme) |
 | MIDI | Klavye doğrudan synth'i çalar; düğme, fader, pad ve jog'lar **MIDI LEARN** ile bağlanır |
@@ -169,7 +169,7 @@ key lock'un perdeyi koruması, sync fazı, loop, synth, arpej, on efekt, giriş 
 
 Gösteriyi hoparlörsüz çalıp dosyaya yazar; iki ölçüde bir ses seviyesini ve kanalların dengesini basar.
 Sonuna `--tutorial` eklenirse öğreticiyi, `--file=show-psy-violin` gibi bir adla hazır dosyalardan
-herhangi birini çizer.
+herhangi birini çizer. `--render-file parca.js cikti.wav` ise diskteki herhangi bir performans dosyasını çizer.
 
 ```bash
 .build/release/Puls --mute --uitest

@@ -106,6 +106,16 @@ struct SVF {
         return v0 - k * v1 - v2
     }
 
+    /// The band around the set frequency, at the level it came in with.
+    @inline(__always) mutating func bandpass(_ v0: Float) -> Float {
+        let v3 = v0 - ic2
+        let v1 = a1 * ic1 + a2 * v3
+        let v2 = ic2 + a2 * ic1 + a3 * v3
+        ic1 = 2 * v1 - ic1
+        ic2 = 2 * v2 - ic2
+        return k * v1
+    }
+
     mutating func reset() { ic1 = 0; ic2 = 0 }
 }
 

@@ -54,6 +54,10 @@ struct PulsApp: App {
         if let i = args.firstIndex(of: "--preview"), i + 3 < args.count {
             exit(Preview.render(statePath: args[i + 1], outPath: args[i + 2], sampleRate: Double(args[i + 3]) ?? 48000))
         }
+        if let i = args.firstIndex(of: "--render-file"), i + 2 < args.count {
+            // Performs any performance file offline into a WAV: --render-file piece.js out.wav
+            exit(SelfTest.renderShow(to: URL(fileURLWithPath: args[i + 2]), name: "file", file: args[i + 1]))
+        }
         if let i = args.firstIndex(of: "--render-show"), i + 1 < args.count {
             // The show; with --tutorial the tutorial; with --file=<name> any built-in file.
             let named = args.first { $0.hasPrefix("--file=") }.map { String($0.dropFirst(7)) }

@@ -309,8 +309,10 @@ enum SelfTest {
     }
 
     /// Performs the built-in show offline, writes it to a WAV and prints the level of each two-bar stretch.
-    static func renderShow(to url: URL, name: String = DefaultScripts.showName) -> Int32 {
-        guard let source = DefaultScripts.all.first(where: { $0.name == name })?.source else { print("no built-in file called \(name)"); return 1 }
+    static func renderShow(to url: URL, name: String = DefaultScripts.showName, file: String? = nil) -> Int32 {
+        // A file of one's own (--render-file) is read from disk; otherwise the built-in file of that name.
+        guard let source = file.map({ try? String(contentsOfFile: $0, encoding: .utf8) }) ?? DefaultScripts.all.first(where: { $0.name == name })?.source
+        else { print(file.map { "could not read \($0)" } ?? "no built-in file called \(name)"); return 1 }
         // The tutorial plays the show's arrangement 216 beats later.
         let shift = name == DefaultScripts.tutorialName ? 216.0 : 0
         let app = AppModel.shared

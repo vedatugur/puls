@@ -97,7 +97,7 @@ final class ScriptEngine {
 
     /// A running file has instruments, outs or keypads of its own on the desk. They are not the
     /// performer's, so the session is not saved until the file has taken them away again.
-    var holdsDesk: Bool { runs.values.contains { !$0.madeInstruments.isEmpty || !$0.madeOuts.isEmpty || $0.madeKeypads > 0 } }
+    var holdsDesk: Bool { runs.values.contains { $0.kind != nil && (!$0.madeInstruments.isEmpty || !$0.madeOuts.isEmpty || $0.madeKeypads > 0) } }
 
     func stop(_ name: String) {
         queued.removeAll { $0.name == name }
@@ -112,7 +112,19 @@ final class ScriptEngine {
         for name in layers { stop(name) }
     }
 
+    /// Takes away every block, keypad, instrument and out a run put on the desk.
+    private func undoDesk(_ run: ScriptRun) {
+        for block in run.openedBlocks { app.layout.close(block) }
+        for _ in 0..<run.madeKeypads { app.removeLastKeypad() }
+        for i in run.madeInstruments { app.removeInstrument(i) }
+        for o in run.madeOuts { app.removeOut(o) }
+        run.openedBlocks = []; run.madeKeypads = 0; run.madeInstruments = []; run.madeOuts = []
+    }
+
     private func finish(_ run: ScriptRun) {
+        // A show or a tutorial, or a file that fell over, leaves nothing of its own behind, whether or
+        // not it got as far as tidying up: a show that could not start must not leave half a desk.
+        if run.threw || run.kind != nil { undoDesk(run) }
         runs[run.name] = nil
         layers.removeAll { $0 == run.name }
         light(run.kind)
@@ -395,15 +407,7 @@ final class ScriptEngine {
         // while it is allowed to guide. `undo` takes away everything this run added to the desk.
         put("_desk", { [weak self, weak run] (what: String, n: Double) in
             guard let self, let run else { return }
-            if what == "undo" {
-                for block in run.openedBlocks { self.app.layout.close(block) }
-                for _ in 0..<run.madeKeypads { self.app.removeLastKeypad() }
-                for i in run.madeInstruments { self.app.removeInstrument(i) }
-                for o in run.madeOuts { self.app.removeOut(o) }
-                run.openedBlocks = []; run.madeKeypads = 0; run.madeInstruments = []; run.madeOuts = []
-                self.app.layout.arranging = false
-                return
-            }
+            if what == "undo" { self.undoDesk(run); self.app.layout.arranging = false; return }
             guard self.app.tutor.guiding else { return }
             switch what {
             case "keys", "synth":

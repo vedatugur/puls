@@ -701,10 +701,15 @@ enum UITest {
         // The second show adds instruments and outs of its own. While it plays they are not saved with
         // the session, and when it stops they are gone: the mixer is as the performer left it.
         var before = (0, 0)
-        steps.append { before = (app.strips.count, app.instruments.count); app.pick(DefaultScripts.psyName) }
+        // The performer has three instruments of their own already: the show still has room for its six.
+        var own: [Int] = []
+        steps.append {
+            own = (0..<2).compactMap { _ in app.addInstrument(name: "MINE")?.index }
+            before = (app.strips.count, app.instruments.count); app.pick(DefaultScripts.psyName)
+        }
         for _ in 0..<12 { steps.append {} }
         steps.append {
-            check("ikinci show kendi out'larını ekler, oturuma yazılmaz", app.strips.count > before.0 && app.instruments.count > before.1 && app.engine.holdsDesk,
+            check("ikinci show kendi out'larını ekler, oturuma yazılmaz", app.engine.isRunning(DefaultScripts.psyName) && own.count == 2 && app.strips.count > before.0 && app.instruments.count > before.1 && app.engine.holdsDesk,
                   "out \(before.0) → \(app.strips.count), enstrüman \(before.1) → \(app.instruments.count), masayı tutuyor: \(app.engine.holdsDesk)")
             app.engine.stopAll()
         }
@@ -712,6 +717,7 @@ enum UITest {
         steps.append {
             check("show durunca eklediklerini geri alır", app.strips.count == before.0 && app.instruments.count == before.1 && !app.engine.holdsDesk,
                   "out \(app.strips.count) (önce \(before.0)), enstrüman \(app.instruments.count) (önce \(before.1))")
+            for i in own { app.removeInstrument(i) }
         }
 
         // A VST3 with a panel of its own (the test plug-in of Tests/vst3): its window opens at the size

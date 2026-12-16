@@ -1,9 +1,12 @@
 #!/bin/bash
-# Builds a release binary and wraps it as build/Puls.app.
+# Builds a release binary and wraps it as build/Puls.app (or build/<name>.app with a name given).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 swift build -c release
-APP="build/Puls.app"
+# Replacing the bundle of a Puls that is running closes it. With a name given, the app is built beside
+# it instead (scripts/build-app.sh Puls-next -> build/Puls-next.app), to be moved into place once the
+# running one has quit.
+APP="build/${1:-Puls}.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp .build/release/Puls "$APP/Contents/MacOS/Puls"

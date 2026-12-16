@@ -314,32 +314,36 @@ struct PlayKey: View {
     @State private var slid = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(title).font(Theme.label(10)).foregroundStyle(on ? Color.black : Theme.text).lineLimit(1).minimumScaleFactor(0.7)
-            Text(value).font(Theme.label(8.5)).foregroundStyle(on ? Color.black.opacity(0.7) : Theme.dim).lineLimit(1).minimumScaleFactor(0.6)
+        // A plain button takes the press, so a click always lands; the slide is a second gesture beside it.
+        Button {
+            if slid { slid = false } else { tap() }
+        } label: {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(title).font(Theme.label(10)).foregroundStyle(on ? Color.black : Theme.text).lineLimit(1).minimumScaleFactor(0.7)
+                Text(value).font(Theme.label(8.5)).foregroundStyle(on ? Color.black.opacity(0.7) : Theme.dim).lineLimit(1).minimumScaleFactor(0.6)
+            }
+            .padding(.horizontal, 6)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .background(KeyFace(on: on, tint: tint))
+            .contentShape(Rectangle())
         }
-        .padding(.horizontal, 6)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .background(KeyFace(on: on, tint: tint))
-        .contentShape(Rectangle())
-        .gesture(
-            DragGesture(minimumDistance: 0)
+        .buttonStyle(.plain)
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 6)
                 .onChanged { g in
-                    if start == nil { start = index; sent = index; slid = false }
+                    if start == nil { start = index; sent = index }
                     guard count > 1, let from = start else { return }
                     // Every twelve points of the slide is one value: up for the next, down for the one before.
                     let to = min(count - 1, max(0, from + Int((-g.translation.height / 12).rounded())))
                     if to != sent { sent = to; slid = true; pick(to) }
                 }
-                .onEnded { g in
-                    if !slid, abs(g.translation.height) < 5 { tap() }
+                .onEnded { _ in
                     start = nil
+                    // The press that ends a slide is not a press of the key.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { slid = false }
                 }
         )
-        .accessibilityElement()
-        .accessibilityAddTraits(.isButton)
         .accessibilityLabel(title + ", " + value)
-        .accessibilityAction { tap() }
     }
 }
 
@@ -521,8 +525,12 @@ struct TouchStrip: View {
                 }
             }
             .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0).onChanged { g in
+            .gesture(DragGesture(minimumDistance: 2).onChanged { g in
                 set(min(1, max(least, Float(1 - g.location.y / max(1, geo.size.height)))))
+            })
+            // A plain click sets it too: the strip jumps to where it was pressed.
+            .simultaneousGesture(SpatialTapGesture().onEnded { tap in
+                set(min(1, max(least, Float(1 - tap.location.y / max(1, geo.size.height)))))
             })
         }
     }

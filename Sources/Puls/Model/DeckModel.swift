@@ -380,11 +380,41 @@ final class DeckModel {
         deck.scratching = true
     }
 
-    func scratch(to pos: Double) { deck.scratchTarget = max(0, pos) }
+    func scratch(to pos: Double) {
+        let target = min(max(0, pos), Double(max(0, deck.frames - 1)))
+        deck.scratchTarget = target
+        // The hand can be far ahead of what the audio can chase (eight times speed at most): past
+        // two seconds the track jumps to the hand, so a long pull reaches the end of the track.
+        if abs(target - deck.position) > 2 * sr { deck.seek(target) }
+    }
 
-    func endScratch() {
+    /// Lets go of the track. With QNT on it lands on the beat line nearest to where it was left, so
+    /// it starts on a beat; `free` (QNT off, or Option held) leaves it exactly where the hand stopped.
+    func endScratch(free: Bool = false) {
+        guard deck.scratching else { return }
+        let left = deck.scratchTarget
         deck.scratching = false
+        scrollEnd?.cancel(); scrollEnd = nil
+        deck.landing = true
+        if quantize, !free, deck.beatLength > 0 {
+            deck.seek(min(max(0, deck.snapToBeat(left)), Double(max(0, deck.frames - 1))))
+        } else {
+            deck.seek(left)
+        }
         if deck.sync && deck.playing { deck.phaseSyncRequest = true }
+    }
+
+    /// Two fingers on the trackpad (or the wheel) over the waveform: the track follows the fingers
+    /// like a drag does. It is let go a moment after the last movement, the glide included.
+    @ObservationIgnored private var scrollEnd: DispatchWorkItem?
+    func scrollScrub(points: Double, width: Double) {
+        guard loaded, !gridEdit, width > 1 else { return }
+        if !deck.scratching { beginScratch() }
+        scratch(to: deck.scratchTarget - points * zoom * sr / width)
+        scrollEnd?.cancel()
+        let end = DispatchWorkItem { [weak self] in self?.endScratch(free: NSEvent.modifierFlags.contains(.option)) }
+        scrollEnd = end
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18, execute: end)
     }
 
     // MARK: Beat grid

@@ -189,6 +189,18 @@ final class Keys {
               !(content.hitTest(e.locationInWindow) is NSTextView) else { return false }
         let point = CGPoint(x: e.locationInWindow.x, y: content.bounds.height - e.locationInWindow.y)
         if ScrollAreas.shared.scroll(at: point, by: e.hasPreciseScrollingDeltas ? e.scrollingDeltaY : e.scrollingDeltaY * 24) { return true }
+        // Over a deck's waveform, two fingers move the track under the needle, as a drag does.
+        for (i, spot) in ["deckA.wave", "deckB.wave"].enumerated() {
+            guard let f = Spots.shared.frames[spot], f.contains(point), i < AppModel.shared.decks.count else { continue }
+            let deck = AppModel.shared.decks[i]
+            guard deck.loaded, !deck.gridEdit else { return false }
+            // The track goes the way the fingers go, whichever way the system scrolls.
+            let sideways = abs(e.scrollingDeltaX) >= abs(e.scrollingDeltaY)
+            var d = e.hasPreciseScrollingDeltas ? (sideways ? e.scrollingDeltaX : e.scrollingDeltaY) : e.scrollingDeltaY * 24
+            if !e.isDirectionInvertedFromDevice { d = -d }
+            deck.scrollScrub(points: Double(d), width: Double(f.width))
+            return true
+        }
         // Over the sequencer's notes, scrolling moves the roll up and down the keyboard.
         let seq = AppModel.shared.seq
         if seq.open, seq.canvasFrame.contains(point) {

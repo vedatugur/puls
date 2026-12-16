@@ -109,6 +109,39 @@ enum UITest {
             }
         } else { check("PLAY", false, "ekranda yeri yok") }
 
+        // Letting go of the track: with QNT it lands on the nearest beat line, free it stays where it
+        // was left; two fingers over the waveform move it and let go by themselves.
+        var left = 0.0
+        let wasQuantize = deck.quantize
+        steps.append {
+            deck.quantize = true
+            left = deck.deck.snapToBeat(deck.deck.position) + deck.deck.beatLength * 2.37
+            deck.beginScratch(); deck.scratch(to: left); deck.endScratch()
+        }
+        for _ in 0..<4 { steps.append {} }
+        steps.append {
+            let want = deck.deck.snapToBeat(left)
+            check("bırakılan parça en yakın vuruşa oturur", deck.deck.beatLength > 0 && abs(deck.deck.position - want) < 2 && abs(want - left) > 100,
+                  "bırakılan \(Int(left)), vuruş \(Int(want)), iğne \(Int(deck.deck.position))")
+            left = want + deck.deck.beatLength * 1.37
+            deck.beginScratch(); deck.scratch(to: left); deck.endScratch(free: true)
+        }
+        for _ in 0..<4 { steps.append {} }
+        steps.append {
+            check("serbest bırakılan parça yerinde kalır", abs(deck.deck.position - left) < 2, "bırakılan \(Int(left)), iğne \(Int(deck.deck.position))")
+            left = deck.deck.position
+            let f = Spots.shared.frames["deckA.wave"] ?? .zero
+            deck.scrollScrub(points: -20, width: Double(max(2, f.width)))
+            check("iki parmak parçayı tutar", deck.deck.scratching, "tutuluyor: \(deck.deck.scratching)")
+        }
+        for _ in 0..<10 { steps.append {} }
+        steps.append {
+            let p = deck.deck.position
+            check("iki parmak parçayı ileri taşır, bırakınca vuruşa oturur", !deck.deck.scratching && p > left && abs(p - deck.deck.snapToBeat(p)) < 2,
+                  "tutuluyor: \(deck.deck.scratching), iğne \(Int(left)) → \(Int(p))")
+            deck.quantize = wasQuantize
+        }
+
         // PLAY at the very end of a track starts it again instead of doing nothing.
         steps.append { deck.deck.seek(Double(deck.deck.frames) - 2000) }
         for _ in 0..<3 { steps.append {} }

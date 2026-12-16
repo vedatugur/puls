@@ -27,6 +27,8 @@ final class Deck {
     var loopEnd: Double = 0
     var scratching = false
     var scratchTarget: Double = 0
+    /// Set with a seek that puts the track down after a scratch: the platter's run-out is dropped.
+    var landing = false
     /// Follow the other deck's tempo and beat.
     var sync = false
     /// Set to ask for an immediate beat alignment with the other deck.
@@ -253,6 +255,8 @@ final class Deck {
             let target = min(seekTo, last)
             seekTo = -1
             jump(to: target, t)
+            // Let go by hand on a stopped deck: it stands exactly there, with no run-out past the beat.
+            if landing { landing = false; if !playing { rate = 0 } }
         }
         if pendingShift != 0 {
             let target = min(max(0, position + pendingShift), last)

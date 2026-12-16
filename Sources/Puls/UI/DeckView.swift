@@ -27,11 +27,53 @@ enum CueColors {
     ]
 }
 
+/// Holds the pointer still while the waveform is dragged: it is put on the needle in the middle and
+/// stays there, and the hand's travel is read from the mouse itself, so a drag is not stopped by
+/// the edge of the screen and can go on to the end of the track.
+final class PointerHold {
+    static let real = !CommandLine.arguments.contains("--uitest")
+    private(set) var held = false
+    private var monitor: Any?
+    private var resign: NSObjectProtocol?
+    private var moved = 0.0
+
+    func begin(over spot: String, _ onMove: @escaping (Double) -> Void) {
+        // Only for a real mouse: made-up events (the tests) carry no travel of their own.
+        guard !held, PointerHold.real, let window = NSApp.keyWindow, window.title == "Puls", let content = window.contentView, let screen = NSScreen.screens.first,
+              let f = Spots.shared.frames[spot], f.width > 0 else { return }
+        held = true; moved = 0
+        // Spots are in the window's own space from its top left; the pointer is placed in the screen's.
+        let x = window.frame.minX + f.midX
+        let y = screen.frame.height - (window.frame.minY + content.bounds.height - f.midY)
+        CGWarpMouseCursorPosition(CGPoint(x: x, y: y))
+        CGAssociateMouseAndMouseCursorPosition(0)
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDragged]) { [weak self] e in
+            guard let self, self.held else { return e }
+            self.moved += Double(e.deltaX)
+            onMove(self.moved)
+            return e
+        }
+        resign = NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in self?.end() }
+    }
+
+    func end() {
+        guard held else { return }
+        held = false
+        CGAssociateMouseAndMouseCursorPosition(1)
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        if let resign { NotificationCenter.default.removeObserver(resign) }
+        monitor = nil; resign = nil
+    }
+
+    deinit { if held { CGAssociateMouseAndMouseCursorPosition(1) } }
+}
+
 /// The scrolling waveform: the playhead stays in the middle and the track moves under it.
 /// Dragging it scratches the track.
 struct WaveformView: View {
     let model: DeckModel
     @State private var dragStart: Double?
+    @State private var hold = PointerHold()
 
     var body: some View {
         let _ = Debug.changes ? Self._printChanges() : ()
@@ -45,30 +87,39 @@ struct WaveformView: View {
                 DragGesture(minimumDistance: 0)
                     .onChanged { g in
                         guard model.loaded else { return }
-                        let framesPerPoint = model.zoom * model.deck.sr / Double(max(1, geo.size.width))
-                        if model.gridEdit {
-                            // Correcting the grid: the beat lines follow the hand, the track stays put.
-                            if dragStart == nil { dragStart = model.deck.gridOffset }
-                            let fine = NSEvent.modifierFlags.contains(.shift) ? 0.2 : 1.0
-                            model.deck.gridOffset = (dragStart ?? 0) + Double(g.translation.width) * framesPerPoint * fine
-                            model.analysis?.gridOffset = model.deck.gridOffset
-                            return
-                        }
                         if dragStart == nil {
-                            dragStart = model.deck.position
-                            model.beginScratch()
+                            dragStart = model.gridEdit ? model.deck.gridOffset : model.deck.position
+                            if !model.gridEdit { model.beginScratch() }
+                            hold.begin(over: model.index == 0 ? "deckA.wave" : "deckB.wave") { moved in move(moved, geo.size.width) }
                         }
-                        model.scratch(to: (dragStart ?? 0) - Double(g.translation.width) * framesPerPoint)
+                        // With the pointer held in place the hand's travel comes from the mouse itself
+                        // (`hold`); without that (a test's made-up events) it is the gesture's own distance.
+                        if !hold.held { move(Double(g.translation.width), geo.size.width) }
                     }
                     .onEnded { _ in
+                        hold.end()
                         dragStart = nil
-                        if model.gridEdit { model.shiftGrid(ms: 0) } else { model.endScratch() }
+                        if model.gridEdit { model.shiftGrid(ms: 0) } else { model.endScratch(free: NSEvent.modifierFlags.contains(.option)) }
                     }
             )
         }
         .background(RoundedRectangle(cornerRadius: 8).fill(Color.black.opacity(0.55)))
         .clipShape(RoundedRectangle(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.stroke, lineWidth: 1))
+    }
+
+    /// The hand has travelled `points` since it took hold: the track (or, correcting the grid, the
+    /// beat lines) goes with it.
+    private func move(_ points: Double, _ width: CGFloat) {
+        guard let from = dragStart else { return }
+        let framesPerPoint = model.zoom * model.deck.sr / Double(max(1, width))
+        if model.gridEdit {
+            let fine = NSEvent.modifierFlags.contains(.shift) ? 0.2 : 1.0
+            model.deck.gridOffset = from + points * framesPerPoint * fine
+            model.analysis?.gridOffset = model.deck.gridOffset
+        } else {
+            model.scratch(to: from - points * framesPerPoint)
+        }
     }
 
     private func draw(_ ctx: inout GraphicsContext, _ size: CGSize) {

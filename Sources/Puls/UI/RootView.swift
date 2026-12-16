@@ -300,37 +300,35 @@ struct TopBar: View {
 
     var body: some View {
         let _ = Debug.changes ? Self._printChanges() : ()
-        HStack(spacing: 10) {
+        // Four groups, left to right: who we are and the tempo; the stage; what plays by itself; the
+        // surface; and the session. A wider gap sets the groups apart, so the bar reads in pieces.
+        HStack(spacing: 14) {
             // The window's own three buttons sit over the first 70 points.
-            Color.clear.frame(width: 70)
-            tempo
-            // The name sits on its own in the middle of the room between the tempo and the buttons,
-            // clear of the window's buttons; when the bar fills up it steps aside.
-            GeometryReader { geo in
-                if geo.size.width >= 104 {
-                    HStack(spacing: 6) {
-                        // The logo's seven bars (docs/logo/puls-mark.svg), in the same proportions.
-                        HStack(spacing: 1.6) {
-                            ForEach(Array([100, 220, 560, 300, 440, 200, 100].enumerated()), id: \.offset) { _, h in
-                                Capsule().frame(width: 2, height: max(2, 16 * CGFloat(h) / 560))
-                            }
-                        }
-                        .frame(height: 16)
-                        Text("PULS").font(.system(size: 15, weight: .heavy, design: .rounded)).tracking(5)
+            Color.clear.frame(width: 62)
+            // The name is always there, first thing after the window's buttons.
+            HStack(spacing: 6) {
+                // The logo's seven bars (docs/logo/puls-mark.svg), in the same proportions.
+                HStack(spacing: 1.6) {
+                    ForEach(Array([100, 220, 560, 300, 440, 200, 100].enumerated()), id: \.offset) { _, h in
+                        Capsule().frame(width: 2, height: max(2, 16 * CGFloat(h) / 560))
                     }
-                    .foregroundStyle(LinearGradient(colors: [Color.white, Color.white.opacity(0.6)], startPoint: .top, endPoint: .bottom))
-                    .shadow(color: Color.black.opacity(0.6), radius: 2, y: 1)
-                    .fixedSize()
-                    .frame(width: geo.size.width, height: geo.size.height)
                 }
+                .frame(height: 16)
+                Text("PULS").font(.system(size: 15, weight: .heavy, design: .rounded)).tracking(4)
             }
-            .frame(minWidth: 8, maxWidth: .infinity)
+            .foregroundStyle(LinearGradient(colors: [Color.white, Color.white.opacity(0.6)], startPoint: .top, endPoint: .bottom))
+            .shadow(color: Color.black.opacity(0.6), radius: 2, y: 1)
+            .fixedSize()
+            .spot("top.logo")
+            tempo
+            Spacer(minLength: 0)
             HStack(spacing: 4) {
                 ForEach(app.sceneButtons.indices, id: \.self) { i in
-                    Pad(trigger: app.sceneButtons[i], label: StageModel.sceneNames[i]).frame(width: 54)
+                    Pad(trigger: app.sceneButtons[i], label: StageModel.sceneNames[i]).frame(width: 46)
                 }
             }
             .frame(height: 24)
+            HStack(spacing: 4) {
             HStack(spacing: 2) {
                 Pad(trigger: app.showButton, label: app.showButton.isOn ? "■ SHOW" : "▶ SHOW", tint: .white).frame(width: 82, height: 24)
                     .help("The app plays a piece by itself: " + app.picked(.show) + ". The arrow beside it picks another show.")
@@ -341,8 +339,81 @@ struct TopBar: View {
                     .help("A tutorial: the app plays and writes on screen what it is doing, with a yellow frame around the control it moves. Now: " + app.picked(.tutorial) + ". The arrow beside it picks another.")
                 pickMenu(.tutorial)
             }
+            }
+            // The surface: arrange it, add to it, open the drawer and the sequencer.
+            HStack(spacing: 4) {
+            Chip(text: app.layout.arranging ? "✓ DONE" : "ARRANGE", on: app.layout.arranging, tint: .yellow) { app.layout.arranging.toggle() }.fixedSize().frame(height: 24)
+                .spot("top.arrange")
+                .help("Arrange the blocks: while this is on, grab a block anywhere on it and drop it on the edge of another block to put it there, on its middle to make the two change places, or on the rim of the window for a full row or column. Click a block for its menu (zoom, close). Click DONE when finished.")
+            if app.layout.zoomed != nil {
+                Chip(text: "↙ ALL BLOCKS", on: true, tint: .yellow) { app.layout.zoomed = nil }.fixedSize().frame(height: 24)
+                    .help("Puts the zoomed block back to its size; the other blocks return")
+            }
             Menu {
+                // Blocks that are not on the surface: ones that were closed, and a synth panel or a
+                // keyboard for every instrument, a panel for every input.
+                ForEach(app.layout.closed, id: \.self) { block in Button(block.title) { app.layout.open(block) } }
+                if app.layout.hasStash { Button("The bottom row the sequencer replaced") { app.layout.restoreStash() } }
+                Divider()
+                Button("New instrument with its own keyboard block") {
+                    if let instrument = app.addInstrument() { app.layout.open(.keys(of: instrument.index)) }
+                }.disabled(!app.canAddInstrument)
+                Button("Keyboard block for " + app.instruments[0].name) { app.layout.open(.keys(of: 0)) }.disabled(app.layout.frames[.keys(of: 0)] != nil)
+                Button("New instrument (a synth of its own, in a block of its own)") { app.addInstrument(show: true) }.disabled(!app.canAddInstrument)
+                Button("New input (another microphone or instrument; the input block turns to it)") { app.addInput(show: true) }.disabled(!app.canAddInput)
+                Button("New keypad (sixteen pads that play an instrument)") { app.addKeypad(show: true) }.disabled(app.keypads.count >= AppModel.maxKeypads)
+                if !app.keypads.isEmpty { Button("Remove keypad \(app.keypads.count)") { app.removeLastKeypad() } }
+                Divider()
                 // Saved arrangements of the blocks.
+                Menu("Arrangements") {
+                    savedViews
+                }
+            } label: { MenuChip(text: "+ BLOCK") }
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().frame(height: 24)
+                .spot("top.addBlock")
+                .help("Put a block on the surface: one you closed, a synth panel or a keyboard for an instrument, a panel for an input. Also adds a new instrument or input, and keeps your saved arrangements of the blocks.")
+            Chip(text: "☰", on: app.drawerOpen && app.tabsInDrawer, tint: Zone.stage.color) { app.toggleDrawer() }
+                .frame(width: 30, height: 24).spot("top.drawer").accessibilityLabel("Drawer")
+                .help("The library, stage, code, routing, MIDI and settings tabs in a drawer at the right edge: open it when you need it, shut it and the whole surface is for decks, instruments and pads. The first press takes the tabs off the surface.")
+            Chip(text: "SEQ", on: app.seq.open, tint: Zone.pads.color) { app.seq.open.toggle() }
+                .frame(width: 46, height: 24)
+                .help("Sequencer: drum lanes and synth notes on one bar ruler. It opens in place of the bottom row and can be moved and resized like any block. Press again to close it.")
+            }
+            // The session: the stage alone, what is used now and then, and the recording.
+            HStack(spacing: 4) {
+            Pad(trigger: app.hideUI, label: "HIDE").frame(width: 48, height: 24).help("Hide the controls and leave the stage full screen (Tab)")
+            // Things switched on once in a while live in one menu; one that is on shows beside it, to be switched off.
+            if app.midi.learning {
+                Chip(text: "✓ LEARN", on: true, tint: .yellow) { app.midi.learning = false }.fixedSize().frame(height: 24)
+                    .help("MIDI learn is on: click a control, then move a control on your device. Click here when finished.")
+            }
+            if app.stage.stageWindowOpen {
+                Chip(text: "2ND ON", on: true, tint: Zone.stage.color) { StageWindow.shared.toggle() }.fixedSize().frame(height: 24)
+                    .help("The stage is on a second screen. Click to close it.")
+            }
+            Menu {
+                Button((app.midi.learning ? "✓ " : "   ") + "MIDI learn: give a control to your device") {
+                    app.midi.learning.toggle()
+                    if app.midi.learning { app.tab = .midi }
+                }
+                Button((app.stage.stageWindowOpen ? "✓ " : "   ") + "2nd screen: the stage on another display") { StageWindow.shared.toggle() }
+                Button((app.link.enabled ? "✓ " : "   ") + "Ableton Link: share the tempo on this network") { app.link.enabled.toggle() }
+            } label: { MenuChip(text: "MORE") }
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().frame(height: 24)
+                .spot("top.more")
+                .help("MIDI learn, the second screen and Ableton Link")
+            Pad(trigger: app.record, label: app.recording ? "● REC" : "REC", tint: .red).frame(width: 54, height: 24)
+            Circle().fill(app.audioRunning ? Color.green : Color.red).frame(width: 7, height: 7)
+                .help(app.audioError.isEmpty ? app.audioSummary : app.audioError)
+            }
+        }
+        .padding(.horizontal, 10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(GlassBack())
+    }
+
+    /// The saved arrangements of the blocks: pick one, save this one, go back to the standard.
+    @ViewBuilder private var savedViews: some View {
                 ForEach(app.layout.views.keys.sorted(), id: \.self) { name in
                     Button((app.layout.current == name ? "✓ " : "   ") + name) { app.layout.apply(name) }
                 }
@@ -365,57 +436,6 @@ struct TopBar: View {
                         ForEach(app.layout.views.keys.sorted(), id: \.self) { name in Button(name) { app.layout.delete(name) } }
                     }
                 }
-            } label: { MenuChip(text: "VIEW") }
-                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().frame(height: 24)
-                .help("The arrangement of the blocks: pick a block up by the dots left of its title and drop it on the edge of another block to put it there, or on its middle to make the two change places; drag the line between blocks to resize them. Name and save your arrangement here, and bring it back with one click.")
-            Chip(text: app.layout.arranging ? "✓ DONE" : "ARRANGE", on: app.layout.arranging, tint: .yellow) { app.layout.arranging.toggle() }.fixedSize().frame(height: 24)
-                .spot("top.arrange")
-                .help("Arrange the blocks: while this is on, grab a block anywhere on it and drop it on the edge of another block to put it there, on its middle to make the two change places, or on the rim of the window for a full row or column. Click a block for its menu (zoom, close). Click DONE when finished.")
-            if app.layout.zoomed != nil {
-                Chip(text: "↙ ALL BLOCKS", on: true, tint: .yellow) { app.layout.zoomed = nil }.fixedSize().frame(height: 24)
-                    .help("Puts the zoomed block back to its size; the other blocks return")
-            }
-            Menu {
-                // Blocks that are not on the surface: ones that were closed, and a synth panel or a
-                // keyboard for every instrument, a panel for every input.
-                ForEach(app.layout.closed, id: \.self) { block in Button(block.title) { app.layout.open(block) } }
-                if app.layout.hasStash { Button("The bottom row the sequencer replaced") { app.layout.restoreStash() } }
-                Divider()
-                Button("New instrument with its own keyboard block") {
-                    if let instrument = app.addInstrument() { app.layout.open(.keys(of: instrument.index)) }
-                }.disabled(!app.canAddInstrument)
-                Button("Keyboard block for " + app.instruments[0].name) { app.layout.open(.keys(of: 0)) }.disabled(app.layout.frames[.keys(of: 0)] != nil)
-                Button("New instrument (a synth of its own, in a block of its own)") { app.addInstrument(show: true) }.disabled(!app.canAddInstrument)
-                Button("New input (another microphone or instrument; the input block turns to it)") { app.addInput(show: true) }.disabled(!app.canAddInput)
-                Button("New keypad (sixteen pads that play an instrument)") { app.addKeypad(show: true) }.disabled(app.keypads.count >= AppModel.maxKeypads)
-                if !app.keypads.isEmpty { Button("Remove keypad \(app.keypads.count)") { app.removeLastKeypad() } }
-            } label: { MenuChip(text: "+ BLOCK") }
-                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().frame(height: 24)
-                .spot("top.addBlock")
-                .help("Put a block on the surface: one you closed, a synth panel or a keyboard for an instrument, a panel for an input. Also adds a new instrument or input.")
-            Chip(text: "☰", on: app.drawerOpen && app.tabsInDrawer, tint: Zone.stage.color) { app.toggleDrawer() }
-                .frame(width: 30, height: 24).spot("top.drawer").accessibilityLabel("Drawer")
-                .help("The library, stage, code, routing, MIDI and settings tabs in a drawer at the right edge: open it when you need it, shut it and the whole surface is for decks, instruments and pads. The first press takes the tabs off the surface.")
-            Chip(text: "SEQ", on: app.seq.open, tint: Zone.pads.color) { app.seq.open.toggle() }
-                .frame(width: 46, height: 24)
-                .help("Sequencer: drum lanes and synth notes on one bar ruler. It opens in place of the bottom row and can be moved and resized like any block. Press again to close it.")
-            Pad(trigger: app.hideUI, label: "HIDE").frame(width: 54, height: 24).help("Hide the controls and leave the stage full screen (Tab)")
-            Chip(text: app.stage.stageWindowOpen ? "2ND SCREEN ON" : "2ND SCREEN", on: app.stage.stageWindowOpen, tint: Zone.stage.color) {
-                StageWindow.shared.toggle()
-            }
-            .frame(height: 24)
-            Chip(text: "LEARN", on: app.midi.learning, tint: .yellow) {
-                app.midi.learning.toggle()
-                if app.midi.learning { app.tab = .midi }
-            }
-            .frame(height: 24)
-            Pad(trigger: app.record, label: app.recording ? "● REC" : "REC", tint: .red).frame(width: 60, height: 24)
-            Circle().fill(app.audioRunning ? Color.green : Color.red).frame(width: 7, height: 7)
-                .help(app.audioError.isEmpty ? app.audioSummary : app.audioError)
-        }
-        .padding(.horizontal, 10)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(GlassBack())
     }
 
     private var tempo: some View {
@@ -440,11 +460,13 @@ struct TopBar: View {
                              at: CGPoint(x: 174, y: size.height / 2 + 1), anchor: .leading)
             }
             .frame(width: 232, height: 26)
-            Chip(text: app.link.enabled ? "LINK \(app.link.peers)" : "LINK", on: app.link.enabled, tint: Theme.hue(0.5, 0.7)) {
+            if app.link.enabled {
+            Chip(text: "LINK \(app.link.peers)", on: true, tint: Theme.hue(0.5, 0.7)) {
                 app.link.enabled.toggle()
             }
             .frame(width: 50, height: 22)
             .help("Ableton Link: shares tempo and bar position with Link apps on the same network (Ableton Live, Traktor, another Puls). The number is how many apps are connected. While a deck plays Puls sets the tempo; with no deck playing Puls follows the shared tempo.")
+            }
             if !app.decks[0].playing && !app.decks[1].playing {
                 HStack(spacing: 3) {
                     Chip(text: "−") { app.setManualBPM(app.manualBPM - 1) }.frame(width: 24).help("Tempo down 1 BPM")

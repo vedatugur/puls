@@ -387,9 +387,9 @@ struct SynthView: View {
                         }
                         .frame(height: 24)
                     }
-                    SynthScope(synth: synth).frame(minHeight: 44, maxHeight: 120).spot("synth.scope")
+                    SynthScope(synth: synth).frame(minHeight: 44, maxHeight: AppModel.shared.keyboardShown ? 120 : .infinity).spot("synth.scope")
                         .help("How the sound is made, left to right: the wave the oscillators produce, what the filter lets through (it moves with the filter envelope while a note sounds), the two envelopes with a dot where the note is, and the sound that comes out.")
-                    KeyboardView(synth: synth).frame(minHeight: 52, maxHeight: .infinity).spot("keyboard")
+                    if AppModel.shared.keyboardShown { KeyboardView(synth: synth).frame(minHeight: 52, maxHeight: .infinity).spot("keyboard") }
                 }
         }
     }
@@ -415,6 +415,9 @@ struct SynthView: View {
             Text("OSC 2").font(Theme.label(8.5)).foregroundStyle(Theme.faint).fixedSize()
             Segments(options: SynthModel.waveNames, selected: synth.wave2, tint: Zone.synth.color) { synth.setWave(1, $0) }
             Spacer(minLength: 4)
+            Chip(text: "PIANO", on: AppModel.shared.keyboardShown, tint: Zone.synth.color) { AppModel.shared.keyboardShown.toggle(); AppModel.shared.saveSoon() }
+                .fixedSize().spot("synth.piano")
+                .help("Show or put away the piano keyboard in this panel. With the pads playing the instrument it is not needed; the computer keyboard and MIDI play either way.")
             Chip(text: "−") { synth.shiftOctave(-1) }
             Text("OCTAVE \(synth.octave >= 0 ? "+" : "")\(synth.octave)").font(Theme.mono(9)).foregroundStyle(Theme.dim).fixedSize()
             Chip(text: "+") { synth.shiftOctave(1) }

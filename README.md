@@ -227,6 +227,11 @@ davulu çalar ve MIDI LEARN ile bir kontrol cihazı pad'ine bağlanır.
 **Enstrüman blokları.** Eklenen her enstrüman kendi küçük bloğunda açılır: sesi, out'u, dört düğmesi,
 **TAKE KEYS**, **TAKE PADS** ve büyük synth panelini ona çeviren **⤢ OPEN**.
 
+**Üst çubuk.** Solda logo ve tempo; sonra dört grup: sahne (NEON, FLOW, GEO), kendi çalanlar (SHOW,
+TUTORIAL), yüzey (ARRANGE, + BLOCK, ☰, SEQ) ve oturum (HIDE, MORE, REC). Kayıtlı düzenler **+ BLOCK**
+menüsünde, MIDI learn, ikinci ekran ve Ableton Link **MORE** menüsündedir; açık olan yanında görünür.
+Synth panelindeki **PIANO** düğmesi piyano klavyesini kaldırır ya da geri getirir.
+
 **Çekmece.** Üst çubuktaki **☰** sekmeleri (LIBRARY, STAGE, CODE, ROUTING, MIDI, SETTINGS) yüzeyden alıp
 sağ kenarda bir çekmeceye koyar. Kapalıyken bütün yüzey deck'lere, enstrümanlara ve pad'lere kalır;
 açıkken bloklar soluna sığar. Bir sekme istendiğinde (ör. LEARN) kendiliğinden açılır; **DOCK** sekmeleri

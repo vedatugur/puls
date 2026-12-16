@@ -290,6 +290,8 @@ struct Session: Codable {
     var inputs: [SavedInput] = []
     var keyMap: [MIDIManager.KeyBinding] = []
     var pages: [Int] = []
+    /// Whether the synth panel shows its piano keyboard (nil in older sessions: shown).
+    var keyboardShown: Bool?
     var keypads: [[Int]] = []
 
     init() {}
@@ -305,6 +307,7 @@ struct Session: Codable {
         inputs = get(.inputs, inputs)
         keyMap = get(.keyMap, keyMap)
         pages = get(.pages, pages)
+        keyboardShown = try? c.decodeIfPresent(Bool.self, forKey: .keyboardShown)
         keypads = get(.keypads, keypads)
         params = get(.params, params)
         midi = get(.midi, midi)

@@ -399,6 +399,9 @@ final class AppModel {
     @ObservationIgnored private var pluginRate = 0.0
     /// The code panel can open large, over the decks, for writing.
     /// The code panel is open in its own window instead of the small tab.
+    /// The piano keyboard in the synth panel. With the pads playing the instruments it can be put away:
+    /// the panel's drawing of the sound takes its room. The computer keyboard plays either way.
+    var keyboardShown = true
     var codeExpanded = false { didSet { if codeExpanded != oldValue { CodeWindow.shared.sync(codeExpanded) } } }
     /// The computer keyboard is writing into a text field instead of playing the synth.
     var typing = false
@@ -781,6 +784,7 @@ final class AppModel {
         s.keys = keys
         s.keyMap = midi.keyBindings
         s.pages = [synthPage, inputPage]
+        s.keyboardShown = keyboardShown
         s.keypads = keypads.map { [$0.target, $0.root, $0.scale] }
         s.keylock = decks.map(\.keylock)
         s.quantize = decks.map(\.quantize)
@@ -829,6 +833,7 @@ final class AppModel {
         }
         if s.pages.count == 2 {
             if instrument(s.pages[0]) != nil { synthPage = s.pages[0]; setKeys(s.keys) }
+            keyboardShown = s.keyboardShown ?? true
             if input(at: s.pages[1]) != nil { inputPage = s.pages[1] }
         }
         for (ui, types) in s.fxTypes.enumerated() where ui < fx.count {

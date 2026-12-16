@@ -374,6 +374,8 @@ enum SelfTest {
                 if ahead > 0.02 { RunLoop.main.run(until: Date().addingTimeInterval(ahead)) }
             }
             if blocks > Int(600 * sr) / block { print("bitmedi"); return 1 }
+            // --seconds=N stops early: enough to hear or measure the opening without the whole piece.
+            if let cut = CommandLine.arguments.first(where: { $0.hasPrefix("--seconds=") }).flatMap({ Double($0.dropFirst(10)) }), Double(blocks * block) / sr > cut { engine.stopAll(); break }
         }
         print(String(format: "%.1f s ses, %.1f s'de çizildi; drop'lardan sonra deck farkı en çok %.1f örnek%@",
                      Double(blocks * block) / sr, Date().timeIntervalSince(started), drift, bad ? "; SAYI HATASI" : ""))

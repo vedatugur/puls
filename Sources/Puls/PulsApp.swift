@@ -17,6 +17,37 @@ struct PulsApp: App {
             print(String(format: "%.1f minute track: %d attacks (%.0f a minute), found in %.0f ms", t.duration / 60, t.onsetCount, Double(t.onsetCount) / (t.duration / 60), Date().timeIntervalSince(began) * 1000))
             exit(0)
         }
+        if let i = args.firstIndex(of: "--vst3-preset"), i + 2 < args.count {
+            // Lists a VST3's knobs, sets the ones given as "Name=0.5" (0...1), and with --save=<file> writes the
+            // result as a saved sound:  --vst3-preset <bundle> <uid> "Compress=0.6" --save=/path/Name.json
+            guard let unit = try? PluginUnit(vst3: PluginInfo(vst3: args[i + 1], uid: args[i + 2], name: ((args[i + 1] as NSString).lastPathComponent as NSString).deletingPathExtension, maker: "", instrument: args.contains("--instrument")), sampleRate: 48_000) else { print("could not open"); exit(1) }
+            let wanted = Dictionary(uniqueKeysWithValues: args.dropFirst(i + 3).filter { !$0.hasPrefix("--") }.compactMap { a -> (String, Double)? in
+                let p = a.split(separator: "=", maxSplits: 1); return p.count == 2 ? (String(p[0]).lowercased(), Double(p[1]) ?? 0) : nil })
+            for p in unit.parameters {
+                if let v = wanted[p.name.lowercased()] { unit.setParameter(p.id, v) }
+                print(String(format: "%@ = %.3f  (%@)", p.name, unit.parameter(p.id), unit.parameterText(p.id)))
+            }
+            if let level = args.first(where: { $0.hasPrefix("--tone=") }).flatMap({ Float($0.dropFirst(7)) }) {
+                // What an effect does to a steady 200 Hz tone of that level: its gain, and with it what its knobs mean.
+                let tl = UnsafeMutablePointer<Float>.allocate(capacity: 512), tr = UnsafeMutablePointer<Float>.allocate(capacity: 512)
+                var phase: Float = 0, peak: Float = 0
+                for b in 0..<180 {
+                    for k in 0..<512 { phase += 200 / 48_000; if phase >= 1 { phase -= 1 }; tl[k] = sinf(2 * .pi * phase) * level; tr[k] = tl[k] }
+                    unit.process(tl, tr, 512)
+                    if b >= 140 { for k in 0..<512 { peak = max(peak, abs(tl[k])) } }
+                }
+                print(String(format: "tone %.2f in, %.3f out (%+.1f dB)", level, peak, 20 * log10(max(1e-6, peak) / level)))
+            }
+            if let file = args.first(where: { $0.hasPrefix("--save=") }).map({ String($0.dropFirst(7)) }) {
+                let l = UnsafeMutablePointer<Float>.allocate(capacity: 512), r = UnsafeMutablePointer<Float>.allocate(capacity: 512)
+                memset(l, 0, 2048); memset(r, 0, 2048)
+                for _ in 0..<8 { unit.process(l, r, 512) }
+                let entry = SavedPlugin(slot: args.contains("--instrument") ? "inst0" : "master", type: 0, subtype: 0, manufacturer: 0, name: unit.info.name, state: unit.state,
+                                        enabled: true, format: "vst3", path: args[i + 1], uid: args[i + 2], sound: nil, gain: nil)
+                if let data = try? JSONEncoder().encode(entry) { try? data.write(to: URL(fileURLWithPath: file)); print("saved \(file), state \(unit.state?.count ?? 0) bytes") }
+            }
+            PulsApp.leave(0)
+        }
         if let i = args.firstIndex(of: "--plugin-probe"), i + 1 < args.count {
             // Opens an Audio Unit instrument by name, plays one note into it and says what came out:
             // whether a plug-in installed on this Mac can be hosted at all.  --plugin-probe "Kontakt 8"

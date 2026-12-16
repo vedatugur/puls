@@ -17,6 +17,8 @@ private final class ScriptRun {
     var madeInstruments: [Int] = []
     var madeOuts: [Int] = []
     var openedBlocks: [Block] = []
+    /// The outs (or the master) this run put an effect plug-in on.
+    var madeInserts: [String] = []
     var madeKeypads = 0
 
     init(name: String, ctx: JSContext, origin: Double) {
@@ -116,6 +118,8 @@ final class ScriptEngine {
     private func undoDesk(_ run: ScriptRun) {
         for block in run.openedBlocks { app.layout.close(block) }
         for _ in 0..<run.madeKeypads { app.removeLastKeypad() }
+        for slot in run.madeInserts { app.plugins.remove(slot) }
+        run.madeInserts = []
         for i in run.madeInstruments { app.removeInstrument(i) }
         for o in run.madeOuts { app.removeOut(o) }
         run.openedBlocks = []; run.madeKeypads = 0; run.madeInstruments = []; run.madeOuts = []
@@ -330,6 +334,19 @@ final class ScriptEngine {
             }
             return true
         } as @convention(block) (Double, String) -> Bool)
+        // An effect plug-in on an out or on the master, by the name of a saved sound: mixer.insert('master', 'Master
+        // Compressor'). A place that already holds the performer's own plug-in is left alone. It goes again
+        // when the run that put it there ends.
+        put("_insert", { [weak self, weak run] (channel: String, name: String) -> Bool in
+            guard let self, let run else { return false }
+            let slot: String
+            if channel.lowercased() == "master" { slot = "master" }
+            else if let ch = self.channel(channel) { slot = self.app.strips[ch].key } else { return false }
+            if self.app.plugins.slot(slot)?.loaded == true { self.say("\(layer): \(channel) already has a plug-in; left as it is"); return false }
+            guard self.app.plugins.loadSavedSound(slot, name) else { self.say("? \(layer): no such saved effect on this Mac: \(name)"); return false }
+            run.madeInserts.append(slot)
+            return true
+        } as @convention(block) (String, String) -> Bool)
         put("_instPrefix", { (i: Double) -> String in SynthModel.prefix(Int(i)) } as @convention(block) (Double) -> String)
 
         // Drums.
@@ -753,7 +770,11 @@ enum ScriptPrelude {
       arrange: on => _desk('arrange', on === false ? 0 : 1),
       undo: () => _desk('undo', 0),
     };
-    const mixer = { side: (channel, side) => _side(channel, side === 'A' ? -1 : side === 'B' ? 1 : 0) };
+    const mixer = {
+      side: (channel, side) => _side(channel, side === 'A' ? -1 : side === 'B' ? 1 : 0),
+      /// An effect plug-in saved as a sound, on an out or on the master: mixer.insert('master', 'Master Compressor').
+      insert: (channel, name) => _insert(String(channel), String(name)),
+    };
     /// The pattern sequencer: patterns A to D, each with the drum rows and a row of synth notes.
     const seq = {
       /// Shows a pattern and plays it from the end of the current one: seq.pattern('B').

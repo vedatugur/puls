@@ -629,6 +629,9 @@ enum DefaultScripts {
     const realSub = sub.sound('Sub Bass');
     if (!realSub) { sub.patch({ mix: 0, sub: 0.9, reso: 0, env: 0, fs: 1, aa: 0, ad: 0.4, as: 0.6, ar: 0.15 }, ['sin', 'sin']); sub.set('cutoff', 0.3); sub.set('volume', 0.7); }
     for (const d of [kick, kit, epicLow, epicHigh]) { d.patch({ mix: 0, sub: 0.6, noise: 0.3, reso: 0.1, env: 0.6, fd: 0.3, fs: 0, aa: 0, ad: 0.3, as: 0, ar: 0.1 }, ['sin', 'sin']); d.set('cutoff', 0.5); d.set('volume', 0.7); }
+    // A compressor on the master, when it is on this Mac and the master is free: it holds the loud drum
+    // hits down so the whole piece can sit louder. It goes again when the show ends.
+    const glued = mixer.insert('master', 'Master Compressor');
     for (const m of macros) reset('stage.' + m);
     scene('FLOW');
 

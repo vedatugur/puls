@@ -27,7 +27,7 @@ tıklama (ya da LEARN ile bağladığın MIDI kontrolü / tuş) hep onu başlat�
 | Dosya | Ne |
 | --- | --- |
 | `show` | İki dakikalık melodic techno, 124 BPM, La minör: iki deck, arpej, efektler |
-| `show-psy-violin` | Yedi dakika, 145 BPM, La minör: gerçek davullar (akustik kit, orkestra davulları), yuvarlanan bas ve altında sub, solo keman, iki koro, acid hattı. Sekiz ölçülük tek bir ezgi ve sekiz ölçülük bir akor döngüsü (Am · F · G · Am · Am · F · Dm · Am) üstüne kurulu. Sesler, şu kayıtlı sesler bu Mac'teyse gerçek kayıttır (Kontakt): `Solo Violin`, `Choir Aa`, `Choir Oo`, `Acoustic Kit`, `Epic Drums Low`, `Epic Drums High`, `Sub Bass`; olmayanın yerine Mac'in kendi sesi ya da synth geçer. Masayı da kurar: out'lar KICK (yalnız kick), KIT (ziller, trampet), EPIC (büyük davullar), BASS, ACID, VIOLIN, CHOIR; FX 1 melodide (keman, koro), FX 2 acid'de, FX 3 davul kanallarında üç efekti kapalı hâlde elini bekler (filter, gater, repeat), FX 4 senin SYNTH'inde (delay, reverb). İlk SYNTH'in sesine ve fader'ına dokunmaz: show çalarken klavyeden eşlik edersin. Show'un eklediği enstrümanlar ve out'lar show bitince gider |
+| `show-psy-violin` | Yedi dakika, 145 BPM, La minör: gerçek davullar (akustik kit, orkestra davulları), yuvarlanan bas ve altında sub, solo keman, iki koro, acid hattı. Sekiz ölçülük tek bir ezgi ve sekiz ölçülük bir akor döngüsü (Am · F · G · Am · Am · F · Dm · Am) üstüne kurulu. Sesler, şu kayıtlı sesler bu Mac'teyse gerçek kayıttır (Kontakt): `Solo Violin`, `Choir Aa`, `Choir Oo`, `Acoustic Kit`, `Epic Drums Low`, `Epic Drums High`, `Sub Bass`; master boşsa `Master Compressor` (Supercharger) master'a takılır ve show bitince kalkar; olmayanın yerine Mac'in kendi sesi ya da synth geçer. Masayı da kurar: out'lar KICK (yalnız kick), KIT (ziller, trampet), EPIC (büyük davullar), BASS, ACID, VIOLIN, CHOIR; FX 1 melodide (keman, koro), FX 2 acid'de, FX 3 davul kanallarında üç efekti kapalı hâlde elini bekler (filter, gater, repeat), FX 4 senin SYNTH'inde (delay, reverb). İlk SYNTH'in sesine ve fader'ına dokunmaz: show çalarken klavyeden eşlik edersin. Show'un eklediği enstrümanlar ve out'lar show bitince gider |
 | `tutorial` | Dört dakikalık tam tur (aşağıda) |
 | `tutorial-blocks` | Bir buçuk dakikalık kısa tur: bloklar, enstrümanlar ve out'lar |
 
@@ -360,7 +360,8 @@ Kontakt gibi bir eklentide çalgıyı kendi penceresinden (ROUTING'deki **WIN**)
 **♪ … ▾** menüsünde **Save this sound…** ile o hâli bir adla saklarsın: eklenti, içine yüklenen çalgı ve
 ayarları. Kayıtlı ses menünün en üstünde **Your saved sounds** altında görünür; tek tıkla herhangi bir
 enstrümana gelir, kod dosyasından da adıyla çağrılır: `inst('VIOLIN').sound('Solo Violin')`. Dosyaları
-uygulamanın veri klasöründeki `Sounds` klasöründedir.
+uygulamanın veri klasöründeki `Sounds` klasöründedir. Bir efekt eklentisi de aynı yolla saklanır ve bir out'a ya da
+master'a takılır; kod dosyasından: `mixer.insert('master', 'Master Compressor')`.
 
 Bu Mac'te kurulu olan: **Kontakt 8 Player** (Native Instruments, ücretsiz) ve içinde **Spitfire Symphony
 Orchestra: Discover** (ücretsiz; solo keman, yaylı grupları, nefesliler, piyano, arp, vurmalılar).

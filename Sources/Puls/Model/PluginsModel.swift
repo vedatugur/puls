@@ -189,12 +189,14 @@ final class PluginsModel {
     /// Puts a saved sound in an instrument's place. A VST3 is there at once; an Audio Unit a moment later.
     @discardableResult
     func loadSavedSound(_ id: String, _ name: String) -> Bool {
-        guard let i = index(id), slots[i].insert == nil, let found = savedSound(named: name),
+        guard let i = index(id), let found = savedSound(named: name),
               let data = try? Data(contentsOf: soundFile(found)), let s = try? JSONDecoder().decode(SavedPlugin.self, from: data) else { return false }
         if let sound = s.sound { return loadSound(id, sound, enabled: s.enabled) }
+        // An instrument's sound goes on an instrument, an effect on an out or the master: never across.
+        if s.slot.hasPrefix("inst") != (slots[i].insert == nil) { return false }
         if s.format == "vst3" {
             guard let path = s.path, let uid = s.uid, FileManager.default.fileExists(atPath: path),
-                  let unit = try? PluginUnit(vst3: PluginInfo(vst3: path, uid: uid, name: s.name, maker: "", instrument: true), sampleRate: app.mixer.sr) else {
+                  let unit = try? PluginUnit(vst3: PluginInfo(vst3: path, uid: uid, name: s.name, maker: "", instrument: slots[i].insert == nil), sampleRate: app.mixer.sr) else {
                 slots[i].problem = "\(s.name) is not installed on this Mac"
                 return false
             }

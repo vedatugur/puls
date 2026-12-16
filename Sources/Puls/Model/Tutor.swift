@@ -19,6 +19,8 @@ final class Tutor {
     /// The id of the control the caption points at, if any.
     private(set) var target = ""
     private(set) var step = 0
+    /// Whether the caption on screen was written by a playing file (narration) or by the app itself.
+    private(set) var fromFile = false
 
     @ObservationIgnored private var until: Double = 0
     /// Where the thing a caption points at is on screen right now. Kept up to date every frame,
@@ -34,7 +36,25 @@ final class Tutor {
         }
     }
 
-    func show(_ text: String, target: String, seconds: Double) {
+    /// Narration: the text a playing file writes on screen with say(), cap() and chapter().
+    /// Off, a file's captions and headings are not drawn. Nothing else changes: not time, not sound.
+    var captions: Bool = UserDefaults.standard.object(forKey: "puls.captions") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(captions, forKey: "puls.captions") }
+    }
+    /// The yellow frame (and the dimming around it) that points at the control a file is talking about.
+    var pointers: Bool = UserDefaults.standard.object(forKey: "puls.pointers") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(pointers, forKey: "puls.pointers") }
+    }
+
+    /// Whether the caption is drawn now. What the app itself says (a recording started) is always drawn.
+    var captionDrawn: Bool { !text.isEmpty && (!fromFile || captions) }
+    /// Whether the frame around the pointed-at control is drawn now.
+    var pointerDrawn: Bool { !text.isEmpty && shown != nil && (!fromFile || pointers) }
+    /// The heading as drawn: headings are narration too.
+    var titleDrawn: String { captions ? title : "" }
+
+    func show(_ text: String, target: String, seconds: Double, fromFile: Bool = false) {
+        self.fromFile = fromFile
         self.text = text
         self.target = target
         until = CACurrentMediaTime() + seconds

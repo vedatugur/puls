@@ -313,10 +313,16 @@ struct TopBar: View {
                 }
             }
             .frame(height: 24)
-            Pad(trigger: app.showButton, label: app.showButton.isOn ? "■ SHOW" : "▶ SHOW", tint: .white).frame(width: 82, height: 24)
-                .help("The app plays a two-minute piece by itself")
-            Pad(trigger: app.tutorialButton, label: app.tutorialButton.isOn ? "■ TUTORIAL" : "▶ TUTORIAL", tint: .yellow).frame(width: 84, height: 24)
-                .help("A four-minute tutorial: the app plays and writes on screen what it is doing, with a yellow frame around the control it moves")
+            HStack(spacing: 2) {
+                Pad(trigger: app.showButton, label: app.showButton.isOn ? "■ SHOW" : "▶ SHOW", tint: .white).frame(width: 82, height: 24)
+                    .help("The app plays a piece by itself: " + app.picked(.show) + ". The arrow beside it picks another show.")
+                pickMenu(.show)
+            }
+            HStack(spacing: 2) {
+                Pad(trigger: app.tutorialButton, label: app.tutorialButton.isOn ? "■ TUTORIAL" : "▶ TUTORIAL", tint: .yellow).frame(width: 84, height: 24)
+                    .help("A tutorial: the app plays and writes on screen what it is doing, with a yellow frame around the control it moves. Now: " + app.picked(.tutorial) + ". The arrow beside it picks another.")
+                pickMenu(.tutorial)
+            }
             Menu {
                 // Saved arrangements of the blocks.
                 ForEach(app.layout.views.keys.sorted(), id: \.self) { name in
@@ -345,6 +351,7 @@ struct TopBar: View {
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().frame(height: 24)
                 .help("The arrangement of the blocks: pick a block up by the dots left of its title and drop it on the edge of another block to put it there, or on its middle to make the two change places; drag the line between blocks to resize them. Name and save your arrangement here, and bring it back with one click.")
             Chip(text: app.layout.arranging ? "✓ DONE" : "ARRANGE", on: app.layout.arranging, tint: .yellow) { app.layout.arranging.toggle() }.fixedSize().frame(height: 24)
+                .spot("top.arrange")
                 .help("Arrange the blocks: while this is on, grab a block anywhere on it and drop it on the edge of another block to put it there, on its middle to make the two change places, or on the rim of the window for a full row or column. Click a block for its menu (zoom, close). Click DONE when finished.")
             if app.layout.zoomed != nil {
                 Chip(text: "↙ ALL BLOCKS", on: true, tint: .yellow) { app.layout.zoomed = nil }.fixedSize().frame(height: 24)
@@ -366,6 +373,7 @@ struct TopBar: View {
                 if !app.keypads.isEmpty { Button("Remove keypad \(app.keypads.count)") { app.removeLastKeypad() } }
             } label: { MenuChip(text: "+ BLOCK") }
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().frame(height: 24)
+                .spot("top.addBlock")
                 .help("Put a block on the surface: one you closed, a synth panel or a keyboard for an instrument, a panel for an input. Also adds a new instrument or input.")
             Chip(text: "SEQ", on: app.seq.open, tint: Zone.pads.color) { app.seq.open.toggle() }
                 .frame(width: 46, height: 24)
@@ -656,6 +664,26 @@ enum BlockMenu {
     }
 }
 
+extension TopBar {
+    /// The menu beside SHOW and TUTORIAL: which one a click starts, and whether the text and the yellow frame are drawn.
+    func pickMenu(_ kind: ScriptKind) -> some View {
+        let app = AppModel.shared
+        let picked = app.picked(kind)
+        return Menu {
+            ForEach(app.scripts.list(kind), id: \.self) { name in
+                Button((name == picked ? "✓ " : "   ") + name) { app.pick(name) }
+            }
+            Divider()
+            Button((app.tutor.captions ? "✓ " : "   ") + "Captions: the text it writes on screen") { app.tutor.captions.toggle() }
+            Button((app.tutor.pointers ? "✓ " : "   ") + "Pointers: the yellow frame around a control") { app.tutor.pointers.toggle() }
+        } label: { MenuChip(text: "") }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().frame(height: 24)
+            .help(kind == .show ? "Pick which show the SHOW button plays; it is remembered. Captions and Pointers switch the text and the yellow frame off for an audience."
+                                : "Pick which tutorial the TUTORIAL button plays; it is remembered. Captions and Pointers switch its text and its yellow frame on and off.")
+            .spot(kind == .show ? "show.pick" : "tutorial.pick")
+    }
+}
+
 /// The captions a performance writes on the screen, and the ring around the control it is talking about.
 struct TutorOverlay: View {
     @Environment(AppModel.self) private var app
@@ -665,8 +693,9 @@ struct TutorOverlay: View {
         GeometryReader { geo in
             ZStack {
                 if app.stage.uiVisible {
-                    let target = tutor.shown.map { $0.insetBy(dx: -7, dy: -7) }
-                    if let hole = target, !tutor.text.isEmpty {
+                    // Captions and pointers can each be switched off for what a file says; that only changes what is drawn here.
+                    let target = tutor.pointerDrawn ? tutor.shown.map { $0.insetBy(dx: -7, dy: -7) } : nil
+                    if let hole = target {
                         // The spotlight: everything but the part being talked about goes dim.
                         Path { p in
                             p.addRect(CGRect(origin: .zero, size: geo.size))
@@ -708,13 +737,13 @@ struct TutorOverlay: View {
                         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.yellow))
                         .shadow(color: .black.opacity(0.5), radius: 10)
                         .position(x: geo.size.width / 2, y: 74)
-                    } else if !tutor.title.isEmpty {
-                        Text(tutor.title).font(.system(size: 13, weight: .bold, design: .rounded)).tracking(1.5).foregroundStyle(.black)
+                    } else if !tutor.titleDrawn.isEmpty {
+                        Text(tutor.titleDrawn).font(.system(size: 13, weight: .bold, design: .rounded)).tracking(1.5).foregroundStyle(.black)
                             .padding(.horizontal, 14).padding(.vertical, 5)
                             .background(Capsule().fill(Color.yellow))
                             .position(x: geo.size.width / 2, y: 64)
                     }
-                    if !tutor.text.isEmpty {
+                    if tutor.captionDrawn {
                         let width = min(440, geo.size.width - 40)
                         // The caption sits right beside what it is about: above it when there is room, else below,
                         // and a line joins the two.
@@ -736,6 +765,7 @@ struct TutorOverlay: View {
                             .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.black.opacity(0.94)))
                             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.yellow, lineWidth: 2))
                             .fixedSize(horizontal: false, vertical: true)
+                            .spot("tutor.caption")
                             .position(x: x, y: y)
                             .id(tutor.step)
                             .transition(.opacity)

@@ -423,6 +423,14 @@ struct SettingsPanel: View {
                     .help(Skin.all.map { $0.name + ": " + $0.about }.joined(separator: ".  ") + ".")
             }
             HStack(spacing: 8) {
+                Text("SHOWS").font(Theme.label(10)).foregroundStyle(Theme.dim).frame(width: 60, alignment: .leading)
+                Chip(text: "CAPTIONS", on: app.tutor.captions, tint: .yellow) { app.tutor.captions.toggle() }.fixedSize().frame(height: 22)
+                    .help("The text a show or tutorial writes on screen. Off, it plays without the text; the sound and the timing stay the same.")
+                Chip(text: "POINTERS", on: app.tutor.pointers, tint: .yellow) { app.tutor.pointers.toggle() }.fixedSize().frame(height: 22)
+                    .help("The yellow frame a show or tutorial puts around the control it is talking about. Off, nothing is framed; the sound and the timing stay the same.")
+                Text("both off: a clean screen for an audience").font(Theme.mono(9)).foregroundStyle(Theme.faint).lineLimit(1)
+            }
+            HStack(spacing: 8) {
                 Text("BUFFER").font(Theme.label(10)).foregroundStyle(Theme.dim).frame(width: 60, alignment: .leading)
                 Segments(options: ["64", "128", "256", "512"], selected: [64, 128, 256, 512].firstIndex(of: app.bufferFrames) ?? 1, tint: .white) {
                     app.bufferFrames = [64, 128, 256, 512][$0]

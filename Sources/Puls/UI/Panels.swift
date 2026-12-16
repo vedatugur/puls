@@ -137,6 +137,7 @@ struct MixerView: View {
     private var addOut: some View {
         Chip(text: "+ OUT") { if let out = app.addOut() { app.tutor.show("\(out.name) added. Send an instrument or a deck to it in the ROUTING tab.", target: "mixer", seconds: 5) } }
             .fixedSize().frame(height: 18).opacity(app.canAddOut ? 1 : 0.35)
+            .spot("mixer.addOut")
             .help(app.canAddOut ? "Add an out: a new channel with its own EQ, filter, effect sends and fader. Instruments, decks and the input are sent to outs in the ROUTING tab."
                                 : "The mixer has room for \(Mixer.maxOuts) outs")
     }
@@ -354,7 +355,7 @@ struct SynthView: View {
 
     var body: some View {
         let _ = Debug.changes ? Self._printChanges() : ()
-        Panel(AppModel.shared.instrument(synth.index)?.name ?? "SYNTH", .synth, trailing: AnyView(HStack(spacing: 6) { if pages { pager }; OutPicker(out: AppModel.shared.instrument(synth.index)?.out ?? 0) { AppModel.shared.setOut(of: synth.index, to: $0) }; KeyboardOwner(index: synth.index); presetMenu })) {
+        Panel(AppModel.shared.instrument(synth.index)?.name ?? "SYNTH", .synth, trailing: AnyView(HStack(spacing: 6) { if pages { pager }; OutPicker(out: AppModel.shared.instrument(synth.index)?.out ?? 0, name: pages ? "synth.out" : nil) { AppModel.shared.setOut(of: synth.index, to: $0) }; KeyboardOwner(index: synth.index); presetMenu })) {
                 VStack(spacing: 6) {
                     selectors.frame(height: 20)
                     arpRow.frame(height: 20)
@@ -707,10 +708,16 @@ struct InputView: View {
 /// The out a block's sound goes to, picked in the block's own header: any mixer channel, or a new one.
 struct OutPicker: View {
     let out: Int
+    /// A name a caption can point at this picker by.
+    var name: String? = nil
     let set: (Int) -> Void
     @Environment(AppModel.self) private var app
 
     var body: some View {
+        if let name { menu.spot(name) } else { menu }
+    }
+
+    private var menu: some View {
         Menu {
             ForEach(app.strips) { strip in
                 Button((strip.index == out ? "✓ " : "   ") + strip.name) { set(strip.index) }
@@ -759,11 +766,12 @@ struct KeysBlock: View {
         let slot = app.plugins.slot(instrument.pluginSlot)
         Panel(instrument.name, .synth, trailing: AnyView(HStack(spacing: 6) {
             Text(slot?.loaded == true ? (slot?.name ?? "") : "Puls synth").font(Theme.label(9)).foregroundStyle(Theme.dim).lineLimit(1)
-            OutPicker(out: instrument.out) { app.setOut(of: instrument.index, to: $0) }
+            OutPicker(out: instrument.out, name: "keys.\(instrument.index).out") { app.setOut(of: instrument.index, to: $0) }
             if slot?.loaded == true { Chip(text: "WINDOW") { app.plugins.openWindow(instrument.pluginSlot) }.fixedSize().frame(height: 18) }
             KeyboardOwner(index: instrument.index)
         })) {
             KeyboardView(synth: instrument.synth).frame(minHeight: 44, maxHeight: .infinity)
         }
+        .spot("keys.\(instrument.index)")
     }
 }

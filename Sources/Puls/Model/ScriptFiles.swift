@@ -3,11 +3,38 @@ import AppKit
 import Observation
 import UniformTypeIdentifiers
 
+/// What a file says it is, beyond a layer: a whole piece the SHOW chip can start, or a guided
+/// tour the TUTORIAL chip can start. A file says so with `// @show` or `// @tutorial` on a line
+/// of its own among its first lines; the two files named `show` and `tutorial` are one by name.
+enum ScriptKind: String {
+    case show, tutorial
+
+    static func of(name: String, source: String) -> ScriptKind? {
+        var seen = 0
+        for line in source.split(separator: "\n", omittingEmptySubsequences: false) {
+            seen += 1
+            if seen > 12 { break }
+            let words = line.trimmingCharacters(in: .whitespaces)
+            guard words.hasPrefix("//") else { continue }
+            let tag = words.dropFirst(2).trimmingCharacters(in: .whitespaces).lowercased()
+            if tag == "@show" { return .show }
+            if tag == "@tutorial" { return .tutorial }
+        }
+        switch (name as NSString).lastPathComponent {
+        case DefaultScripts.showName: return .show
+        case DefaultScripts.tutorialName: return .tutorial
+        default: return nil
+        }
+    }
+}
+
 /// The performance files on disk and the one open in the editor. Files can sit in
 /// folders; a file's name is its path inside the Performanslar folder without ".js".
 @Observable
 final class ScriptFiles {
     var files: [String] = []
+    /// Which of the files are shows and which are tutorials.
+    private(set) var kinds: [String: ScriptKind] = [:]
     var current = ""
     var text = ""
     private(set) var savedText = ""
@@ -76,6 +103,27 @@ final class ScriptFiles {
             let da = a.contains("/"), db = b.contains("/")
             return da == db ? a.localizedStandardCompare(b) == .orderedAscending : !da
         }
+        var marked: [String: ScriptKind] = [:]
+        for name in files {
+            guard let source = name == current ? text : try? String(contentsOf: url(name), encoding: .utf8) else { continue }
+            marked[name] = ScriptKind.of(name: name, source: source)
+        }
+        kinds = marked
+    }
+
+    /// What a file is: a show, a tutorial, or (nil) a layer like any other.
+    func kind(of name: String) -> ScriptKind? {
+        if let k = kinds[name] { return k }
+        // Before the folder has been read (a render from the command line), the built-in files still know.
+        guard !files.contains(name), let source = DefaultScripts.all.first(where: { $0.name == name })?.source else { return nil }
+        return ScriptKind.of(name: name, source: source)
+    }
+
+    /// The files of a kind, the built-in one first.
+    func list(_ kind: ScriptKind) -> [String] {
+        let first = kind == .show ? DefaultScripts.showName : DefaultScripts.tutorialName
+        let found = files.filter { kinds[$0] == kind }
+        return found.filter { $0 == first } + found.filter { $0 != first }
     }
 
     /// The folders that hold files, in order, with "" for the top level.
@@ -114,6 +162,8 @@ final class ScriptFiles {
         do { try text.write(to: url(current), atomically: true, encoding: .utf8) } catch { return false }
         savedText = text
         modified = stamp(current)
+        let kind = ScriptKind.of(name: current, source: text)
+        if kinds[current] != kind { kinds[current] = kind }
         return true
     }
 
@@ -163,14 +213,14 @@ final class ScriptFiles {
     func run() {
         guard !current.isEmpty else { return }
         save()
-        app.engine.run(text, name: current, onTheBar: !DefaultScripts.setsItsOwnClock(current))
+        app.engine.run(text, name: current, onTheBar: kind(of: current) == nil)
     }
 
     /// Runs a file from the list without opening it.
     func toggle(_ name: String) {
         if app.engine.isRunning(name) || app.engine.isQueued(name) { app.engine.stop(name); return }
         guard let source = source(of: name) else { return }
-        app.engine.run(source, name: name, onTheBar: !DefaultScripts.setsItsOwnClock(name))
+        app.engine.run(source, name: name, onTheBar: kind(of: name) == nil)
     }
 
     /// Picks up a change made in another editor: reloads the text and, if the file is

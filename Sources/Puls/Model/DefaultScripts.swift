@@ -5,8 +5,6 @@ import Foundation
 enum DefaultScripts {
     static let showName = "show"
     static let tutorialName = "tutorial"
-    /// The two pieces that set their own clock: they start at once instead of waiting for a bar line.
-    static func setsItsOwnClock(_ name: String) -> Bool { name == showName || name == tutorialName }
 
     /// The names the built-in files had while the app was in Turkish, and what each is called now.
     static let renamed = ["gosteri": "show", "ogretici": "tutorial", "ornek-desen": "example-pattern", "ornek-gecis": "example-snapshots"]
@@ -14,6 +12,7 @@ enum DefaultScripts {
     static let all: [(name: String, source: String)] = [
         (showName, show),
         (tutorialName, tutorial),
+        (blocksTourName, blocksTour),
         ("example-pattern", patternExample),
         ("example-snapshots", snapshotExample),
     ]
@@ -515,6 +514,85 @@ enum DefaultScripts {
     // Start: the melody deck keeps time, the drum deck follows it; the clock counts from zero.
     A.sync(true);
     B.play(); A.play();
+    clock.reset();
+    """#
+
+    static let blocksTourName = "tutorial-blocks"
+
+    /// A short second tutorial: the blocks on the surface, instruments and outs.
+    static let blocksTour = #"""
+    // THE BLOCKS TOUR: blocks, instruments and outs in a minute and a half. 112 BPM.
+    // @tutorial
+    //
+    // The line above makes this file a tutorial: it is listed in the menu beside the TUTORIAL button.
+    // (A file with "// @show" on a line of its own is listed beside SHOW the same way.)
+    // It adds an instrument, an out, a keyboard block and a keypad to show them, and takes them away at the end.
+
+    bpm(112);
+    const chapter = (beat, name) => at(beat, () => title(name));
+    const cap = (beat, text, on, len = 8) => at(beat, () => say(text, on ? { on, for: len } : { for: len }));
+
+    synth.allOff();
+    seq.run(false); seq.show(false);
+    drums.mode('drum');
+    let lead = null;
+
+    function tidy() {
+      drums.stop('tour-beat');
+      if (lead) { lead.stop('tour-line'); lead.allOff(); }
+      seq.show(false); drums.mode('drum');
+      desk.undo();
+      title('');
+    }
+    onStop(tidy);
+
+    // A quiet beat under the talk.
+    drums.seq('kick ~ kick ~, ~ ~ ~ hat ~ ~ hat ~', { name: 'tour-beat', velocity: 0.6 });
+
+    // 1 · BLOCKS
+    chapter(0, '1 · Blocks');
+    cap(0.5, "Everything on screen is a block: the decks, the mixer, the pads, the synth. ARRANGE lets you move them.", 'top.arrange', 9);
+    at(4, () => desk.arrange(true));
+    cap(10, "While ARRANGE is on, take a block anywhere on it and drop it on the edge of another block to put it there, or on its middle to make the two change places.", 'mixer', 11);
+    cap(22, "The line between two blocks can be dragged: one gets bigger, the other smaller. Click DONE when you are finished.", 'top.arrange', 9);
+    at(31, () => desk.arrange(false));
+
+    // 2 · INSTRUMENTS
+    chapter(32, '2 · Instruments');
+    cap(32.5, "+ BLOCK puts more blocks on the surface: one you closed, a new instrument, an input, a keypad.", 'top.addBlock', 10);
+    at(43.5, () => {
+      lead = inst('TOUR LEAD');
+      lead.patch({ mix: 0.4, detune: 0.15, sub: 0.2, reso: 0.3, env: 0.5, key: 0.4, fa: 0.02, fd: 0.4, fs: 0.2, fr: 0.3, aa: 0.02, ad: 0.45, as: 0.5, ar: 0.3 }, ['saw', 'sqr']);
+      lead.set('cutoff', 0.5); lead.set('volume', 0.8);
+      lead.to('TOUR OUT');
+      out('TOUR OUT').set('fader', 0.75);
+      desk.keys(lead);
+      lead.seq('a3 ~ c4 e4 ~ a4 ~ e4, a2 ~ ~ ~', { cycle: 4, name: 'tour-line', gate: 0.6, velocity: 0.7 });
+    });
+    at(44, () => say("I added an instrument, TOUR LEAD, with a keyboard block of its own. It is playing now; you could play it too.", { on: 'keys.' + lead.index, for: 11 }));
+
+    // 3 · OUTS
+    chapter(56, '3 · Outs');
+    at(56.5, () => say("The top of a block says where its sound goes: the arrow and a name. Click it to pick another mixer channel, or a new one.", { on: 'keys.' + lead.index + '.out', for: 11 }));
+    at(68, () => say("TOUR LEAD goes to an out of its own, TOUR OUT: a channel in the mixer with its own fader, EQ, filter and effects.", { on: out('TOUR OUT').id('fader'), for: 10 }));
+    at(70, () => { const f = out('TOUR OUT').id('fader'); ramp(f, 70, 73, 0.75, 0.3); ramp(f, 73, 77, 0.3, 0.75); });
+    cap(79, "+ OUT in the mixer adds an empty channel. Then send a block to it from the top of that block.", 'mixer.addOut', 9);
+
+    // 4 · SEQUENCER LANES
+    chapter(88, '4 · Sequencer lanes');
+    at(88, () => seq.show(true));
+    cap(89, "The sequencer holds up to four lanes of notes. LANE picks the lane, and which instrument that lane plays.", 'seq.lanes', 10);
+    cap(100, "So one lane can keep a bass going on one instrument while another lane plays TOUR LEAD.", 'seq.roll', 9);
+
+    // 5 · PADS AND KEYPADS
+    chapter(110, '5 · Pads and keypads');
+    at(110, () => { seq.show(false); drums.mode('notes'); });
+    cap(111, "The pads' NOTES face turns them into a keyboard for any instrument. Every pad is a note of the scale, so nothing sounds wrong.", 'pads', 10);
+    at(122, () => { drums.mode('drum'); desk.keypad(); });
+    cap(123, "A keypad is one more set of sixteen pads with an instrument of its own. + BLOCK adds up to four of them.", 'keypad0', 10);
+    cap(134, "That is the tour. What I added is taken away again now; add your own with + BLOCK and + OUT.", null, 9);
+    at(144, () => { tidy(); done(); });
+
     clock.reset();
     """#
 

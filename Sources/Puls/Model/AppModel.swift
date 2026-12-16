@@ -518,8 +518,8 @@ final class AppModel {
             self.backdropButton.isOn = self.stage.backdrop
         }
         backdropButton.isOn = stage.backdrop
-        showButton = Trigger("show.run", "SHOW", .stage) { [unowned self] in self.toggleShow() }
-        tutorialButton = Trigger("show.tutorial", "TUTORIAL", .stage) { [unowned self] in self.toggleShow(DefaultScripts.tutorialName) }
+        showButton = Trigger("show.run", "SHOW", .stage) { [unowned self] in self.toggleShow(kind: .show) }
+        tutorialButton = Trigger("show.tutorial", "TUTORIAL", .stage) { [unowned self] in self.toggleShow(kind: .tutorial) }
     }
 
     // MARK: Startup
@@ -588,17 +588,54 @@ final class AppModel {
 
     // MARK: The show and switches scripts flip
 
-    /// Starts the built-in show from its file, or stops it if it is running.
+    /// The show and the tutorial the chips start with a plain click: the ones picked last.
+    var showPick: String = UserDefaults.standard.string(forKey: "puls.pick.show") ?? DefaultScripts.showName {
+        didSet { UserDefaults.standard.set(showPick, forKey: "puls.pick.show") }
+    }
+    var tutorialPick: String = UserDefaults.standard.string(forKey: "puls.pick.tutorial") ?? DefaultScripts.tutorialName {
+        didSet { UserDefaults.standard.set(tutorialPick, forKey: "puls.pick.tutorial") }
+    }
+
+    /// The file a chip starts: the one picked last, or the built-in one when that file is gone.
+    func picked(_ kind: ScriptKind) -> String {
+        let pick = kind == .show ? showPick : tutorialPick
+        let list = scripts.list(kind)
+        if list.isEmpty || list.contains(pick) { return pick }
+        return list[0]
+    }
+
+    /// The show or tutorial that is playing, if one is.
+    func playing(_ kind: ScriptKind) -> String? { engine.layers.first { engine.kind(of: $0) == kind } }
+
+    /// What the SHOW and TUTORIAL chips (and whatever MIDI control or key was taught to them) do:
+    /// stop the one that is playing, or start the one picked last.
+    func toggleShow(kind: ScriptKind) {
+        if let running = playing(kind) {
+            engine.stop(running)
+            tutor.clear()
+            return
+        }
+        toggleShow(picked(kind))
+    }
+
+    /// Picks a show or tutorial from a chip's menu: it is remembered, and it starts.
+    func pick(_ name: String) {
+        guard let kind = scripts.kind(of: name) else { return }
+        if kind == .show { showPick = name } else { tutorialPick = name }
+        if !engine.isRunning(name) { toggleShow(name) }
+    }
+
+    /// Starts a show or tutorial from its file, or stops it if it is running.
     func toggleShow(_ name: String = DefaultScripts.showName) {
         if engine.isRunning(name) {
             engine.stop(name)
             tutor.clear()
             return
         }
-        // One of the two at a time: both take the whole surface.
-        for other in [DefaultScripts.showName, DefaultScripts.tutorialName] where engine.isRunning(other) { engine.stop(other) }
-        // The tutorial is about what it writes on the screen: it turns the captions on.
-        if name == DefaultScripts.tutorialName { tutor.guiding = true }
+        // One at a time: each takes the whole surface.
+        for other in engine.layers where engine.kind(of: other) != nil { engine.stop(other) }
+        // A tutorial is about what it shows on the screen: it may steer the screen.
+        if scripts.kind(of: name) == .tutorial { tutor.guiding = true }
         scripts.open(name)
         scripts.run()
         tab = .code

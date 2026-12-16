@@ -310,7 +310,7 @@ enum SelfTest {
 
     /// Performs the built-in show offline, writes it to a WAV and prints the level of each two-bar stretch.
     static func renderShow(to url: URL, name: String = DefaultScripts.showName) -> Int32 {
-        let source = name == DefaultScripts.tutorialName ? DefaultScripts.tutorial : DefaultScripts.show
+        guard let source = DefaultScripts.all.first(where: { $0.name == name })?.source else { print("no built-in file called \(name)"); return 1 }
         // The tutorial plays the show's arrangement 216 beats later.
         let shift = name == DefaultScripts.tutorialName ? 216.0 : 0
         let app = AppModel.shared
@@ -362,7 +362,7 @@ enum SelfTest {
                 chPeak = [0, 0, 0]
             }
             if !engine.running { tail += 1 }
-            if blocks > Int(300 * sr) / block { print("bitmedi"); return 1 }
+            if blocks > Int(600 * sr) / block { print("bitmedi"); return 1 }
         }
         print(String(format: "%.1f s ses, %.1f s'de çizildi; drop'lardan sonra deck farkı en çok %.1f örnek%@",
                      Double(blocks * block) / sr, Date().timeIntervalSince(started), drift, bad ? "; SAYI HATASI" : ""))
@@ -1151,6 +1151,43 @@ enum SelfTest {
             if let bass { app.removeInstrument(bass.index) }
             check("scripts name instruments and outs", made && knob && played && fader && app.instruments.count == 1 && app.strips.count == 5,
                   "eklendi ve gönderildi: \(made), kendi düğmesi: \(knob), nota çaldı: \(played), out'un fader'ı ve davulun yönü: \(fader)")
+        }
+
+        // Shows and tutorials: a file says which it is, the built-in ones are found, the one that is run is the
+        // one that plays and lights its own chip, Captions off draws no caption without changing what is said
+        // or when, and a tutorial takes away again what it added to the desk.
+        do {
+            let app = AppModel.shared
+            let engine = app.engine
+            let kinds = DefaultScripts.all.map { ($0.name, ScriptKind.of(name: $0.name, source: $0.source)) }
+            let shows = kinds.filter { $0.1 == .show }.map(\.0), tutorials = kinds.filter { $0.1 == .tutorial }.map(\.0)
+            let tagged = ScriptKind.of(name: "benim", source: "// my piece\n// @show\nbpm(120);") == .show
+                && ScriptKind.of(name: "tur", source: "//@Tutorial\n") == .tutorial
+                && ScriptKind.of(name: "katman", source: "bpm(120); // @show is not a heading here\n") == nil
+            check("show ve öğretici dosyaları bulunur", shows.contains(DefaultScripts.showName) && tutorials == [DefaultScripts.tutorialName, DefaultScripts.blocksTourName] && tagged,
+                  "show: \(shows.joined(separator: ", ")); öğretici: \(tutorials.joined(separator: ", ")); başlık satırı okunur: \(tagged)")
+
+            let was = (app.tutor.guiding, app.tutor.captions, app.tutor.pointers)
+            app.tutor.guiding = true; app.tutor.captions = false; app.tutor.pointers = true
+            engine.stopAll()
+            engine.run(DefaultScripts.blocksTour, name: DefaultScripts.blocksTourName, onTheBar: false)
+            for _ in 0..<400 { engine.tick(); app.mixer.render(block, l, r, cueL: nil, cueR: nil) }
+            let lit = engine.kind(of: DefaultScripts.blocksTourName) == .tutorial && app.tutorialButton.isOn && !app.showButton.isOn
+            check("seçilen öğretici çalar", engine.isRunning(DefaultScripts.blocksTourName) && lit, "çalan: \(engine.layers.joined(separator: ", ")); TUTORIAL düğmesi yanıyor: \(app.tutorialButton.isOn)")
+            let said = !app.tutor.text.isEmpty && app.tutor.fromFile
+            let hidden = !app.tutor.captionDrawn && app.tutor.titleDrawn.isEmpty && !app.tutor.title.isEmpty
+            app.tutor.captions = true
+            let back = app.tutor.captionDrawn && !app.tutor.titleDrawn.isEmpty
+            app.tutor.pointers = false
+            check("altyazı kapalıyken çizilmez", said && hidden && back, "dosya altyazı yazdı: \(said), kapalıyken gizli: \(hidden), açınca geri geldi: \(back)")
+            // Far enough for the tour to have added its instrument and out.
+            for _ in 0..<9500 { engine.tick(); app.mixer.render(block, l, r, cueL: nil, cueR: nil) }
+            let added = app.instruments.contains { $0.name == "TOUR LEAD" } && app.strips.contains { $0.name == "TOUR OUT" }
+            engine.stop(DefaultScripts.blocksTourName)
+            let gone = app.instruments.count == 1 && app.strips.count == 5 && !app.tutorialButton.isOn
+            check("öğretici eklediklerini geri alır", added && gone, "eklendi: \(added); durunca \(app.instruments.count) enstrüman, \(app.strips.count) çıkış")
+            app.tutor.clear()
+            (app.tutor.guiding, app.tutor.captions, app.tutor.pointers) = was
         }
 
         // The pads as a keyboard: on the NOTES face a pad holds a note of the instrument it is turned to,

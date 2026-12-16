@@ -12,6 +12,12 @@ private final class ScriptRun {
     var finishRequested = false
     var threw = false
     var pending: (source: String, at: Double)?
+    var kind: ScriptKind?
+    /// What this run put on the desk, so `desk.undo()` can take it away again.
+    var madeInstruments: [Int] = []
+    var madeOuts: [Int] = []
+    var openedBlocks: [Block] = []
+    var madeKeypads = 0
 
     init(name: String, ctx: JSContext, origin: Double) {
         self.name = name
@@ -46,6 +52,14 @@ final class ScriptEngine {
     var running: Bool { !layers.isEmpty }
     func isRunning(_ name: String) -> Bool { runs[name] != nil }
     func isQueued(_ name: String) -> Bool { queued.contains { $0.name == name } }
+    /// Whether a running layer is a show or a tutorial.
+    func kind(of name: String) -> ScriptKind? { runs[name]?.kind }
+
+    private func light(_ kind: ScriptKind?) {
+        guard let kind else { return }
+        let on = runs.values.contains { $0.kind == kind }
+        (kind == .show ? app.showButton : app.tutorialButton)?.isOn = on
+    }
 
     /// Where a running script is, in beats from its start.
     func beat(of name: String) -> Double {
@@ -97,8 +111,7 @@ final class ScriptEngine {
     private func finish(_ run: ScriptRun) {
         runs[run.name] = nil
         layers.removeAll { $0 == run.name }
-        if run.name == DefaultScripts.showName { app.showButton.isOn = false }
-        if run.name == DefaultScripts.tutorialName { app.tutorialButton.isOn = false }
+        light(run.kind)
     }
 
     private func start(_ source: String, name: String, origin: Double) {
@@ -124,8 +137,8 @@ final class ScriptEngine {
         }
         if failed == name { failed = "" }
         run.tickFn = c.objectForKeyedSubscript("__tick")
-        if name == DefaultScripts.showName { app.showButton.isOn = true }
-        if name == DefaultScripts.tutorialName { app.tutorialButton.isOn = true }
+        run.kind = ScriptKind.of(name: name, source: source)
+        light(run.kind)
         say("▶ \(name)")
     }
 
@@ -220,7 +233,7 @@ final class ScriptEngine {
         put("_say", { [weak self] (text: String, target: String, beats: Double) in
             guard let self, self.app.tutor.guiding else { return }
             let seconds = beats > 0 ? beats * 60 / Double(max(40, self.app.mixer.clock.bpm)) : 6
-            self.app.tutor.show(text, target: target, seconds: seconds)
+            self.app.tutor.show(text, target: target, seconds: seconds, fromFile: true)
         } as @convention(block) (String, String, Double) -> Void)
         put("_title", { [weak self] (text: String) in
             guard let self, self.app.tutor.guiding else { return }
@@ -256,21 +269,23 @@ final class ScriptEngine {
             }
         } as @convention(block) (Double, JSValue) -> Void)
         // An instrument by name or number; with `make`, one of that name is added when there is none. -1: no such instrument.
-        put("_inst", { [weak self] (which: JSValue, make: Bool) -> Double in
+        put("_inst", { [weak self, weak run] (which: JSValue, make: Bool) -> Double in
             guard let self else { return -1 }
             if which.isNumber { let i = Int(which.toInt32()) - 1; return self.app.instrument(i) != nil ? Double(i) : -1 }
             let name = (which.toString() ?? "").uppercased()
             if let found = self.app.instruments.first(where: { $0.name == name }) { return Double(found.index) }
             guard make, let added = self.app.addInstrument(name: name) else { return -1 }
+            run?.madeInstruments.append(added.index)
             return Double(added.index)
         } as @convention(block) (JSValue, Bool) -> Double)
         // An out by name; with `make`, one of that name is added when there is none. Answers the part of its
         // controls' ids that names it ("synth", "out6"), or "" when there is no such out.
-        put("_out", { [weak self] (name: String, make: Bool) -> String in
+        put("_out", { [weak self, weak run] (name: String, make: Bool) -> String in
             guard let self else { return "" }
             let wanted = name.uppercased()
             if let found = self.app.strips.first(where: { $0.name == wanted || $0.key == name.lowercased() }) { return found.key }
             guard make, let added = self.app.addOut(name: wanted) else { return "" }
+            run?.madeOuts.append(added.index)
             return added.key
         } as @convention(block) (String, Bool) -> String)
         // Sends an instrument (a number), a deck ("a", "b"), the drums or the input to an out.
@@ -357,6 +372,33 @@ final class ScriptEngine {
             let wanted = ["library": AppModel.Tab.library, "routing": .plugins, "plugins": .plugins, "kitaplik": .library, "stage": .stage, "sahne": .stage, "code": .code, "kod": .code, "midi": .midi, "settings": .settings, "ayar": .settings]
             if let t = wanted[name.lowercased()] { self.app.tab = t }
         } as @convention(block) (String) -> Void)
+
+        // The blocks on the surface. Like tabs, they are the performer's screen: a file only moves them
+        // while it is allowed to guide. `undo` takes away everything this run added to the desk.
+        put("_desk", { [weak self, weak run] (what: String, n: Double) in
+            guard let self, let run else { return }
+            if what == "undo" {
+                for block in run.openedBlocks { self.app.layout.close(block) }
+                for _ in 0..<run.madeKeypads { self.app.removeLastKeypad() }
+                for i in run.madeInstruments { self.app.removeInstrument(i) }
+                for o in run.madeOuts { self.app.removeOut(o) }
+                run.openedBlocks = []; run.madeKeypads = 0; run.madeInstruments = []; run.madeOuts = []
+                self.app.layout.arranging = false
+                return
+            }
+            guard self.app.tutor.guiding else { return }
+            switch what {
+            case "keys", "synth":
+                let block = what == "keys" ? Block.keys(of: Int(n)) : Block.synth(of: Int(n))
+                guard self.app.instrument(Int(n)) != nil, self.app.layout.frames[block] == nil else { return }
+                self.app.layout.open(block)
+                run.openedBlocks.append(block)
+            case "keypad":
+                if self.app.keypads.isEmpty, self.app.addKeypad(show: true) != nil { run.madeKeypads += 1 }
+            case "arrange": self.app.layout.arranging = n > 0.5
+            default: self.say("? \(layer): no such block: \(what)")
+            }
+        } as @convention(block) (String, Double) -> Void)
 
         // Layers: one script can start and stop others.
         put("_layer", { [weak self] (name: String, on: Bool) in
@@ -601,6 +643,7 @@ enum ScriptPrelude {
         set: (knob, v) => _set(_instPrefix(i) + '.' + knob, v),
         /// Sends its sound to an out, by name (added when there is none): inst('BASS').to('LOW')
         to: name => { const key = _out(String(name), true); if (key) _send(i, key); },
+        index: i,
       };
     }
     const synth = __instrument(0);
@@ -676,6 +719,16 @@ enum ScriptPrelude {
         mix: v => set('fx' + unit + '.mix', v),
       };
     }
+    /// The blocks on the surface, for tutorials: desk.keys(inst('LEAD')) puts a keyboard block for it there,
+    /// desk.keypad() a keypad, desk.arrange(true) turns ARRANGE on; desk.undo() takes away again every
+    /// instrument, out and block this file added.
+    const desk = {
+      keys: x => _desk('keys', x && x.index !== undefined ? x.index : 0),
+      panel: x => _desk('synth', x && x.index !== undefined ? x.index : 0),
+      keypad: () => _desk('keypad', 0),
+      arrange: on => _desk('arrange', on === false ? 0 : 1),
+      undo: () => _desk('undo', 0),
+    };
     const mixer = { side: (channel, side) => _side(channel, side === 'A' ? -1 : side === 'B' ? 1 : 0) };
     /// The pattern sequencer: patterns A to D, each with the drum rows and a row of synth notes.
     const seq = {

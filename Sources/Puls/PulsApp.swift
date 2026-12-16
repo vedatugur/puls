@@ -55,7 +55,9 @@ struct PulsApp: App {
             exit(Preview.render(statePath: args[i + 1], outPath: args[i + 2], sampleRate: Double(args[i + 3]) ?? 48000))
         }
         if let i = args.firstIndex(of: "--render-show"), i + 1 < args.count {
-            exit(SelfTest.renderShow(to: URL(fileURLWithPath: args[i + 1]), name: args.contains("--tutorial") ? DefaultScripts.tutorialName : DefaultScripts.showName))
+            // The show; with --tutorial the tutorial; with --file=<name> any built-in file.
+            let named = args.first { $0.hasPrefix("--file=") }.map { String($0.dropFirst(7)) }
+            exit(SelfTest.renderShow(to: URL(fileURLWithPath: args[i + 1]), name: named ?? (args.contains("--tutorial") ? DefaultScripts.tutorialName : DefaultScripts.showName)))
         }
         if let i = args.firstIndex(of: "--shots"), i + 1 < args.count {
             let dir = URL(fileURLWithPath: args[i + 1])

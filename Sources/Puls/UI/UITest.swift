@@ -517,6 +517,57 @@ enum UITest {
             app.tutor.clear()
         }
 
+        // Shows and tutorials: both lists are found, the one picked from a chip's menu is the one that plays
+        // (and the one the chip starts next time), and with Captions off a file's caption is not drawn.
+        let picks = (app.showPick, app.tutorialPick, app.tutor.guiding, app.tutor.captions, app.tutor.pointers)
+        steps.append {
+            let shows = app.scripts.list(.show), tutorials = app.scripts.list(.tutorial)
+            check("show ve öğretici listeleri bulunur", shows.first == DefaultScripts.showName
+                  && tutorials.first == DefaultScripts.tutorialName && tutorials.contains(DefaultScripts.blocksTourName) && !tutorials.contains("example-pattern"),
+                  "show: \(shows.joined(separator: ", ")); öğretici: \(tutorials.joined(separator: ", "))")
+            check("seçim menüleri ekranda", (Spots.shared.frames["show.pick"]?.width ?? 0) > 0 && (Spots.shared.frames["tutorial.pick"]?.width ?? 0) > 0,
+                  "show menüsü \(Int(Spots.shared.frames["show.pick"]?.width ?? 0)) pt, öğretici menüsü \(Int(Spots.shared.frames["tutorial.pick"]?.width ?? 0)) pt")
+            app.tutor.captions = true; app.tutor.pointers = true
+            app.pick(DefaultScripts.blocksTourName)
+        }
+        for _ in 0..<8 { steps.append {} }
+        steps.append {
+            check("menüden seçilen öğretici çalar", app.engine.isRunning(DefaultScripts.blocksTourName) && !app.engine.isRunning(DefaultScripts.tutorialName)
+                  && app.tutorialButton.isOn && !app.showButton.isOn && app.tutorialPick == DefaultScripts.blocksTourName,
+                  "çalan: \(app.engine.layers.joined(separator: ", ")); hatırlanan: \(app.tutorialPick)")
+            app.tutorialButton.press(); app.tutorialButton.release()
+        }
+        for _ in 0..<4 { steps.append {} }
+        steps.append {
+            let stopped = !app.engine.running && !app.tutorialButton.isOn
+            let tidy = !app.instruments.contains { $0.name == "TOUR LEAD" } && !app.strips.contains { $0.name == "TOUR OUT" }
+            check("düğme çalanı durdurur, eklediklerini geri alır", stopped && tidy, "çalan: \(app.engine.layers.count), enstrüman \(app.instruments.count), çıkış \(app.strips.count)")
+            app.tutorialButton.press(); app.tutorialButton.release()
+        }
+        for _ in 0..<8 { steps.append {} }
+        steps.append {
+            check("düğme son seçileni başlatır", app.engine.isRunning(DefaultScripts.blocksTourName), "çalan: \(app.engine.layers.joined(separator: ", "))")
+            app.engine.stopAll()
+            app.tutor.clear()
+            app.tutor.show("deneme", target: "mixer.a.filter", seconds: 4, fromFile: true)
+        }
+        for _ in 0..<6 { steps.append {} }
+        steps.append {
+            let f = Spots.shared.frames["tutor.caption"] ?? .zero
+            check("altyazı açıkken çizilir", f.width > 0 && app.tutor.captionDrawn && app.tutor.pointerDrawn, "altyazı \(Int(f.width))×\(Int(f.height))")
+            app.tutor.captions = false
+        }
+        for _ in 0..<6 { steps.append {} }
+        steps.append {
+            let f = Spots.shared.frames["tutor.caption"]
+            check("altyazı kapalıyken çizilmez, işaret kalır", f == nil && !app.tutor.captionDrawn && app.tutor.pointerDrawn, f.map { "altyazı hâlâ \(Int($0.width)) pt" } ?? "altyazı yok, sarı çerçeve var")
+            app.tutor.pointers = false
+            check("işaret kapalıyken çerçeve çizilmez", !app.tutor.pointerDrawn, app.tutor.pointerDrawn ? "çerçeve hâlâ var" : "çerçeve yok")
+            app.tutor.clear()
+            (app.showPick, app.tutorialPick, app.tutor.guiding, app.tutor.captions, app.tutor.pointers) = picks
+            app.tab = .library
+        }
+
         // The sequencer: a click puts a hit, a click on the roll puts a note, a drag makes it longer, a click takes it away.
         let seq = app.seq
         steps.append { seq.state = SeqState(); seq.open = true }

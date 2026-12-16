@@ -643,13 +643,27 @@ enum UITest {
                 app.seq.undo()
                 let undone = (0..<16).map { drums.step(pads.selected, $0) } == kept
                 check("davulda hazır ritim: bara 4 vuruş 1, 5, 9, 13'ü yakar, geri al eskiyi getirir", four && undone && Spots.shared.frames["drums.fill"] != nil, "dört vuruş: \(four), geri alındı: \(undone)")
-                let rec = Spots.shared.frames["drums.rec"] ?? .zero
-                check("davul bloğunda REC düğmesi var", rec.width > 20, "\(Int(rec.width)) pt")
                 if added > 0 { app.removeInstrument(added) }
                 app.layout.reset()
             }
             for _ in 0..<10 { steps.append {} }
             steps.append { check("enstrüman silinince bloğu da gider", app.instrument(added) == nil && app.layout.frames.count == blocks, "\(app.layout.frames.count) blok") }
+        }
+
+        // A drum that is switched off makes no sound, whoever strikes it; switched on again, it sounds.
+        do {
+            let pads = app.pads, drums = pads.drums
+            var before = 0, silent = false
+            steps.append { app.layout.open(.drums); before = drums.hits[3]; pads.drumOff[3] = true; pads.strike(3, velocity: 0.8); drums.held[3] = 0 }
+            for _ in 0..<8 { steps.append {} }
+            steps.append { silent = drums.hits[3] == before; pads.drumOff[3] = false; pads.strike(3, velocity: 0.8); drums.held[3] = 0 }
+            for _ in 0..<8 { steps.append {} }
+            steps.append {
+                check("davul bloğunda bir ses kapatılabilir", silent && drums.hits[3] > before && Spots.shared.frames["drums.cell4"] != nil && Spots.shared.frames["drums.rec"] == nil,
+                      "kapalıyken sustu: \(silent), açınca çaldı: \(drums.hits[3] > before)")
+                app.layout.reset()
+            }
+            for _ in 0..<10 { steps.append {} }
         }
 
         // REPEAT while recording: a held drum's repeats are written to the pattern, not only its first strike.

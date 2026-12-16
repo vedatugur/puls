@@ -137,6 +137,9 @@ final class PadsModel {
     var padChord = [Int](repeating: 0, count: 16)
     var noteLevel = [Float](repeating: 1, count: 16)
     var drumLevel = [Float](repeating: 1, count: 16)
+    /// The drums that are switched off in the drum block: silent in the pattern and under the hand.
+    var drumOff = [Bool](repeating: false, count: 16) { didSet { for i in 0..<min(16, DrumMachine.padCount) { drums.muted[i] = drumOff[i] } } }
+
     /// A drum pad's own colour: 0 is its family's.
     var drumTint = [Int](repeating: 0, count: 16)
     static let chords: [(name: String, steps: [Int])] = [("Single note", [0]), ("Fifth", [0, 7]), ("Major chord", [0, 4, 7]), ("Minor chord", [0, 3, 7]), ("Octave", [0, 12])]
@@ -149,6 +152,7 @@ final class PadsModel {
         var splitFX = false, latch = false, follow = false, drumsShown = false
         var gate: Float = 0.5, drumForce: Float = 1, noteForce: Float = 1
         var pattern = 0
+        var off: [Bool] = []
         var memory: [String: Memory] = [:]
         var notes: [Int] = [], chords: [Int] = [], noteLevels: [Float] = [], drumLevels: [Float] = [], tints: [Int] = []
 
@@ -158,7 +162,7 @@ final class PadsModel {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             func get<T: Decodable>(_ key: CodingKeys, _ fallback: T) -> T { (try? c.decodeIfPresent(T.self, forKey: key)) ?? fallback }
             splitFX = get(.splitFX, false); latch = get(.latch, false); follow = get(.follow, false); drumsShown = get(.drumsShown, false); gate = get(.gate, 0.5)
-            drumForce = get(.drumForce, 1); noteForce = get(.noteForce, 1); memory = get(.memory, [:]); pattern = get(.pattern, 0)
+            drumForce = get(.drumForce, 1); noteForce = get(.noteForce, 1); memory = get(.memory, [:]); pattern = get(.pattern, 0); off = get(.off, [])
             notes = get(.notes, []); chords = get(.chords, []); noteLevels = get(.noteLevels, []); drumLevels = get(.drumLevels, []); tints = get(.tints, [])
         }
     }
@@ -167,13 +171,14 @@ final class PadsModel {
     var setup: Setup {
         get {
             var s = Setup()
-            s.splitFX = splitFX; s.latch = latch; s.follow = followBar; s.drumsShown = drumsShown; s.gate = noteGate; s.drumForce = drumForce; s.noteForce = noteForce; s.memory = memory; s.pattern = notePattern
+            s.splitFX = splitFX; s.latch = latch; s.follow = followBar; s.drumsShown = drumsShown; s.gate = noteGate; s.drumForce = drumForce; s.noteForce = noteForce; s.memory = memory; s.pattern = notePattern; s.off = drumOff
             s.notes = padNote; s.chords = padChord; s.noteLevels = noteLevel; s.drumLevels = drumLevel; s.tints = drumTint
             return s
         }
         set {
             splitFX = newValue.splitFX; latch = newValue.latch; followBar = newValue.follow; drumsShown = newValue.drumsShown; noteGate = min(1, max(0.1, newValue.gate))
             drumForce = min(1, max(0.2, newValue.drumForce)); noteForce = min(1, max(0.2, newValue.noteForce)); memory = newValue.memory; notePattern = min(PadsModel.patterns.count, max(0, newValue.pattern))
+            if newValue.off.count == 16 { drumOff = newValue.off }
             if newValue.notes.count == 16 { padNote = newValue.notes.map { min(127, max(-1, $0)) } }
             if newValue.chords.count == 16 { padChord = newValue.chords.map { min(PadsModel.chords.count - 1, max(0, $0)) } }
             if newValue.noteLevels.count == 16 { noteLevel = newValue.noteLevels.map { min(1, max(0.1, $0)) } }

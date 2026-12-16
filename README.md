@@ -239,6 +239,10 @@ DRUMS bloğunda seçili sesin adına (**KICK ▾**) tıklamak o davula hazır ri
 vuruş, offbeat, 2 ve 4. LATCH ile kilitlenen nota, pad başka hedefe geçince çalmaya devam eder; hedefin
 üstünde bir nokta durur ve dişlideki "Stop every latched note" hepsini susturur.
 
+**DRUMS'ta sesler.** Bloktaki on altı hücre çalmaz; davulu pad'ler çalar. Bir hücreye tıklamak o sesi seçer
+(adımları gösterilir), yanındaki nokta sesi kapatır ya da açar: kapalı ses desende durur ama duyulmaz, pad'den
+basınca da çıkmaz. Kayıt (REC) yalnızca büyük sequencer'dadır.
+
 **Çekmece.** Üst çubuktaki **☰** sekmeleri (LIBRARY, STAGE, CODE, ROUTING, MIDI, SETTINGS) yüzeyden alıp
 sağ kenarda bir çekmeceye koyar. Kapalıyken bütün yüzey deck'lere, enstrümanlara ve pad'lere kalır;
 açıkken bloklar soluna sığar. Bir sekme istendiğinde (ör. LEARN) kendiliğinden açılır; **DOCK** sekmeleri

@@ -289,6 +289,8 @@ final class DrumMachine {
     private(set) var absoluteStep = 0
     /// Velocity of each pad currently held down, for note repeat.
     let held: UnsafeMutablePointer<UInt8>
+    /// Per pad: switched off. A drum that is off makes no sound, whoever strikes it.
+    let muted: UnsafeMutablePointer<Bool>
     var running = false
     /// How late the off-beat sixteenths play, 0...0.5 of a step.
     var swing: Float = 0
@@ -332,6 +334,8 @@ final class DrumMachine {
         skip.initialize(repeating: Int.min, count: DrumMachine.padCount)
         held = .allocate(capacity: DrumMachine.padCount)
         held.initialize(repeating: 0, count: DrumMachine.padCount)
+        muted = .allocate(capacity: DrumMachine.padCount)
+        muted.initialize(repeating: false, count: DrumMachine.padCount)
         hits = .allocate(capacity: DrumMachine.padCount)
         hits.initialize(repeating: 0, count: DrumMachine.padCount)
         flashes.initialize(repeating: 0, count: 64)
@@ -408,7 +412,7 @@ final class DrumMachine {
     // MARK: Audio thread
 
     private func start(_ pad: Int, _ velocity: Float, delay: Int, byHand: Bool = false) {
-        guard pad >= 0, pad < DrumMachine.padCount else { return }
+        guard pad >= 0, pad < DrumMachine.padCount, !muted[pad] else { return }
         // A closed hat cuts an open one short, as on a real pair.
         if pad == 15 { for i in 0..<DrumMachine.voiceCount where voices[i].active && voices[i].pad == 14 { voices[i].active = false } }
         var pick = 0, oldest = Int.max

@@ -669,9 +669,6 @@ struct DrumsBlock: View {
                 HStack(spacing: 4) {
                     Pad(trigger: pads.run, label: pads.running ? "■ STOP" : "▶ PLAY").frame(width: 54)
                         .help("Run or stop the drum sequencer; it takes its tempo from the playing deck")
-                    Chip(text: app.seq.recording ? "● REC" : "○ REC", on: app.seq.recording, tint: .red) { app.seq.recording.toggle() }
-                        .fixedSize().spot("drums.rec")
-                        .help("Record what you play: while the sequencer runs, every pad you hit is written to the nearest 1/16 and keeps playing. Press again to stop writing; the pattern plays on until STOP. ⌘Z undoes the last pass.")
                     // The sound whose steps are below. Its menu writes a ready rhythm for it: so many strikes to the bar.
                     Menu {
                         Text(DrumKit.names[pads.selected] + ": write a rhythm")
@@ -726,7 +723,7 @@ struct DrumsBlock: View {
                     Chip(text: onPads ? "PADS HERE" : "TAKE PADS", on: onPads, tint: Zone.pads.color) { pads.mode = .drum; app.saveSoon() }
                         .fixedSize().spot("drums.pads")
                         .help("Play the drums from the pads: the DRUMS face, or the bottom rows of the SPLIT face")
-                    Text("Click a sound to hear it; right-click for its character, level and colour; drop an audio file on it. MIDI learn teaches it to a pad.")
+                    Text("Click a sound to see its steps; its switch turns it off. Right-click: character, level, colour. Drop an audio file on it.")
                         .font(.system(size: 9, weight: .medium)).foregroundStyle(Theme.faint).lineLimit(2).minimumScaleFactor(0.8)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -774,10 +771,11 @@ struct DrumSteps: View {
     }
 }
 
+/// One drum of the kit in the drum block: its name and character, and a switch that turns it off.
+/// A click picks it, so its steps are the ones shown; the pads are what play it.
 struct DrumCell: View {
     let sound: Int
     @Environment(AppModel.self) private var app
-    @State private var down = false
 
     var body: some View {
         let pads = app.pads
@@ -785,34 +783,43 @@ struct DrumCell: View {
         let _ = pads.kitVersion
         let color = pads.drumTint[sound] > 0 ? PadsModel.tints[pads.drumTint[sound]].color : Theme.families[DrumKit.family(sound)]
         let own = !pads.custom[sound].isEmpty
-        let detail = own ? "your sound" : DrumKit.variants[pads.variants[sound]]
-        VStack(alignment: .leading, spacing: 1) {
-            Text(own ? pads.custom[sound] : DrumKit.names[sound]).font(Theme.label(9.5)).foregroundStyle(down ? Color.black : Theme.text).lineLimit(1).minimumScaleFactor(0.7)
-            Text(detail + (pads.drumLevel[sound] < 1 ? " · \(Int(pads.drumLevel[sound] * 100))%" : "")).font(Theme.label(8)).foregroundStyle(down ? Color.black.opacity(0.7) : Theme.dim).lineLimit(1).minimumScaleFactor(0.7)
-        }
-        .padding(.horizontal, 6)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(color.opacity(down ? 0.9 : 0.16)))
-        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(color.opacity(pads.selected == sound ? 1 : 0.5), lineWidth: pads.selected == sound ? 1.5 : 1))
-        .contentShape(Rectangle())
-        .gesture(
-            DragGesture(minimumDistance: 0)
-                .onChanged { _ in
-                    guard !down else { return }
-                    down = true
-                    pads.drumTriggers[sound].velocity = 0.85
-                    pads.drumTriggers[sound].press()
+        let off = pads.drumOff[sound]
+        let detail = off ? "off" : (own ? "your sound" : DrumKit.variants[pads.variants[sound]])
+        HStack(spacing: 2) {
+            Button { pads.selected = sound } label: {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(own ? pads.custom[sound] : DrumKit.names[sound]).font(Theme.label(9.5)).foregroundStyle(Theme.text.opacity(off ? 0.4 : 1)).lineLimit(1).minimumScaleFactor(0.6)
+                    Text(detail + (!off && pads.drumLevel[sound] < 1 ? " · \(Int(pads.drumLevel[sound] * 100))%" : "")).font(Theme.label(8)).foregroundStyle(Theme.dim.opacity(off ? 0.6 : 1)).lineLimit(1).minimumScaleFactor(0.6)
                 }
-                .onEnded { _ in down = false; pads.drumTriggers[sound].release() }
-        )
+                .padding(.leading, 6)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            // The switch: lit, the drum sounds; dark, it is silent in the pattern and under the pads.
+            Button { pads.drumOff[sound].toggle(); app.saveSoon() } label: {
+                Circle().fill(off ? Color.white.opacity(0.12) : color).frame(width: 9, height: 9)
+                    .overlay(Circle().strokeBorder(color.opacity(0.8), lineWidth: 1))
+                    .frame(width: 20).frame(maxHeight: .infinity).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(DrumKit.names[sound] + (off ? " off" : " on"))
+            .help(off ? "Switch \(DrumKit.names[sound]) back on" : "Switch \(DrumKit.names[sound]) off: it stays in the pattern but makes no sound")
+        }
+        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(color.opacity(off ? 0.05 : 0.16)))
+        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(color.opacity(pads.selected == sound ? 1 : (off ? 0.2 : 0.5)), lineWidth: pads.selected == sound ? 1.5 : 1).allowsHitTesting(false))
         .modifier(Learnable(id: pads.drumTriggers[sound].id))
         .dropDestination(for: URL.self) { urls, _ in
             guard let url = urls.first else { return false }
             pads.load(url, on: sound)
             return true
         }
-        .contextMenu { DrumSoundMenu(sound: sound) }
-        .help(DrumKit.names[sound] + ": click to hear it, right-click to change it")
+        .contextMenu {
+            Button(off ? "Switch on" : "Switch off") { pads.drumOff[sound].toggle(); app.saveSoon() }
+            Divider()
+            DrumSoundMenu(sound: sound)
+        }
+        .spot("drums.cell\(sound + 1)")
     }
 }
 

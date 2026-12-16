@@ -8,76 +8,78 @@ struct PadsView: View {
     var body: some View {
         let _ = Debug.changes ? Self._printChanges() : ()
         let pads = app.pads
+        let notesInHand = pads.mode == .notes || (pads.mode == .split && !pads.splitFX)
         VStack(spacing: 5) {
-            // The pads are a hand on something else, and this row is where it goes: one press takes them
-            // from the drums to a synth and on. The drums themselves, their kit and steps, are the DRUMS block's.
+            // 1. Where the hand goes: one press takes the pads from the drums to a synth and on. Each
+            // target wears its own colour, and so do the pads once they play it.
             let all = pads.targets, at = all.firstIndex(of: pads.target) ?? 0
             // With many instruments the row shows the six around the one in hand.
             let from = all.count <= 7 ? 0 : min(max(0, at - 3), all.count - 7)
             HStack(spacing: 3) {
-                Pad(trigger: pads.prevTarget, label: "◀").frame(width: 20).help("The pads go to the previous target. MIDI learn gives this to a button.")
+                Pad(trigger: pads.prevTarget, label: "◀").frame(width: 18).help("The pads go to the previous target. MIDI learn gives this to a button.")
                 ForEach(Array(all[from..<min(all.count, from + 7)].enumerated()), id: \.offset) { _, target in
-                    Chip(text: pads.name(of: target), on: target == pads.target, tint: Zone.pads.color) { pads.go(to: target) }
+                    let tint = PadsView.tint(target)
+                    Chip(text: all.count > 5 ? PadsView.short(pads.name(of: target)) : pads.name(of: target), on: target == pads.target, tint: tint) { pads.go(to: target) }
                         .frame(maxWidth: .infinity)
+                        .overlay(alignment: .bottom) { if target != pads.target { Capsule().fill(tint.opacity(0.85)).frame(height: 2).padding(.horizontal, 5).offset(y: -1.5).allowsHitTesting(false) } }
                 }
-                Pad(trigger: pads.nextTarget, label: "▶").frame(width: 20).help("The pads go to the next target. MIDI learn gives this to a button.")
+                Pad(trigger: pads.nextTarget, label: "▶").frame(width: 18).help("The pads go to the next target. MIDI learn gives this to a button.")
+                PadSetMenu().frame(width: 22)
             }
-            .frame(height: 20).spot("pads.plays")
-            .help("What the pads play: the drums, an instrument's notes (each pad a note, in key), drums and notes split, the effects, or the stage. One press switches; the block being played wears an orange rim.")
+            .frame(height: 24).spot("pads.plays")
+            .help("What the pads play: the drums, an instrument's notes (each pad a note, in key), drums and notes split, the effects, or the stage. One press switches; the block being played wears an orange rim. Each target remembers how you left it.")
             let _ = pads.kitVersion
-            HStack(spacing: 6) {
-                if pads.mode == .steps, pads.bars > 1 {
-                    StepBars(pads: pads)
-                } else {
-                    Text(pads.mode.hint).font(.system(size: 9.5, weight: .medium)).foregroundStyle(Theme.dim).lineLimit(1).minimumScaleFactor(0.7)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                if [.notes, .split, .fx].contains(pads.mode) {
-                    Chip(text: "LATCH", on: pads.latch, tint: Zone.pads.color) { pads.latch.toggle(); app.saveSoon() }
-                        .fixedSize().spot("pads.latch")
-                        .help("On, a note or an effect stays on when you let the pad go; press the pad again to end it")
-                }
-                if [.notes, .split].contains(pads.mode) {
-                    Chip(text: "REPEAT", on: pads.repeatOn, tint: Zone.pads.color) { pads.setRepeat(on: !pads.repeatOn) }
-                        .fixedSize().spot("pads.repeat")
-                        .help("On, a held pad strikes again and again in time with the tempo: drums and notes alike. With LATCH on too, the note goes on pulsing after you let go; press the pad again to end it.")
-                    Menu {
-                        ForEach(PadsModel.repeatNames.indices, id: \.self) { i in
-                            Button((pads.repeatRate == i ? "✓ " : "   ") + PadsModel.repeatNames[i]) { pads.setRepeat(on: true, rate: i); app.saveSoon() }
-                        }
-                    } label: { MenuChip(text: PadsModel.repeatNames[pads.repeatRate]) }
-                        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-                        .help("How fast a held pad repeats")
-                }
-                if pads.mode == .drum || pads.mode == .split {
-                    // The kit, each sound and the out are the drum block's.
-                    Chip(text: "SOUNDS ↗", tint: Zone.pads.color) { app.layout.open(.drums) }.fixedSize().spot("pads.sounds")
-                        .help("Open the DRUMS block: the kit, every sound's character, level and colour, your own samples, and the out the drums go to")
-                }
+            // 2. How it is played: a few big keys, each saying what it is set to.
+            if pads.mode == .steps {
+                HStack(spacing: 6) { if pads.bars > 1 { StepBars(pads: pads) } else { Spacer(minLength: 0) } }.frame(height: 16)
+                controls.boxed().frame(height: 22)
+            } else if pads.mode == .stage {
+                controls.boxed().frame(height: 22)
+            } else {
+                PadPlayRow().frame(height: 32).spot("pads.play")
             }
-            .frame(height: 16)
-            controls.boxed().frame(height: 22)
-            if pads.mode == .notes || (pads.mode == .split && !pads.splitFX) {
-                PadSynthRow(instrument: pads.noteInstrument).frame(height: 22).id(pads.noteInstrument.index)
-            }
-            // The pads are drawn in one canvas: redrawing it costs no layout. The hit areas
-            // on top never change, so the thirty redraws a second stay cheap.
-            ZStack {
-                Drawn(fps: 30) { ctx, size, now in
-                    PadsView.draw(&ctx, size, pads, now.timeIntervalSinceReferenceDate)
-                    if pads.mode == .split { PadsView.divide(&ctx, size) }
-                }
-                VStack(spacing: PadsView.gap) {
-                    ForEach(0..<4, id: \.self) { row in
-                        HStack(spacing: PadsView.gap) {
-                            ForEach(0..<4, id: \.self) { col in
-                                PadCell(pad: (3 - row) * 4 + col)
+            // 3. The pads, with the octave beside them when they are notes and a strip to lean on.
+            HStack(spacing: 5) {
+                if notesInHand { PadOctaves().frame(width: 22) }
+                // The pads are drawn in one canvas: redrawing it costs no layout. The hit areas
+                // on top never change, so the thirty redraws a second stay cheap.
+                ZStack {
+                    Drawn(fps: 30) { ctx, size, now in
+                        PadsView.draw(&ctx, size, pads, now.timeIntervalSinceReferenceDate)
+                        if pads.mode == .split { PadsView.divide(&ctx, size) }
+                    }
+                    VStack(spacing: PadsView.gap) {
+                        ForEach(0..<4, id: \.self) { row in
+                            HStack(spacing: PadsView.gap) {
+                                ForEach(0..<4, id: \.self) { col in
+                                    PadCell(pad: (3 - row) * 4 + col)
+                                }
                             }
                         }
                     }
                 }
+                .spot("pads")
+                if pads.mode != .steps, pads.mode != .stage { PadStrip().frame(width: 24).spot("pads.strip") }
             }
-            .spot("pads")
+        }
+    }
+
+    /// A name that fits a narrow key: "SYNTH 2" is "SYN 2", "VIOLIN" is "VIOLI".
+    static func short(_ name: String) -> String {
+        guard name.count > 5 else { return name }
+        let parts = name.split(separator: " ")
+        if parts.count > 1, let last = parts.last, Int(last) != nil { return String(parts[0].prefix(3)) + " " + last }
+        return String(name.prefix(5))
+    }
+
+    /// The colour a target wears in the row, and on the keys that belong to it.
+    static func tint(_ target: PadsModel.Target) -> Color {
+        switch target {
+        case .drums: Zone.pads.color
+        case .instrument: Zone.synth.color
+        case .split: .white
+        case .fx: Zone.effects[0].color
+        case .stage: Zone.stage.color
         }
     }
 
@@ -149,6 +151,15 @@ struct PadsView: View {
                 } else {
                     // On the effects face every pad says which unit it belongs to.
                     let (face, sound) = pads.part(pad)
+                    // A pad that is holding a note says so; a drum shows for a moment how hard it was hit.
+                    if face == .notes, pads.holding(pad) {
+                        ctx.draw(ctx.resolve(Text(pads.latch ? "LATCHED" : "HELD").font(Theme.mono(7.5, .bold)).foregroundStyle(Color.black.opacity(0.7))),
+                                 at: CGPoint(x: rect.minX + 6, y: rect.minY + 5), anchor: .topLeading)
+                    }
+                    if face == .drum, glow > 0.03, pads.lastHit[sound] > 0 {
+                        let tall = (rect.height - 12) * CGFloat(min(1, pads.lastHit[sound]))
+                        ctx.fill(Path(roundedRect: CGRect(x: rect.maxX - 7, y: rect.maxY - 6 - tall, width: 3, height: tall), cornerRadius: 1.5), with: .color(Color.white.opacity(0.85 * glow)))
+                    }
                     if face == .fx {
                         ctx.draw(ctx.resolve(Text("FX \(sound / 4 + 1)").font(Theme.mono(8.5, .bold)).foregroundStyle(ink.opacity(0.75))),
                                  at: CGPoint(x: rect.minX + 6, y: rect.minY + 5), anchor: .topLeading)
@@ -286,46 +297,234 @@ struct PadsView: View {
     }
 }
 
-/// The few things of the instrument in hand that are turned while playing it from the pads: its
-/// arpeggiator and its filter. They are the synth panel's own controls, here under the fingers.
-struct PadSynthRow: View {
-    let instrument: InstrumentModel
+/// A big key of the pads' play row: what it is and what it is set to. A press switches it; a press
+/// that slides up or down goes through its values instead.
+struct PlayKey: View {
+    let title: String
+    let value: String
+    var on = false
+    var tint: Color = Zone.pads.color
+    /// How many values a slide goes through, and the one it is on.
+    var count = 0
+    var index = 0
+    let tap: () -> Void
+    var pick: (Int) -> Void = { _ in }
+    @State private var start: Int?
+    @State private var sent = 0
+    @State private var slid = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title).font(Theme.label(10)).foregroundStyle(on ? Color.black : Theme.text).lineLimit(1).minimumScaleFactor(0.7)
+            Text(value).font(Theme.label(8.5)).foregroundStyle(on ? Color.black.opacity(0.7) : Theme.dim).lineLimit(1).minimumScaleFactor(0.6)
+        }
+        .padding(.horizontal, 6)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .background(KeyFace(on: on, tint: tint))
+        .contentShape(Rectangle())
+        .gesture(
+            DragGesture(minimumDistance: 0)
+                .onChanged { g in
+                    if start == nil { start = index; sent = index; slid = false }
+                    guard count > 1, let from = start else { return }
+                    // Every twelve points of the slide is one value: up for the next, down for the one before.
+                    let to = min(count - 1, max(0, from + Int((-g.translation.height / 12).rounded())))
+                    if to != sent { sent = to; slid = true; pick(to) }
+                }
+                .onEnded { g in
+                    if !slid, abs(g.translation.height) < 5 { tap() }
+                    start = nil
+                }
+        )
+        .accessibilityElement()
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel(title + ", " + value)
+        .accessibilityAction { tap() }
+    }
+}
+
+/// The play row: the few things that change how the pads answer the hand. What is rarely changed
+/// (the scale, the arpeggiator's direction) is behind the gear in the row above.
+struct PadPlayRow: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
-        let synth = instrument.synth
+        let pads = app.pads
+        let rate = PadsModel.repeatNames[min(pads.repeatRate, PadsModel.repeatNames.count - 1)]
         HStack(spacing: 4) {
-            if let plug = app.plugins.slot(instrument.pluginSlot), plug.loaded, plug.enabled {
-                // A plug-in sounds here: the Puls synth's filter and arpeggiator are not heard.
-                Text(plug.name + " has its own controls").font(Theme.label(9)).foregroundStyle(Theme.dim).lineLimit(1).minimumScaleFactor(0.7)
-                Spacer(minLength: 0)
-                Chip(text: "WINDOW") { app.plugins.openWindow(plug.id) }.fixedSize()
-                    .help("Open the plug-in's own window: its sounds and its controls")
+            if pads.mode == .drum || pads.mode == .cue {
+                Pad(trigger: pads.run, label: pads.running ? "■ STOP" : "▶ PLAY")
+                    .help("Run or stop the drum sequencer; it takes its tempo from the playing deck")
+                repeatKey(rate)
+                PlayKey(title: "SOUNDS ↗", value: "kit · steps · rec") { app.layout.open(.drums) }.spot("pads.sounds")
+                    .help("Open the DRUMS block: the kit, every sound, the steps and the recording")
             } else {
-                Pad(trigger: synth.arp).frame(width: 36)
-                    .help("Arpeggiator: the notes you hold are played one after another, in time")
-                Menu {
-                    ForEach(SynthModel.arpModes.indices, id: \.self) { i in
-                        Button((synth.arpMode == i ? "✓ " : "   ") + SynthModel.arpModes[i]) { synth.setArp(mode: i); app.saveSoon() }
+                PlayKey(title: "LATCH", value: pads.latch ? "holds" : "off", on: pads.latch) { pads.latch.toggle(); app.saveSoon() }.spot("pads.latch")
+                    .help("On, a note or an effect stays on when you let the pad go; press the pad again to end it")
+                if pads.mode == .fx || (pads.mode == .split && pads.splitFX) {
+                    PlayKey(title: "ALL OFF", value: "every effect") { for unit in app.fx.indices { for slot in 0..<3 { app.setSlot(unit, slot, on: false) } } }
+                        .help("Switch off every effect in the four units")
+                    if pads.mode == .split { repeatKey(rate) }
+                } else {
+                    repeatKey(rate)
+                    let gate = PadsModel.gates.firstIndex(of: pads.noteGate) ?? 1
+                    PlayKey(title: "GATE", value: pads.noteGate >= 1 ? "full" : "\(Int(pads.noteGate * 100))%", count: PadsModel.gates.count, index: gate) {
+                        pads.noteGate = PadsModel.gates[(gate + 1) % PadsModel.gates.count]; app.saveSoon()
+                    } pick: { pads.noteGate = PadsModel.gates[$0]; app.saveSoon() }
+                        .spot("pads.gate")
+                        .help("With REPEAT on, how long each repeated note lasts. Press for the next length, or press and slide.")
+                    let instrument = pads.noteInstrument, synth = instrument.synth
+                    if let plug = app.plugins.slot(instrument.pluginSlot), plug.loaded, plug.enabled {
+                        // A plug-in sounds here: Puls's arpeggiator is not what is heard; its own window has its controls.
+                        PlayKey(title: "WINDOW", value: plug.name) { app.plugins.openWindow(plug.id) }
+                            .help("Open the plug-in's own window: its sounds and its controls")
+                    } else {
+                        PlayKey(title: "ARP", value: SynthModel.arpModes[min(synth.arpMode, SynthModel.arpModes.count - 1)].lowercased() + " · " + Synth.arpNames[min(synth.arpRate, Synth.arpNames.count - 1)],
+                                on: synth.arp.isOn, tint: Zone.synth.color, count: Synth.arpNames.count, index: synth.arpRate) {
+                            app.setArp(!synth.arp.isOn, instrument: instrument.index)
+                        } pick: { synth.setArp(rate: $0); app.saveSoon() }
+                            .spot("pads.arp")
+                            .help("Arpeggiator: the notes you hold are played one after another, in time. Press to switch it; press and slide for its speed. Its direction is behind the gear.")
                     }
-                } label: { MenuChip(text: SynthModel.arpModes[min(synth.arpMode, SynthModel.arpModes.count - 1)]) }
-                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-                    .help("The order the arpeggiator plays the held notes in")
-                Menu {
-                    ForEach(Synth.arpNames.indices, id: \.self) { i in
-                        Button((synth.arpRate == i ? "✓ " : "   ") + Synth.arpNames[i]) { synth.setArp(rate: i); app.saveSoon() }
-                    }
-                } label: { MenuChip(text: Synth.arpNames[min(synth.arpRate, Synth.arpNames.count - 1)]) }
-                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-                    .help("How fast the arpeggiator runs")
-                Text("CUT").font(Theme.label(8.5)).foregroundStyle(Theme.faint)
-                if let cutoff = synth.knobs["cutoff"] {
-                    HFader(param: cutoff, cap: 22).frame(maxWidth: .infinity)
-                        .help("The filter's cutoff: left is dark, right is bright. The same control as CUTOFF in the synth panel.")
                 }
             }
         }
-        .spot("pads.synth")
+    }
+
+    private func repeatKey(_ rate: String) -> some View {
+        let pads = app.pads
+        return PlayKey(title: "REPEAT", value: pads.repeatOn ? rate : "off · " + rate, on: pads.repeatOn, count: PadsModel.repeatNames.count, index: pads.repeatRate) {
+            pads.setRepeat(on: !pads.repeatOn); app.saveSoon()
+        } pick: { pads.setRepeat(on: true, rate: $0); app.saveSoon() }
+            .spot("pads.repeat")
+            .help("On, a held pad strikes again and again in time with the tempo. Press to switch it; press and slide up or down for the speed.")
+    }
+}
+
+/// The gear of the pads: what is set once and left. The scale and the root, the arpeggiator's
+/// direction, what the split's top rows play.
+struct PadSetMenu: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        let pads = app.pads
+        let notes = pads.mode == .notes || (pads.mode == .split && !pads.splitFX)
+        Menu {
+            Text(pads.mode.hint)
+            Divider()
+            if notes {
+                Menu("Scale: " + PadsModel.scales[pads.noteScale].name) {
+                    ForEach(PadsModel.scales.indices, id: \.self) { i in
+                        Button((pads.noteScale == i ? "✓ " : "   ") + PadsModel.scales[i].name) { pads.noteScale = i; app.saveSoon() }
+                    }
+                }
+                Menu("Root note: " + PadsModel.noteNames[pads.noteRoot % 12]) {
+                    ForEach(0..<12, id: \.self) { n in
+                        Button(((pads.noteRoot % 12) == n ? "✓ " : "   ") + PadsModel.noteNames[n]) { pads.noteRoot = pads.noteRoot / 12 * 12 + n; app.saveSoon() }
+                    }
+                }
+                let synth = pads.noteInstrument.synth
+                Menu("Arpeggiator direction: " + SynthModel.arpModes[min(synth.arpMode, SynthModel.arpModes.count - 1)]) {
+                    ForEach(SynthModel.arpModes.indices, id: \.self) { i in
+                        Button((synth.arpMode == i ? "✓ " : "   ") + SynthModel.arpModes[i]) { synth.setArp(mode: i); app.saveSoon() }
+                    }
+                }
+            }
+            if pads.mode == .split {
+                Menu("Top rows play: " + (pads.splitFX ? "Effects" : pads.noteInstrument.name)) {
+                    ForEach(app.instruments) { instrument in
+                        Button((!pads.splitFX && instrument.index == pads.noteInstrument.index ? "✓ " : "   ") + instrument.name) {
+                            pads.releaseAll(); pads.splitFX = false; pads.noteTarget = instrument.index; app.saveSoon()
+                        }
+                    }
+                    Divider()
+                    Button((pads.splitFX ? "✓ " : "   ") + "Effects: FX 1 and FX 2") { pads.releaseAll(); pads.splitFX = true; app.saveSoon() }
+                }
+            }
+            if pads.mode == .drum || pads.mode == .split {
+                Button("Open the DRUMS block: kit, sounds, steps") { app.layout.open(.drums) }
+            }
+            Divider()
+            Text("Right-click a pad for its own note, chord, level or colour")
+            Button("Forget what each target remembers") { pads.memory = [:]; app.saveSoon() }.disabled(pads.memory.isEmpty)
+        } label: {
+            Text("⚙").font(.system(size: 11)).foregroundStyle(Theme.text).frame(maxWidth: .infinity, maxHeight: .infinity).background(KeyFace()).contentShape(Rectangle())
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).spot("pads.set")
+        .help("What is set once and left: the scale and the root note, the arpeggiator's direction, what the split's top rows play")
+    }
+}
+
+/// The octave, beside the pads when they are notes: up, the note the bottom-left pad plays, down.
+struct PadOctaves: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        let pads = app.pads
+        VStack(spacing: 4) {
+            Chip(text: "+") { pads.noteRoot = min(96, pads.noteRoot + 12); app.saveSoon() }.frame(maxHeight: .infinity).help("An octave up")
+            Text(PadsModel.noteName(pads.noteRoot)).font(Theme.mono(8.5, .bold)).foregroundStyle(Theme.dim).lineLimit(1).minimumScaleFactor(0.6)
+                .help("The note of the bottom-left pad: the scale starts here")
+            Chip(text: "−") { pads.noteRoot = max(0, pads.noteRoot - 12); app.saveSoon() }.frame(maxHeight: .infinity).help("An octave down")
+        }
+        .spot("pads.octave")
+    }
+}
+
+/// The strip beside the pads: one thing to lean on while playing, and it is whatever the target
+/// has to offer. A synth's filter, a plug-in's or the drums' strength of blow, the effects' mix.
+struct PadStrip: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        let pads = app.pads
+        let notes = pads.mode == .notes || (pads.mode == .split && !pads.splitFX)
+        if pads.mode == .fx || (pads.mode == .split && pads.splitFX) {
+            let mix = app.fx[0].mix
+            TouchStrip(label: "D/W", tint: Zone.effects[0].color, value: { mix.value }, set: { mix.set($0) })
+                .help("How much of FX 1 is heard against the dry sound: the same control as its D/W knob")
+        } else if notes {
+            let instrument = pads.noteInstrument
+            let plugged = app.plugins.slot(instrument.pluginSlot).map { $0.loaded && $0.enabled } ?? false
+            if !plugged, let cutoff = instrument.synth.knobs["cutoff"] {
+                TouchStrip(label: "CUT", tint: Zone.synth.color, value: { cutoff.value }, set: { cutoff.set($0) })
+                    .help("The filter's cutoff of the synth in hand: down is dark, up is bright. The same control as CUTOFF in the synth panel.")
+            } else {
+                TouchStrip(label: "VEL", tint: Zone.synth.color, least: 0.2, value: { pads.noteForce }, set: { pads.noteForce = $0; app.saveSoon() })
+                    .help("How hard a press lands on this instrument: down is soft, up is hard")
+            }
+        } else {
+            TouchStrip(label: "HIT", tint: Zone.pads.color, least: 0.2, value: { pads.drumForce }, set: { pads.drumForce = $0; app.saveSoon() })
+                .help("How hard a press lands on the drums: down is soft, up is hard")
+        }
+    }
+}
+
+/// A tall strip that fills from the bottom to where the hand is. It reads its value again a few
+/// times a second, so a knob turned elsewhere moves it too.
+struct TouchStrip: View {
+    let label: String
+    var tint: Color = .white
+    var least: Float = 0
+    let value: () -> Float
+    let set: (Float) -> Void
+
+    var body: some View {
+        GeometryReader { geo in
+            TimelineView(.periodic(from: .now, by: 0.08)) { _ in
+                let v = CGFloat(min(1, max(0, value())))
+                ZStack(alignment: .bottom) {
+                    RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.white.opacity(0.06))
+                    RoundedRectangle(cornerRadius: 7, style: .continuous).fill(tint.opacity(0.55)).frame(height: max(3, geo.size.height * v))
+                    RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(tint.opacity(0.6), lineWidth: 1)
+                    Text(label).font(Theme.label(8)).foregroundStyle(Theme.text).frame(maxHeight: .infinity, alignment: .top).padding(.top, 5)
+                }
+            }
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { g in
+                set(min(1, max(least, Float(1 - g.location.y / max(1, geo.size.height)))))
+            })
+        }
     }
 }
 

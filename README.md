@@ -212,8 +212,12 @@ akoru (beşli, majör, minör, oktav) ve seviyesi.
 
 **DRUMS bloğu** davulun tamamıdır ve pad'in yanında durur: kit, on altı sesin her biri, kendi örneğin,
 davulun gittiği out, **▶ PLAY**, **● REC** (dizi çalarken pad'den çaldığın yazılır ve dönmeye devam eder) ve seçili sesin on altı adımı (tıkla ya da sürükleyerek boya; bar düğmeleri
-burada da var). PAD artık yalnızca bir kumandadır: üstündeki sıra neyi çalacağını tek basışta seçer (DRUMS, her
-enstrüman, SPLIT, FX, STAGE); **◀ ▶** bir sonrakine geçer ve MIDI LEARN ile bir düğmeye bağlanır. Pad'in
+burada da var). PAD üç bölümdür. **Hedef sırası** neyi çalacağını tek basışta seçer (DRUMS, her enstrüman, SPLIT, FX,
+STAGE), her hedef kendi rengini taşır ve bırakıldığı ayarı (LATCH, REPEAT, hız, GATE, kök nota, gam)
+hatırlar; sondaki dişli seyrek değişenleri tutar (gam, kök nota, arp yönü). **Çalma düğmeleri** büyük
+ve değerini yazar: LATCH, REPEAT, GATE, ARP; basınca açılır kapanır, basıp yukarı aşağı kaydırınca değeri
+değişir. **Pad'lerin** solunda oktav düğmeleri, sağında hedefe göre anlam değiştiren bir şerit durur:
+synth'te CUT (cutoff), eklentili enstrümanda VEL, davulda HIT (vuruş gücü), efektte D/W. **◀ ▶** bir sonrakine geçer ve MIDI LEARN ile bir düğmeye bağlanır. Pad'in
 çaldığı bloğun çerçevesi turuncu olur ve üstünde **PADS PLAY THIS** yazar. Desende kayıtlı enstrüman notası
 varsa DRUMS bloğu bunu söyler ve **CLEAR NOTES** ile yalnızca onları siler. Hücreleri pad hangi yüzde olursa olsun
 davulu çalar ve MIDI LEARN ile bir kontrol cihazı pad'ine bağlanır.

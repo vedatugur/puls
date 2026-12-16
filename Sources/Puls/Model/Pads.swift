@@ -122,7 +122,8 @@ final class PadsModel {
     /// What is kept of all this with the session.
     struct Setup: Codable {
         var splitFX = false, latch = false, follow = false, drumsShown = false
-        var gate: Float = 0.5
+        var gate: Float = 0.5, drumForce: Float = 1, noteForce: Float = 1
+        var memory: [String: Memory] = [:]
         var notes: [Int] = [], chords: [Int] = [], noteLevels: [Float] = [], drumLevels: [Float] = [], tints: [Int] = []
 
         init() {}
@@ -131,6 +132,7 @@ final class PadsModel {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             func get<T: Decodable>(_ key: CodingKeys, _ fallback: T) -> T { (try? c.decodeIfPresent(T.self, forKey: key)) ?? fallback }
             splitFX = get(.splitFX, false); latch = get(.latch, false); follow = get(.follow, false); drumsShown = get(.drumsShown, false); gate = get(.gate, 0.5)
+            drumForce = get(.drumForce, 1); noteForce = get(.noteForce, 1); memory = get(.memory, [:])
             notes = get(.notes, []); chords = get(.chords, []); noteLevels = get(.noteLevels, []); drumLevels = get(.drumLevels, []); tints = get(.tints, [])
         }
     }
@@ -139,12 +141,13 @@ final class PadsModel {
     var setup: Setup {
         get {
             var s = Setup()
-            s.splitFX = splitFX; s.latch = latch; s.follow = followBar; s.drumsShown = drumsShown; s.gate = noteGate
+            s.splitFX = splitFX; s.latch = latch; s.follow = followBar; s.drumsShown = drumsShown; s.gate = noteGate; s.drumForce = drumForce; s.noteForce = noteForce; s.memory = memory
             s.notes = padNote; s.chords = padChord; s.noteLevels = noteLevel; s.drumLevels = drumLevel; s.tints = drumTint
             return s
         }
         set {
             splitFX = newValue.splitFX; latch = newValue.latch; followBar = newValue.follow; drumsShown = newValue.drumsShown; noteGate = min(1, max(0.1, newValue.gate))
+            drumForce = min(1, max(0.2, newValue.drumForce)); noteForce = min(1, max(0.2, newValue.noteForce)); memory = newValue.memory
             if newValue.notes.count == 16 { padNote = newValue.notes.map { min(127, max(-1, $0)) } }
             if newValue.chords.count == 16 { padChord = newValue.chords.map { min(PadsModel.chords.count - 1, max(0, $0)) } }
             if newValue.noteLevels.count == 16 { noteLevel = newValue.noteLevels.map { min(1, max(0.1, $0)) } }
@@ -216,7 +219,10 @@ final class PadsModel {
     }
 
     func go(to target: Target) {
+        guard target != self.target else { return }
         releaseAll()
+        // Each target keeps the way it was left: the drums their repeat, a synth its latch, key and scale.
+        memory[key(self.target)] = Memory(latch: latch, repeatOn: repeatOn, rate: repeatRate, gate: noteGate, root: noteRoot, scale: noteScale)
         switch target {
         case .drums: mode = .drum
         case .instrument(let index): noteTarget = index; mode = .notes
@@ -224,8 +230,39 @@ final class PadsModel {
         case .fx: mode = .fx
         case .stage: mode = .stage
         }
+        if let m = memory[key(target)] {
+            latch = m.latch
+            setRepeat(on: m.repeatOn, rate: min(PadsModel.repeatNames.count - 1, max(0, m.rate)))
+            noteGate = min(1, max(0.1, m.gate))
+            noteRoot = min(108, max(0, m.root))
+            noteScale = min(PadsModel.scales.count - 1, max(0, m.scale))
+        }
         app.saveSoon()
     }
+
+    /// What a target was left with, to be found again on coming back to it.
+    struct Memory: Codable { var latch: Bool; var repeatOn: Bool; var rate: Int; var gate: Float; var root: Int; var scale: Int }
+    var memory: [String: Memory] = [:]
+
+    func key(_ target: Target) -> String {
+        switch target {
+        case .drums: "drums"
+        case .instrument(let index): "inst\(index)"
+        case .split: "split"
+        case .fx: "fx"
+        case .stage: "stage"
+        }
+    }
+
+    /// How hard a press with the mouse lands, set on the strip beside the pads: for the drums, and for
+    /// the notes of an instrument that has no filter of Puls's to turn instead.
+    var drumForce: Float = 1
+    var noteForce: Float = 1
+    /// How hard each drum was last hit, for the bar a pad shows.
+    @ObservationIgnored private(set) var lastHit = [Float](repeating: 0, count: DrumMachine.padCount)
+
+    /// Whether a pad is holding a note now: held down, or latched.
+    func holding(_ pad: Int) -> Bool { playing[pad] != nil }
 
     func step(_ by: Int) {
         let all = targets
@@ -360,7 +397,7 @@ final class PadsModel {
         if face != .drum { struck[physical] = Date().timeIntervalSinceReferenceDate }
         switch face {
         case .drum:
-            strike(pad, velocity: velocity)
+            strike(pad, velocity: velocity * drumForce)
         case .cue:
             app.decks[pad < 8 ? 0 : 1].hotCue(pad % 8)
         case .fx:
@@ -400,7 +437,7 @@ final class PadsModel {
             // Latched and already sounding: this press lets it go.
             if playing[physical] != nil { endNotes(physical); if latch { break } }
             // A pad is a key of the instrument, or a chord of it: held as long as the pad is.
-            let root = note(of: pad), hit = max(0.2, max(0.3, velocity) * noteLevel[pad])
+            let root = note(of: pad), hit = max(0.15, max(0.3, velocity) * noteLevel[pad] * noteForce)
             let notes = PadsModel.chords[padChord[pad]].steps.map { root + $0 }.filter { $0 <= 127 }
             let keys = notes.indices.map { 20_000 + physical * 8 + $0 }
             let instrument = noteInstrument
@@ -417,6 +454,7 @@ final class PadsModel {
     /// A drum is hit: from a pad, from the drum block or from MIDI. Its own level scales the blow.
     func strike(_ sound: Int, velocity: Float) {
         let hit = max(0.05, velocity * drumLevel[sound])
+        lastHit[sound] = hit
         drums.hit(sound, velocity: hit)
         app.seq.padPlayed(sound, velocity: hit)
         drums.held[sound] = UInt8(max(1, min(127, hit * 127)))

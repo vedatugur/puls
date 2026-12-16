@@ -710,7 +710,7 @@ enum UITest {
             for _ in 0..<70 { steps.append { if app.synth.engine.isNoteActive(48) { on += 1 } else { off += 1 } } }
             steps.append {
                 pads.triggers[0].press(); pads.triggers[0].release()
-                check("LATCH + REPEAT: kilitli nota tempoyla vurur, sürüp gitmez", on >= 5 && off >= 5 && !pads.lit(0), "açık \(on) kare, kapalı \(off) kare")
+                check("LATCH + REPEAT: kilitli nota tempoyla vurur, sürüp gitmez", on >= 5 && off >= 5 && !pads.holding(0), "açık \(on) kare, kapalı \(off) kare")
                 pads.latch = false
                 pads.setRepeat(on: wasRepeat, rate: rate)
                 pads.mode = was
@@ -718,15 +718,33 @@ enum UITest {
             for _ in 0..<4 { steps.append {} }
         }
 
-        // On an instrument's notes the pads carry its arpeggiator and its cutoff.
+        // The pads' three parts: the row of targets, the play keys, and the pads with their octave and strip.
+        // Each target finds again what it was left with.
         do {
-            var was = PadsModel.Mode.drum
-            steps.append { was = app.pads.mode; app.pads.go(to: .instrument(0)) }
+            let pads = app.pads
+            var was = PadsModel.Mode.drum, latch = false, repeatOn = false, rate = 0
+            steps.append {
+                was = pads.mode; latch = pads.latch; repeatOn = pads.repeatOn; rate = pads.repeatRate
+                pads.memory = [:]
+                pads.go(to: .drums)
+                pads.latch = false; pads.setRepeat(on: true, rate: 2)
+                pads.go(to: .instrument(0))
+                pads.latch = true; pads.setRepeat(on: false, rate: 0)
+            }
             for _ in 0..<8 { steps.append {} }
             steps.append {
-                let row = Spots.shared.frames["pads.synth"] ?? .zero
-                check("pad'in nota yüzünde arp ve cutoff satırı var", row.width > 60 && overlapsNow().isEmpty, "\(Int(row.width)) pt")
-                app.pads.mode = was
+                let play = Spots.shared.frames["pads.play"] ?? .zero, strip = Spots.shared.frames["pads.strip"] ?? .zero
+                let octave = Spots.shared.frames["pads.octave"] ?? .zero, grid = Spots.shared.frames["pads"] ?? .zero
+                check("pad: çalma düğmeleri, oktav ve dokunma şeridi yerinde", play.width > 60 && strip.height > 40 && octave.height > 40 && grid.width > 80 && octave.maxX <= grid.minX + 1 && strip.minX >= grid.maxX - 1 && overlapsNow().isEmpty,
+                      "düğmeler \(Int(play.width)) pt, pad'ler \(Int(grid.width))×\(Int(grid.height)), şerit \(Int(strip.width))×\(Int(strip.height))")
+                pads.go(to: .drums)
+                let drums = !pads.latch && pads.repeatOn && pads.repeatRate == 2
+                pads.go(to: .instrument(0))
+                let synth = pads.latch && !pads.repeatOn && pads.repeatRate == 0
+                check("her hedef bırakıldığı ayarı hatırlar", drums && synth, "davul: \(drums), synth: \(synth)")
+                pads.memory = [:]
+                pads.latch = latch; pads.setRepeat(on: repeatOn, rate: rate)
+                pads.mode = was
             }
             for _ in 0..<4 { steps.append {} }
         }

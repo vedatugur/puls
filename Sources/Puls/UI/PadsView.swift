@@ -339,6 +339,8 @@ struct PlayKey: View {
     /// How many values a slide goes through, and the one it is on.
     var count = 0
     var index = 0
+    /// The values by name: with these the key's right half is a menu that says the value and picks another.
+    var options: [String] = []
     let tap: () -> Void
     var pick: (Int) -> Void = { _ in }
     @State private var start: Int?
@@ -347,19 +349,39 @@ struct PlayKey: View {
 
     var body: some View {
         // A plain button takes the press, so a click always lands; the slide is a second gesture beside it.
-        Button {
-            if slid { slid = false } else { tap() }
-        } label: {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(title).font(Theme.label(10)).foregroundStyle(on ? Color.black : Theme.text).lineLimit(1).minimumScaleFactor(0.7)
-                Text(value).font(Theme.label(8.5)).foregroundStyle(on ? Color.black.opacity(0.7) : Theme.dim).lineLimit(1).minimumScaleFactor(0.6)
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                if slid { slid = false } else { tap() }
+            } label: {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(title).font(Theme.label(10)).foregroundStyle(on ? Color.black : Theme.text).lineLimit(1).minimumScaleFactor(0.6)
+                    if options.isEmpty {
+                        Text(value).font(Theme.label(8.5)).foregroundStyle(on ? Color.black.opacity(0.7) : Theme.dim).lineLimit(1).minimumScaleFactor(0.6)
+                    }
+                }
+                .padding(.horizontal, 6)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, 6)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            .background(KeyFace(on: on, tint: tint))
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            if !options.isEmpty {
+                // The value, on a line of its own under the name: it says what the key is set to, and a click offers the others.
+                Menu {
+                    ForEach(options.indices, id: \.self) { i in
+                        Button((i == index ? "✓ " : "   ") + options[i]) { pick(i) }
+                    }
+                } label: {
+                    Text(options[min(max(0, index), options.count - 1)] + " ▾").font(Theme.mono(9, .bold)).foregroundStyle(on ? Color.black : Theme.text)
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                        .padding(.horizontal, 5).frame(maxWidth: .infinity, alignment: .leading).frame(height: 14)
+                        .background(RoundedRectangle(cornerRadius: 4).fill((on ? Color.black : Color.white).opacity(0.14)))
+                        .contentShape(Rectangle())
+                }
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+                .padding(.horizontal, 3).padding(.bottom, 3)
+            }
         }
-        .buttonStyle(.plain)
+        .background(KeyFace(on: on, tint: tint))
         .simultaneousGesture(
             DragGesture(minimumDistance: 6)
                 .onChanged { g in
@@ -404,23 +426,23 @@ struct PadPlayRow: View {
                 } else {
                     repeatKey(rate)
                     let gate = PadsModel.gates.firstIndex(of: pads.noteGate) ?? 1
-                    PlayKey(title: "GATE", value: pads.noteGate >= 1 ? "full" : "\(Int(pads.noteGate * 100))%", count: PadsModel.gates.count, index: gate) {
+                    PlayKey(title: "GATE", value: "length", count: PadsModel.gates.count, index: gate, options: PadsModel.gates.map { $0 >= 1 ? "full" : "\(Int($0 * 100))%" }) {
                         pads.noteGate = PadsModel.gates[(gate + 1) % PadsModel.gates.count]; app.saveSoon()
                     } pick: { pads.noteGate = PadsModel.gates[$0]; app.saveSoon() }
                         .spot("pads.gate")
-                        .help("With REPEAT on, how long each repeated note lasts. Press for the next length, or press and slide.")
+                        .help("With REPEAT on, how long each repeated note lasts. Click the value for the list, or the key for the next length.")
                     let instrument = pads.noteInstrument, synth = instrument.synth
                     if let plug = app.plugins.slot(instrument.pluginSlot), plug.loaded, plug.enabled {
                         // A plug-in sounds here: Puls's arpeggiator is not what is heard; its own window has its controls.
                         PlayKey(title: "WINDOW", value: plug.name) { app.plugins.openWindow(plug.id) }
                             .help("Open the plug-in's own window: its sounds and its controls")
                     } else {
-                        PlayKey(title: "ARP", value: SynthModel.arpModes[min(synth.arpMode, SynthModel.arpModes.count - 1)].lowercased() + " · " + Synth.arpNames[min(synth.arpRate, Synth.arpNames.count - 1)],
-                                on: synth.arp.isOn, tint: Zone.synth.color, count: Synth.arpNames.count, index: synth.arpRate) {
+                        PlayKey(title: "ARP", value: SynthModel.arpModes[min(synth.arpMode, SynthModel.arpModes.count - 1)].lowercased(),
+                                on: synth.arp.isOn, tint: Zone.synth.color, count: Synth.arpNames.count, index: synth.arpRate, options: Synth.arpNames) {
                             app.setArp(!synth.arp.isOn, instrument: instrument.index)
                         } pick: { synth.setArp(rate: $0); app.saveSoon() }
                             .spot("pads.arp")
-                            .help("Arpeggiator: the notes you hold are played one after another, in time. Press to switch it; press and slide for its speed. Its direction is behind the gear.")
+                            .help("Arpeggiator: the notes you hold are played one after another, in time. Click the key to switch it and the value for its speed. Its direction is behind the gear.")
                     }
                 }
             }
@@ -429,11 +451,11 @@ struct PadPlayRow: View {
 
     private func repeatKey(_ rate: String) -> some View {
         let pads = app.pads
-        return PlayKey(title: "REPEAT", value: pads.repeatOn ? rate : "off · " + rate, on: pads.repeatOn, count: PadsModel.repeatNames.count, index: pads.repeatRate) {
+        return PlayKey(title: "REPEAT", value: pads.repeatOn ? "on" : "off", on: pads.repeatOn, count: PadsModel.repeatNames.count, index: pads.repeatRate, options: PadsModel.repeatNames) {
             pads.setRepeat(on: !pads.repeatOn); app.saveSoon()
         } pick: { pads.setRepeat(on: true, rate: $0); app.saveSoon() }
             .spot("pads.repeat")
-            .help("On, a held pad strikes again and again in time with the tempo. Press to switch it; press and slide up or down for the speed.")
+            .help("On, a held pad strikes again and again in time with the tempo. Click the key to switch it; click the value (1/4, 1/8, 1/16, 1/32) to pick the speed.")
     }
 }
 

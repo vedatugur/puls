@@ -364,7 +364,9 @@ uygulamanın veri klasöründeki `Sounds` klasöründedir.
 
 Bu Mac'te kurulu olan: **Kontakt 8 Player** (Native Instruments, ücretsiz) ve içinde **Spitfire Symphony
 Orchestra: Discover** (ücretsiz; solo keman, yaylı grupları, nefesliler, piyano, arp, vurmalılar).
-`Solo Violin` adıyla kayıtlı ses bunun solo kemanıdır. Örneklenmiş bir eklenti yüklüyken
+`Solo Violin` adıyla kayıtlı ses bunun solo kemanıdır. Komplete Start paketinden (ücretsiz) **Jacob Collier Audience Choir** de kurulu: `Choir Aa`, `Choir Ee`,
+`Choir Oo` ve `Choir Mm` adlarıyla dört kayıtlı ses, aynı koronun dört hecesidir (Kontakt penceresindeki
+hece alanında noktayı sürükleyerek aralarında kayılır). Örneklenmiş bir eklenti yüklüyken
 `--render-show` / `--render-file` parçayı gerçek zamanında çalar (örnekler diskten okunarak çalındığı için).
 
 **ROUTING** sekmesi bu Mac'te kurulu Audio Unit'leri (macOS'in kendi efekt ve enstrümanları dahil) ve

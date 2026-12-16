@@ -351,6 +351,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { AppModel.shared.setSkin(index, remember: false) }
         }
         if args.contains("--drawer") { DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { AppModel.shared.toggleDrawer(); if args.contains("--shut") { AppModel.shared.drawerOpen = false } } }
+        if !args.contains("--uitest"), !args.contains("--selftest") {
+            // The drums are an instrument with a block of their own: it is put on the surface once.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                let app = AppModel.shared
+                guard !app.pads.drumsShown else { return }
+                app.pads.drumsShown = true
+                if app.pads.mode == .steps { app.pads.mode = .drum }
+                app.layout.open(.drums)
+                app.saveSoon()
+            }
+        }
         if let name = value("--pads") {
             let wanted = ["dizi": PadsModel.Mode.steps, "davul": .drum, "fx": .fx, "sahne": .stage, "notes": .notes, "split": .split]
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { if let m = wanted[name] { AppModel.shared.pads.mode = m } }

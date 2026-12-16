@@ -621,6 +621,12 @@ enum UITest {
             for _ in 0..<3 { steps.append {} }
             steps.append {
                 check("davul bloğundaki hücre davulu çalar", drums.hits[0] > hits, "\(hits) → \(drums.hits[0])")
+                // The block's own row of steps writes the selected sound's steps.
+                let row = Spots.shared.frames["drums.steps"] ?? .zero, was = pads.stepLit(5)
+                pads.toggleStep(5)
+                let wrote = pads.stepLit(5) != was
+                pads.toggleStep(5)
+                check("davul bloğunda adım sırası var ve adımı yazar", row.width > 60 && wrote && pads.stepLit(5) == was, "sıra \(Int(row.width)) pt, yazdı: \(wrote)")
                 if added > 0 { app.removeInstrument(added) }
                 app.layout.reset()
             }

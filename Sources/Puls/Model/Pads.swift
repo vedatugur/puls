@@ -118,13 +118,29 @@ final class PadsModel {
 
     /// What is kept of all this with the session.
     struct Setup: Codable {
-        var splitFX = false, latch = false, follow = false
+        var splitFX = false, latch = false, follow = false, drumsShown = false
         var notes: [Int] = [], chords: [Int] = [], noteLevels: [Float] = [], drumLevels: [Float] = [], tints: [Int] = []
+
+        init() {}
+        /// Every field is optional in the file: a session from an older build still reads.
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            func get<T: Decodable>(_ key: CodingKeys, _ fallback: T) -> T { (try? c.decodeIfPresent(T.self, forKey: key)) ?? fallback }
+            splitFX = get(.splitFX, false); latch = get(.latch, false); follow = get(.follow, false); drumsShown = get(.drumsShown, false)
+            notes = get(.notes, []); chords = get(.chords, []); noteLevels = get(.noteLevels, []); drumLevels = get(.drumLevels, []); tints = get(.tints, [])
+        }
     }
+    /// The drum block was put on the surface once; after that it is the performer's to close.
+    var drumsShown = false
     var setup: Setup {
-        get { Setup(splitFX: splitFX, latch: latch, follow: followBar, notes: padNote, chords: padChord, noteLevels: noteLevel, drumLevels: drumLevel, tints: drumTint) }
+        get {
+            var s = Setup()
+            s.splitFX = splitFX; s.latch = latch; s.follow = followBar; s.drumsShown = drumsShown
+            s.notes = padNote; s.chords = padChord; s.noteLevels = noteLevel; s.drumLevels = drumLevel; s.tints = drumTint
+            return s
+        }
         set {
-            splitFX = newValue.splitFX; latch = newValue.latch; followBar = newValue.follow
+            splitFX = newValue.splitFX; latch = newValue.latch; followBar = newValue.follow; drumsShown = newValue.drumsShown
             if newValue.notes.count == 16 { padNote = newValue.notes.map { min(127, max(-1, $0)) } }
             if newValue.chords.count == 16 { padChord = newValue.chords.map { min(PadsModel.chords.count - 1, max(0, $0)) } }
             if newValue.noteLevels.count == 16 { noteLevel = newValue.noteLevels.map { min(1, max(0.1, $0)) } }
@@ -337,10 +353,7 @@ final class PadsModel {
             playing[physical] = (instrument.index, keys, notes, hit)
             if repeatOn, !latch { startRepeater() }
         case .steps:
-            let step = min(drums.length(drums.editPattern) - 1, stepIndex(pad) + stepBar * DrumMachine.stepCount)
-            drums.setStep(selected, step, drums.step(selected, step) > 0 ? 0 : UInt8(max(40, min(127, velocity * 127))))
-            gridVersion += 1
-            app.saveSoon()
+            toggleStep(stepIndex(pad), velocity: velocity)
         case .split: break
         }
         triggers[physical].velocity = 1
@@ -406,6 +419,19 @@ final class PadsModel {
         repeater = timer
         timer.resume()
     }
+
+    /// A step of the bar on show is switched, for the sound the steps belong to: from a step pad or
+    /// from the drum block's row. `number` counts from the left, 0...15.
+    func toggleStep(_ number: Int, velocity: Float = 0.8, to on: Bool? = nil) {
+        let step = min(drums.length(drums.editPattern) - 1, number + stepBar * DrumMachine.stepCount)
+        let lit = drums.step(selected, step) > 0
+        guard on == nil || on != lit else { return }
+        drums.setStep(selected, step, lit ? 0 : UInt8(max(40, min(127, velocity * 127))))
+        gridVersion += 1
+        app.saveSoon()
+    }
+
+    func stepLit(_ number: Int) -> Bool { drums.step(selected, min(drums.length(drums.editPattern) - 1, number + stepBar * DrumMachine.stepCount)) > 0 }
 
     // MARK: Sequencer and repeat
 

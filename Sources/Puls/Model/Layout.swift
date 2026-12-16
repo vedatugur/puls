@@ -81,7 +81,7 @@ struct Block: Hashable, Codable {
         case .seq: CGSize(width: 780, height: 300)
         case .keys: CGSize(width: 420, height: 130)
         case .keypad: CGSize(width: 250, height: 290)
-        case .drums: CGSize(width: 300, height: 250)
+        case .drums: CGSize(width: 320, height: 310)
         }
     }
 }
@@ -569,6 +569,20 @@ final class Arrangement {
         if block.kind == .keys, let other = next.blocks.last(where: { $0.kind == .keys }) {
             _ = next.insert(block, beside: other, .right, share: 0.5)
             next.tidy()
+            commit(next)
+            return
+        }
+        // The drum block stands beside the pads, and the row they share is given out again by what each
+        // block needs: an instrument beside its hand, neither drawn small.
+        if block.kind == .drums, next.blocks.contains(.pads) {
+            _ = next.insert(block, beside: .pads, .right, share: 0.5)
+            next.tidy()
+            if let path = next.path(to: block), !path.isEmpty {
+                let parent = Array(path.dropLast())
+                if next[parent].axis == .row {
+                    for i in next[parent].children.indices { next[parent].children[i].weight = Double(Arrangement.least(next[parent].children[i]).width) }
+                }
+            }
             commit(next)
             return
         }

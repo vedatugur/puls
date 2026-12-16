@@ -9,11 +9,26 @@ struct PadsView: View {
         let _ = Debug.changes ? Self._printChanges() : ()
         let pads = app.pads
         VStack(spacing: 5) {
-            Segments(options: PadsModel.Mode.shown.map(\.title), selected: PadsModel.Mode.shown.firstIndex(of: pads.mode) ?? 0, tint: Zone.pads.color) {
-                pads.mode = PadsModel.Mode.shown[$0]
-                app.saveSoon()
+            // The pads are a hand on something else: this picks what. The drums themselves, their kit and
+            // their steps, live in the DRUMS block.
+            Menu {
+                Button((pads.mode == .drum ? "✓ " : "   ") + "Drums") { pads.mode = .drum; app.saveSoon() }
+                ForEach(app.instruments) { instrument in
+                    Button((pads.mode == .notes && pads.noteInstrument.index == instrument.index ? "✓ " : "   ") + instrument.name + ": its notes") {
+                        pads.releaseAll(); pads.noteTarget = instrument.index; pads.mode = .notes; app.saveSoon()
+                    }
+                }
+                Button((pads.mode == .split ? "✓ " : "   ") + "Split: drums below, notes or effects above") { pads.mode = .split; app.saveSoon() }
+                Button((pads.mode == .fx ? "✓ " : "   ") + "Effects") { pads.mode = .fx; app.saveSoon() }
+                Button((pads.mode == .stage ? "✓ " : "   ") + "Stage: scenes and snapshots") { pads.mode = .stage; app.saveSoon() }
+            } label: {
+                Text("PLAYS → " + PadsView.playing(pads) + " ▾").font(Theme.label(10)).foregroundStyle(.black).lineLimit(1).minimumScaleFactor(0.7)
+                    .padding(.horizontal, 8).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(Zone.pads.color)).contentShape(Rectangle())
             }
-            .frame(height: 20)
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+            .frame(height: 20).spot("pads.plays")
+            .help("What the pads play: the drums, an instrument's notes, the effects, the stage, or drums and notes split. The drums' kit, sounds and steps are in the DRUMS block.")
             let _ = pads.kitVersion
             HStack(spacing: 6) {
                 if pads.mode == .steps, pads.bars > 1 {
@@ -69,6 +84,18 @@ struct PadsView: View {
     }
 
     static let gap: CGFloat = 4
+
+    /// What the pads play, as their header says it.
+    static func playing(_ pads: PadsModel) -> String {
+        switch pads.mode {
+        case .drum, .cue: "DRUMS"
+        case .steps: "DRUM STEPS"
+        case .notes: pads.noteInstrument.name
+        case .split: "SPLIT"
+        case .fx: "EFFECTS"
+        case .stage: "STAGE"
+        }
+    }
 
     static func draw(_ ctx: inout GraphicsContext, _ size: CGSize, _ pads: PadsModel, _ now: Double) {
         let w = (size.width - gap * 3) / 4, h = (size.height - gap * 3) / 4
@@ -296,6 +323,19 @@ struct DrumsBlock: View {
             OutPicker(out: app.routes[Mixer.routeDrums]) { app.setRoute(Mixer.routeDrums, to: $0) }
         })) {
             VStack(spacing: 5) {
+                // The sequencer: run it, and write the steps of the sound that is selected below.
+                HStack(spacing: 4) {
+                    Pad(trigger: pads.run, label: pads.running ? "■ STOP" : "▶ PLAY").frame(width: 54)
+                        .help("Run or stop the drum sequencer; it takes its tempo from the playing deck")
+                    Text(DrumKit.names[pads.selected] + " steps").font(Theme.label(9.5)).foregroundStyle(Theme.families[DrumKit.family(pads.selected)]).lineLimit(1)
+                    if pads.bars > 1 { StepBars(pads: pads) } else { Spacer(minLength: 0) }
+                    Chip(text: "CLEAR") { pads.clear(pads.selected) }.fixedSize().help("Clear this sound's steps")
+                    Chip(text: "BIG ↗", tint: Zone.pads.color) { app.seq.open = true }.fixedSize()
+                        .help("See all the sounds and the synth notes on one screen: opens the sequencer")
+                }
+                .frame(height: 20)
+                DrumSteps(pads: pads).frame(height: 30).spot("drums.steps")
+                    .help("The sixteen steps of the selected sound in the bar on show: click a step to switch it, drag to paint. Click a sound below to select it.")
                 VStack(spacing: 3) {
                     ForEach(0..<4, id: \.self) { row in
                         HStack(spacing: 3) {
@@ -315,6 +355,44 @@ struct DrumsBlock: View {
                 .frame(height: 22)
             }
         }
+    }
+}
+
+/// One sound's sixteen steps in a row, four to a beat. The step that is playing wears a white rim.
+struct DrumSteps: View {
+    let pads: PadsModel
+    private final class Shown { var rect: CGRect = .zero; var painting = true }
+    @State private var shown = Shown()
+
+    private func index(at point: CGPoint) -> Int? {
+        let r = shown.rect
+        guard r.width > 1, point.x >= r.minX, point.x <= r.maxX else { return nil }
+        return min(15, max(0, Int((point.x - r.minX) / r.width * 16)))
+    }
+
+    var body: some View {
+        Drawn(fps: 30) { ctx, size, _ in
+            let drums = pads.drums
+            let color = Theme.families[DrumKit.family(pads.selected)]
+            let beatGap: CGFloat = 5, gap: CGFloat = 2
+            let w = (size.width - beatGap * 3 - gap * 12) / 16
+            let playing = pads.playingBar == pads.stepBar ? drums.currentStep % 16 : -1
+            for i in 0..<16 {
+                let x = CGFloat(i) * w + CGFloat(i - i / 4) * gap + CGFloat(i / 4) * beatGap
+                let rect = CGRect(x: x, y: 0, width: w, height: size.height)
+                let lit = pads.stepLit(i)
+                let shape = Path(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), cornerRadius: 5, style: .continuous)
+                ctx.fill(shape, with: .color(color.opacity(lit ? 0.85 : (i % 4 == 0 ? 0.22 : 0.12))))
+                ctx.stroke(shape, with: .color(i == playing ? Color.white : color.opacity(0.5)), lineWidth: i == playing ? 2 : 1)
+                ctx.draw(ctx.resolve(Text("\(i + 1)").font(Theme.mono(8.5, .bold)).foregroundStyle(lit ? Color.black : Theme.dim)), at: CGPoint(x: rect.midX, y: rect.midY))
+            }
+        }
+        .overlay {
+            Island(touch: Touch(down: { p, _, _ in if let i = index(at: p) { shown.painting = !pads.stepLit(i); pads.toggleStep(i) } },
+                                move: { p in if let i = index(at: p) { pads.toggleStep(i, to: shown.painting) } },
+                                up: { _ in })) { Color.clear }
+        }
+        .modifier(Placed(key: "s.drumsteps", set: { shown.rect = $0 }, clear: {}))
     }
 }
 

@@ -208,8 +208,10 @@ yakın basmak yumuşak çalar. FX pad'i basılıyken açıktır; parmağı yukar
 bırakınca eski hâline döner. Sağ tık: davulda karakter, seviye ve renk; notada pad'in kendi notası,
 akoru (beşli, majör, minör, oktav) ve seviyesi.
 
-**DRUMS bloğu** davulu bir enstrüman gibi gösterir (**+ BLOCK** ya da pad'deki **SOUNDS ↗**): kit, on altı
-sesin her biri, kendi örneğin ve davulun gittiği out oradadır. Hücreleri pad hangi yüzde olursa olsun
+**DRUMS bloğu** davulun tamamıdır ve pad'in yanında durur: kit, on altı sesin her biri, kendi örneğin,
+davulun gittiği out, **▶ PLAY** ve seçili sesin on altı adımı (tıkla ya da sürükleyerek boya; bar düğmeleri
+burada da var). PAD artık yalnızca bir kumandadır: başlığındaki **PLAYS →** neyi çalacağını seçer (davul, bir
+enstrümanın notaları, bölünmüş, efektler, sahne). Hücreleri pad hangi yüzde olursa olsun
 davulu çalar ve MIDI LEARN ile bir kontrol cihazı pad'ine bağlanır.
 
 **Enstrüman blokları.** Eklenen her enstrüman kendi küçük bloğunda açılır: sesi, out'u, dört düğmesi,

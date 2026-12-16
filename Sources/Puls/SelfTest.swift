@@ -208,18 +208,18 @@ enum SelfTest {
         // script can change the kit and a single sound by name.
         do {
             var silent = 0, loud = 0, same = 0, broken = 0
-            var quietest: Float = 10, loudest: Float = 0
+            var quietest = 100.0, loudest = -100.0
             for pad in 0..<DrumMachine.padCount {
                 let plain = DrumKit.render(pad, variant: 0, sampleRate: 48_000)
-                var plainPeak: Float = 0
-                for i in 0..<plain.frames { plainPeak = max(plainPeak, abs(plain.l[i]), abs(plain.r[i])) }
+                // The kit is balanced by loudness as the ear weighs it, not by peak: a driven sound at
+                // the same peak is far louder than a clean one.
+                let plainLoud = DrumKit.loudness(plain)
                 for v in 0..<DrumKit.variants.count {
                     let t = DrumKit.render(pad, variant: v, sampleRate: 48_000)
                     defer {
-                        var p: Float = 0
-                        for i in 0..<t.frames { p = max(p, abs(t.l[i]), abs(t.r[i])) }
-                        quietest = min(quietest, p / plainPeak); loudest = max(loudest, p / plainPeak)
-                        if ProcessInfo.processInfo.environment["PULS_KITS"] != nil { print(String(format: "%@ %@ %.2f", DrumKit.names[pad], DrumKit.variants[v], p / plainPeak)) }
+                        let d = DrumKit.loudness(t) - plainLoud
+                        quietest = min(quietest, d); loudest = max(loudest, d)
+                        if ProcessInfo.processInfo.environment["PULS_KITS"] != nil { print(String(format: "%@ %@ %+.1f dB", DrumKit.names[pad], DrumKit.variants[v], d)) }
                     }
                     var peak: Float = 0, differs = false
                     for i in 0..<t.frames {
@@ -228,14 +228,14 @@ enum SelfTest {
                         if v > 0, i < plain.frames, abs(t.l[i] - plain.l[i]) > 0.01 { differs = true }
                     }
                     if peak < 0.05 { silent += 1 }
-                    if peak > 1.2 { loud += 1 }
+                    if peak > 1.0 { loud += 1 }
                     if v > 0, !differs, t.frames == plain.frames { same += 1 }
                 }
             }
-            // No character may be much quieter or louder than the plain sound of its pad.
-            check("drum characters", silent == 0 && loud == 0 && same == 0 && broken == 0 && quietest > 0.45 && loudest < 2.2,
-                  "\(DrumMachine.padCount * DrumKit.variants.count) ses: \(silent) sessiz, \(loud) fazla yüksek, \(same) düz sesle aynı, \(broken) bozuk; düz sese göre tepe "
-                  + String(format: "%.2f-%.2f kat", quietest, loudest))
+            // No character may be much quieter or louder than the plain sound of its pad, and none goes past full scale.
+            check("drum characters", silent == 0 && loud == 0 && same == 0 && broken == 0 && quietest > -6 && loudest < 4,
+                  "\(DrumMachine.padCount * DrumKit.variants.count) ses: \(silent) sessiz, \(loud) tam ölçeği aşan, \(same) düz sesle aynı, \(broken) bozuk; düz sese göre yükseklik "
+                  + String(format: "%+.1f … %+.1f dB", quietest, loudest))
             engine.stopAll()
             engine.run("drums.kit('sert'); drums.sound('hat', 'Derin'); done()", name: "kit-testi", onTheBar: false)
             advance(beats: 0.5)

@@ -655,7 +655,7 @@ enum ScriptPrelude {
     }
 
     const __waves = { saw: 0, sqr: 1, square: 1, tri: 2, sin: 3, sine: 3 };
-    const __rates = { '1/4': 0, '1/8': 1, '1/16': 2, '1/32': 3 };
+    const __rates = { '1/4': 0, '1/8': 1, '1/16': 2, '1/32': 3, '1/2': 4, '1/1': 5 };
     const __modes = { up: 0, down: 1, updown: 2, random: 3 };
     /// What a file can do with an instrument. `synth` is the first one; inst('BASS') is one by name
     /// (added when there is none), inst(2) the second.

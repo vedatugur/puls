@@ -123,7 +123,9 @@ enum DrumKit {
             case 7 where hand: // darbuka "tek": a bright ringing stroke on the rim
                 ph += 432 / sr; ph2 += 1012 / sr; ph3 += 1688 / sr
                 l = sinf(2 * .pi * ph) * 0.7 * expf(-time * 26) + sinf(2 * .pi * ph2) * 0.45 * expf(-time * 38) + sinf(2 * .pi * ph3) * 0.3 * expf(-time * 60)
-                l = (l + noise.next() * expf(-time * 700) * 0.5) * min(1, time / 0.0008) * 0.75; r = l; l *= 0.72
+                // Pressed a little against the rim: the stroke keeps its peak and gains body, so the tek
+                // stands up to the doum instead of ticking behind it.
+                l = fastTanh((l + noise.next() * expf(-time * 700) * 0.5) * min(1, time / 0.0008) * 2.2) * 0.75; r = l; l *= 0.72
             case 8 where hand: // darbuka "doum": the low open stroke in the middle of the head
                 if i == 0 { lp.set(900, q: 0.7, sr: sr) }
                 ph += (66 + 70 * expf(-time * 48)) / sr; ph2 += (105 + 60 * expf(-time * 48)) / sr
@@ -172,9 +174,11 @@ enum DrumKit {
                 l = sat(body * 0.5 + n * 0.75) * 0.8 + metal() * expf(-time * 30 / d); r = l * 0.95
             case 5: // clap: three quick bursts and a tail
                 if i == 0 { hp.set(900 * k.bright, q: 0.8, sr: sr); lp.set(min(sr * 0.4, 3600 * k.bright), q: 0.8, sr: sr) }
-                var env = expf(-time * 24 / d) * 0.55
+                // The tail carries the clap: with more of it the hands have a room around them, and the
+                // clap sits beside the snare instead of ticking under it.
+                var env = expf(-time * 24 / d) * 0.95
                 for burst in 0..<3 { let dt = time - Float(burst) * 0.011; if dt >= 0 { env += expf(-dt * 320) } }
-                l = sat(lp.lowpass(hp.highpass(noise.next())) * env * 0.5 * k.noise) + metal() * expf(-time * 40 / d)
+                l = sat(lp.lowpass(hp.highpass(noise.next())) * env * 0.9 * k.noise) + metal() * expf(-time * 40 / d)
                 r = l * 0.9
             case 7: // perc: a conga-like hit
                 ph += (310 + 60 * expf(-time * 50)) * k.pitch / sr
@@ -213,22 +217,83 @@ enum DrumKit {
             let g = Float(i) / Float(fade)
             t.l[t.frames - 1 - i] *= g; t.r[t.frames - 1 - i] *= g
         }
-        // Every character is brought to the level of the pad's plain sound, so changing a kit
-        // never changes the balance of the drums against each other or against the rest.
-        if variant != 0 {
-            let mine = peak(t), target = plainPeak(pad, sampleRate: sampleRate)
-            if mine > 0.0001 {
-                let gain = min(8, max(0.2, target / mine))
-                for i in 0..<t.frames { t.l[i] *= gain; t.r[i] *= gain }
-            }
+        // The balance of the kit. A pad's plain sound is trimmed to its place among the others; every
+        // other character is then brought to the plain one's loudness as the ear weighs it, not to its
+        // peak: a driven snare at the same peak is far louder than a clean one. Changing a kit so never
+        // changes the balance of the drums against each other or against the rest.
+        if variant == 0 {
+            let gain = powf(10, padTrim[pad] / 20)
+            if gain != 1 { for i in 0..<t.frames { t.l[i] *= gain; t.r[i] *= gain } }
+        } else {
+            let mine = loudness(t)
+            // A hand drum is another instrument: it has a level of its own. The rest follow the plain sound.
+            let target = hand ? (handLoudness[pad] ?? -9) : plainLoudness(pad, sampleRate: sampleRate) + variantLift[min(variant, variantLift.count - 1)]
+            var gain = powf(10, Float(min(26, max(-26, target - mine))) / 20)
+            // Never past full scale: a short sound cannot be made as loud as a long one without clipping.
+            let top = peak(t) * gain
+            if top > 0.98 { gain *= 0.98 / top }
+            for i in 0..<t.frames { t.l[i] *= gain; t.r[i] *= gain }
         }
         return t
     }
+
+    /// How much each pad's plain sound is turned up or down (dB) to sit in the kit: the kick and the
+    /// basses stay; the snares and the clap come under full scale (the clap's own tail gives it its
+    /// level); the rim, the shaker and the closed hat come up; the toms, the crash and the open hat
+    /// come down a little.
+    private static let padTrim: [Float] = [0, 0, 0, 0, -1.4, -1.2, -1.4, 0, -1.5, -1.5, 2.2, 3, -2, 0, -1.5, 3]
+    /// How much louder or quieter than the plain sound a character sits (dB): Hard a little forward,
+    /// Short and Hand a little back.
+    private static let variantLift: [Double] = [0, 0, 0, 1.5, -1, 0, -1.5]
+    /// The level of each hand drum (LKFS for a full hit): the doum and the frame drums under the kick,
+    /// the tek clear above the ka and the jingles.
+    private static let handLoudness: [Int: Double] = [4: -9, 6: -8.5, 7: -8, 8: -6.5, 9: -8, 10: -15, 11: -16]
 
     private static func peak(_ t: TrackBuffer) -> Float {
         var p: Float = 0
         for i in 0..<t.frames { p = max(p, abs(t.l[i]), abs(t.r[i])) }
         return p
+    }
+
+    /// How loud a sound is as the ear weighs it: its loudest tenth of a second, K-weighted (ITU-R
+    /// BS.1770's two filters), in LKFS. For one drum hit this is the number that says how loud it feels.
+    static func loudness(_ t: TrackBuffer) -> Double {
+        var z = [[Double]](repeating: [0, 0, 0, 0], count: 2)
+        func weigh(_ x: Double, _ c: Int) -> Double {
+            let s1 = x + 1.69065929318241 * z[c][0] - 0.73248077421585 * z[c][1]
+            let y1 = 1.53512485958697 * s1 - 2.69169618940638 * z[c][0] + 1.19839281085285 * z[c][1]
+            z[c][1] = z[c][0]; z[c][0] = s1
+            let s2 = y1 + 1.99004745483398 * z[c][2] - 0.99007225036621 * z[c][3]
+            let y2 = s2 - 2 * z[c][2] + z[c][3]
+            z[c][3] = z[c][2]; z[c][2] = s2
+            return y2
+        }
+        let window = max(1, Int(t.sampleRate * 0.1))
+        var squares = [Double](repeating: 0, count: t.frames)
+        for i in 0..<t.frames {
+            let a = weigh(Double(t.l[i]), 0), b = weigh(Double(t.r[i]), 1)
+            squares[i] = a * a + b * b
+        }
+        var sum = 0.0, best = 0.0
+        for i in 0..<t.frames {
+            sum += squares[i]
+            if i >= window { sum -= squares[i - window] }
+            best = max(best, sum / Double(window))
+        }
+        return -0.691 + 10 * log10(max(1e-12, best))
+    }
+
+    static func peakDB(_ t: TrackBuffer) -> Double { 20 * log10(Double(max(1e-9, peak(t)))) }
+
+    private static var plainLouds: [Int: Double] = [:]
+
+    /// The loudness of a pad's plain sound, worked out once.
+    private static func plainLoudness(_ pad: Int, sampleRate: Double) -> Double {
+        peakLock.lock(); defer { peakLock.unlock() }
+        if let known = plainLouds[pad] { return known }
+        let l = loudness(render(pad, variant: 0, sampleRate: sampleRate))
+        plainLouds[pad] = l
+        return l
     }
 
     private static var plainPeaks: [Int: Float] = [:]

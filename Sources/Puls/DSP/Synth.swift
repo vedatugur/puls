@@ -36,8 +36,11 @@ final class SynthParams {
 
 final class Synth {
     static let voiceCount = 8
-    static let arpBeats: [Double] = [1, 0.5, 0.25, 0.125]
-    static let arpNames = ["1/4", "1/8", "1/16", "1/32"]
+    /// The two slow speeds were added after the four fast ones: they stand at the end so a saved
+    /// speed keeps its number, and `arpOrder` lists them slow to fast for the screen.
+    static let arpBeats: [Double] = [1, 0.5, 0.25, 0.125, 2, 4]
+    static let arpNames = ["1/4", "1/8", "1/16", "1/32", "1/2", "1/1"]
+    static let arpOrder = [5, 4, 0, 1, 2, 3]
 
     struct Voice {
         var active = false
@@ -282,7 +285,7 @@ final class Synth {
             arpStep = -1
             return
         }
-        let len = Synth.arpBeats[min(3, max(0, params.arpRate))]
+        let len = Synth.arpBeats[min(Synth.arpBeats.count - 1, max(0, params.arpRate))]
         let pos = beat / len
         let step = Int(pos.rounded(.down))
         let frac = pos - Double(step)

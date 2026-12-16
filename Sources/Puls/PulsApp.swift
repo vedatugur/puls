@@ -79,6 +79,29 @@ struct PulsApp: App {
             fflush(stdout)
             _exit(0)
         }
+        if args.contains("--drum-levels") {
+            // How loud each drum of each kit is, to check a kit's balance by number: the loudest tenth of a
+            // second as the ear weighs it (K-weighted, LKFS) and the peak, for one full-strength hit.
+            // --drum-levels            every kit;   --drum-levels --variants    every character of every pad
+            func measure(_ t: TrackBuffer) -> (loud: Double, peak: Double) { (DrumKit.loudness(t), DrumKit.peakDB(t)) }
+            if args.contains("--variants") {
+                print("pad,name," + DrumKit.variants.joined(separator: ","))
+                for pad in 0..<16 {
+                    let row = DrumKit.variants.indices.map { String(format: "%.1f", measure(DrumKit.render(pad, variant: $0, sampleRate: 48_000)).loud) }
+                    print("\(pad),\(DrumKit.names[pad])," + row.joined(separator: ","))
+                }
+            } else {
+                print("kit," + DrumKit.names.joined(separator: ","))
+                for kit in DrumKit.kits {
+                    let row = (0..<16).map { pad -> String in
+                        let m = measure(DrumKit.render(pad, variant: kit.pads[pad], sampleRate: 48_000))
+                        return String(format: "%.1f/%.1f", m.loud, m.peak)
+                    }
+                    print(kit.name + "," + row.joined(separator: ","))
+                }
+            }
+            exit(0)
+        }
         if let i = args.firstIndex(of: "--sound-level"), i + 1 < args.count {
             // How loud a saved sound (a file of the Sounds folder) comes out, before its gain: one note
             // soft, one hard, then two at once.  --sound-level "/path/Solo Violin.json"

@@ -428,7 +428,8 @@ struct SynthView: View {
         HStack(spacing: 6) {
             Pad(trigger: synth.arp).frame(width: 40)
             Segments(options: SynthModel.arpModes, selected: synth.arpMode, tint: Zone.synth.color) { synth.setArp(mode: $0) }
-            Segments(options: Synth.arpNames, selected: synth.arpRate, tint: Zone.synth.color) { synth.setArp(rate: $0) }
+            // Slow to fast: a whole bar, half a bar, then the quarter down to the thirty-second.
+            Segments(options: Synth.arpOrder.map { Synth.arpNames[$0] }, selected: Synth.arpOrder.firstIndex(of: synth.arpRate) ?? 2, tint: Zone.synth.color) { synth.setArp(rate: Synth.arpOrder[$0]) }
             Chip(text: "\(synth.arpOctaves) OCT") { synth.setArp(octaves: synth.arpOctaves % 3 + 1) }
             Pad(trigger: synth.latch).frame(width: 52)
             Spacer(minLength: 0)

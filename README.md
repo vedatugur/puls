@@ -262,6 +262,12 @@ menüde "(yours)" diye durur, ◀ ▶ onlarda da çalışır; içinden tek yür�
 davula geçince aynı yerde davulu (kit, sesler, adımlar) gösterir. Ayrı bir DRUMS bloğu açıksa pad davula
 geçtiğinde kapanır; **+ BLOCK** menüsünden yine açılabilir. Davul görünümündeki **SYNTH ▸** synth paneline döner.
 
+**Kit dengesi.** Bir kitin sesleri tepe değerine göre değil, kulağın tarttığı yüksekliğe göre (K ağırlıklı, en
+yüksek 0,1 saniye) dengelenir: bir sesin karakteri değişince yeri oynamaz, sürülmüş bir snare temizinden yüksek
+çıkmaz. Kick ve baslar önde, snare'ler onların altında, clap ve tomlar ardından, hi-hat ve shaker en geride durur;
+hiçbir ses tam ölçeği aşmaz. `Puls --drum-levels` her kitin on altı sesini ölçüp yazar. Arpejörün hızlarına 1/2
+ve 1/1 eklendi.
+
 **Çekmece.** Üst çubuktaki **☰** sekmeleri (LIBRARY, STAGE, CODE, ROUTING, MIDI, SETTINGS) yüzeyden alıp
 sağ kenarda bir çekmeceye koyar. Kapalıyken bütün yüzey deck'lere, enstrümanlara ve pad'lere kalır;
 açıkken bloklar soluna sığar. Bir sekme istendiğinde (ör. LEARN) kendiliğinden açılır; **DOCK** sekmeleri

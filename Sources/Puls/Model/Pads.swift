@@ -288,6 +288,7 @@ final class PadsModel {
         if let back = parked.removeValue(forKey: key(target)) { playing = back.notes }
         if pulsing { startRepeater() }
         syncDrumRepeat()
+        app.padsWent(to: target)
         app.saveSoon()
     }
 

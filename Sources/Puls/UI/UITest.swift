@@ -1001,6 +1001,34 @@ enum UITest {
             for _ in 0..<4 { steps.append {} }
         }
 
+        // The instrument block follows the pads: on the drums it shows the drums in the synth's place, on an
+        // instrument that synth again.
+        do {
+            let pads = app.pads
+            var was = PadsModel.Mode.drum
+            steps.append {
+                was = pads.mode
+                app.blockFollowsPads = true
+                pads.go(to: .instrument(0))
+                pads.go(to: .drums)
+            }
+            for _ in 0..<10 { steps.append {} }
+            var drums = false
+            steps.append {
+                let cells = Spots.shared.frames["drums.cells"] ?? .zero, block = app.layout.frames[.synth] ?? .zero
+                drums = app.drumsInFront && cells.width > 60 && app.padTargets == [.synth] && !app.layout.shown.contains(.drums) && block.width > 0 && Spots.shared.frames["synth.scope"] == nil
+                pads.go(to: .instrument(0))
+            }
+            for _ in 0..<10 { steps.append {} }
+            steps.append {
+                let synth = !app.drumsInFront && (Spots.shared.frames["synth.scope"]?.width ?? 0) > 60 && Spots.shared.frames["drums.cells"] == nil
+                check("enstrüman bloğu pad'i izler: davulda davulu, synth'te synth'i gösterir", drums && synth && overlapsNow().isEmpty, "davul: \(drums), synth: \(synth)")
+                app.blockFollowsPads = false
+                pads.mode = was
+            }
+            for _ in 0..<6 { steps.append {} }
+        }
+
         // The pads' three parts: the row of targets, the play keys, and the pads with their octave and strip.
         // Each target finds again what it was left with.
         do {

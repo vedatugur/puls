@@ -813,6 +813,8 @@ struct DrumSoundMenu: View {
 /// A cell plays its drum whatever the pads are doing, and can be taught to a MIDI pad.
 struct DrumsBlock: View {
     @Environment(AppModel.self) private var app
+    /// Shown in the instrument block's place because the pads are on the drums: a key takes it back to the synth.
+    var inFront = false
 
     var body: some View {
         let pads = app.pads
@@ -827,6 +829,10 @@ struct DrumsBlock: View {
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().spot("drums.kit")
                 .help("Replace all the drum sounds with a ready-made kit. Sounds you loaded yourself stay.")
             OutPicker(out: app.routes[Mixer.routeDrums]) { app.setRoute(Mixer.routeDrums, to: $0) }
+            if inFront {
+                Chip(text: "SYNTH ▸") { app.drumsInFront = false }.fixedSize().frame(height: 16).spot("drums.back")
+                    .help("Show the synth panel here again. The block follows the pads: turn them to an instrument and it shows that one, to the drums and it shows these.")
+            }
         })) {
             VStack(spacing: 5) {
                 // The sequencer: run it, and write the steps of the sound that is selected below.

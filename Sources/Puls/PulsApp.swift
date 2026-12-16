@@ -352,14 +352,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if args.contains("--drawer") { DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { AppModel.shared.toggleDrawer(); if args.contains("--shut") { AppModel.shared.drawerOpen = false } } }
         if !args.contains("--uitest"), !args.contains("--selftest") {
-            // The drums are an instrument with a block of their own: it is put on the surface once.
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
                 let app = AppModel.shared
-                guard !app.pads.drumsShown else { return }
-                app.pads.drumsShown = true
+                // The instrument block shows what the pads are on: the drums, or the synth in hand.
                 if app.pads.mode == .steps { app.pads.mode = .drum }
-                app.layout.open(.drums)
-                app.saveSoon()
+                app.padsWent(to: app.pads.target)
             }
         }
         if let name = value("--balance"), let block = Block(rawValue: name) {

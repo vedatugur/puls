@@ -443,7 +443,7 @@ final class AppModel {
     private(set) var keys = 0
     /// The instrument the main synth block shows and the input the main input block shows: with
     /// several of them the block has a page for each. (A block of its own can be added for any.)
-    var synthPage = 0 { didSet { if synthPage != oldValue, instrument(synthPage) != nil { setKeys(synthPage) } } }
+    var synthPage = 0 { didSet { if synthPage != oldValue, instrument(synthPage) != nil { setKeys(synthPage); drumsInFront = false } } }
     var inputPage = 0
     /// Keypads beside the main pads: each plays an instrument of its own choice.
     private(set) var keypads: [KeypadModel] = []
@@ -495,6 +495,27 @@ final class AppModel {
     var tabsInDrawer: Bool { !layout.shown.contains(.tabs) }
     static let drawerWidth: CGFloat = 440
 
+    /// The instrument block follows the pads: turned to an instrument, the block shows that synth; turned
+    /// to the drums, it shows the drums in the same place. One block for whatever the hand is on.
+    var drumsInFront = false
+    /// Off while the app tests itself, so a test that turns the pads does not take the synth panel away.
+    var blockFollowsPads = !CommandLine.arguments.contains("--uitest") && !CommandLine.arguments.contains("--selftest")
+
+    func padsWent(to target: PadsModel.Target) {
+        guard blockFollowsPads, layout.shown.contains(.synth) else { return }
+        switch target {
+        case .drums:
+            drumsInFront = true
+            // The drums are in the instrument block now: a drum block of their own beside it would say the same twice.
+            if layout.shown.contains(.drums) { layout.close(.drums) }
+        case .instrument(let index):
+            drumsInFront = false
+            // An instrument with a block of its own is already on the surface; the main block turns to the others.
+            if instrument(index) != nil { synthPage = index }
+        case .split, .fx, .stage: break
+        }
+    }
+
     /// The blocks the pads are playing right now, so the surface can show where the hand goes.
     var padTargets: [Block] {
         func block(of instrument: Int) -> Block? {
@@ -502,9 +523,9 @@ final class AppModel {
             return synthPage == instrument && layout.shown.contains(.synth) ? .synth : nil
         }
         switch pads.mode {
-        case .drum, .steps, .cue: return [.drums]
+        case .drum, .steps, .cue: return [drumsInFront && !layout.shown.contains(.drums) ? .synth : .drums]
         case .notes: return [block(of: pads.noteInstrument.index)].compactMap { $0 }
-        case .split: return [.drums] + (pads.splitFX ? [.fxLeft] : [block(of: pads.noteInstrument.index)].compactMap { $0 })
+        case .split: return [drumsInFront && !layout.shown.contains(.drums) ? .synth : .drums] + (pads.splitFX ? [.fxLeft] : [block(of: pads.noteInstrument.index)].compactMap { $0 })
         case .fx: return [.fxLeft, .fxRight]
         case .stage: return []
         }
@@ -688,6 +709,8 @@ final class AppModel {
             tutor.clear()
             return
         }
+        // A show or a tutorial points at the synth panel: it is put back in its place.
+        drumsInFront = false
         // One at a time: each takes the whole surface.
         for other in engine.layers where engine.kind(of: other) != nil { engine.stop(other) }
         // A tutorial is about what it shows on the screen: it may steer the screen.

@@ -594,7 +594,9 @@ struct RootView: View {
         case .mixer: MixerView()
         case .synth:
             // The main synth block shows the instrument its header is turned to; a block added for an instrument shows that one.
-            if block.n == 0 { SynthView(synth: (app.instrument(app.synthPage) ?? app.instruments[0]).synth, pages: true).id(app.synthPage) }
+            // With the pads on the drums, the instrument block shows the drums in the synth's place.
+            if block.n == 0, app.drumsInFront { DrumsBlock(inFront: true) }
+            else if block.n == 0 { SynthView(synth: (app.instrument(app.synthPage) ?? app.instruments[0]).synth, pages: true).id(app.synthPage) }
             else if let instrument = app.instrument(block.n) { InstrumentCard(instrument: instrument) }
         case .keys: if let instrument = app.instrument(block.n) { KeysBlock(instrument: instrument) }
         case .pads: PadsPanel()

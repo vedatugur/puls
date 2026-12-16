@@ -258,6 +258,10 @@ desendeki yürüyüşün geldiği klasörde bir öncekine ve sonrakine geçer: a
 pattern in a folder of mine…" klasör ve ad sorar; yeni bir klasör adı yeni klasör açar. Kendi klasörlerin
 menüde "(yours)" diye durur, ◀ ▶ onlarda da çalışır; içinden tek yürüyüş ya da bütün klasör silinebilir.
 
+**Tek enstrüman bloğu.** Soldaki enstrüman bloğu pad'i izler: pad bir synth'e geçince blok o synth'i gösterir,
+davula geçince aynı yerde davulu (kit, sesler, adımlar) gösterir. Ayrı bir DRUMS bloğu açıksa pad davula
+geçtiğinde kapanır; **+ BLOCK** menüsünden yine açılabilir. Davul görünümündeki **SYNTH ▸** synth paneline döner.
+
 **Çekmece.** Üst çubuktaki **☰** sekmeleri (LIBRARY, STAGE, CODE, ROUTING, MIDI, SETTINGS) yüzeyden alıp
 sağ kenarda bir çekmeceye koyar. Kapalıyken bütün yüzey deck'lere, enstrümanlara ve pad'lere kalır;
 açıkken bloklar soluna sığar. Bir sekme istendiğinde (ör. LEARN) kendiliğinden açılır; **DOCK** sekmeleri

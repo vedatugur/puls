@@ -1164,7 +1164,7 @@ enum SelfTest {
             let tagged = ScriptKind.of(name: "benim", source: "// my piece\n// @show\nbpm(120);") == .show
                 && ScriptKind.of(name: "tur", source: "//@Tutorial\n") == .tutorial
                 && ScriptKind.of(name: "katman", source: "bpm(120); // @show is not a heading here\n") == nil
-            check("show ve öğretici dosyaları bulunur", shows.contains(DefaultScripts.showName) && tutorials == [DefaultScripts.tutorialName, DefaultScripts.blocksTourName] && tagged,
+            check("show ve öğretici dosyaları bulunur", shows == [DefaultScripts.showName, DefaultScripts.psyName] && tutorials == [DefaultScripts.tutorialName, DefaultScripts.blocksTourName] && tagged,
                   "show: \(shows.joined(separator: ", ")); öğretici: \(tutorials.joined(separator: ", ")); başlık satırı okunur: \(tagged)")
 
             let was = (app.tutor.guiding, app.tutor.captions, app.tutor.pointers)

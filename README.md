@@ -21,6 +21,21 @@ kendiliğinden döner. Aynısını açılışta başlatmak için:
 open build/Puls.app --args --show
 ```
 
+SHOW'un yanındaki küçük ok (▾) hangi gösterinin çalacağını seçtirir; seçtiğin hatırlanır ve düz bir
+tıklama (ya da LEARN ile bağladığın MIDI kontrolü / tuş) hep onu başlatır. Hazır gelen gösteriler:
+
+| Dosya | Ne |
+| --- | --- |
+| `show` | İki dakikalık melodic techno, 124 BPM, La minör: iki deck, arpej, efektler |
+| `show-psy-violin` | Yedi dakika, 145 BPM, La Hicaz: yuvarlanan bas ve sıkı kick üstünde keman (gecikmeli vibrato, notalar arası kayma), el davulları (darbuka düm/tek/ka, bendir, tabla benzeri), acid hattı, phaser ve delay; giriş, yükseliş, drop, kemanın dem üstünde yalnız kaldığı ara bölüm, ikinci drop, çıkış. VIOLIN, BASS ve ACID adında üç enstrüman ve üç out ekler (bittiğinde yerlerinde kalırlar, çalabilirsin); davul kitini ETHNIC'e alır, bitince Classic'e döndürür |
+| `tutorial` | Dört dakikalık tam tur (aşağıda) |
+| `tutorial-blocks` | Bir buçuk dakikalık kısa tur: bloklar, enstrümanlar ve out'lar |
+
+Aynı menüde iki anahtar var (SETTINGS sekmesinde de **SHOWS** satırında): **Captions** gösterinin ekrana
+yazdığı yazıları, **Pointers** bir kontrolü gösteren sarı çerçeveyi açıp kapatır. İkisi de kapalıyken
+gösteri seyirci için temiz çalar. Bu anahtarlar yalnızca çizimi değiştirir; ses ve zamanlama aynı kalır.
+Uygulamayı kapatıp açınca da hatırlanırlar.
+
 Deck başlığındaki **DEMO TRACK** ise deck'e kısa bir döngü yükler, gerisini sen çalarsın.
 
 Gerekenler: macOS 15 ya da üstü, Xcode komut satırı araçları. Dışarıdan hiçbir kütüphane yok.
@@ -72,6 +87,19 @@ Düğmelerde: sürükle, `Shift` ile ince ayar, çift tıkla varsayılana dön.
 Üst çubuktaki **▶ TUTORIAL** dört dakikalık bir parçayı kendi kendine çalar ve ne yaptığını
 ekranda yazar; o anda oynayan kontrol sarı çerçeveyle gösterilir. Uygulamayı ilk kez gören
 biri için en hızlı yol budur. CODE'daki **EXPLAIN** kapalıyken dosyalar yalnızca çalar.
+
+TUTORIAL'ın yanındaki ok (▾) öğreticiyi seçtirir: `tutorial` tam turdur; `tutorial-blocks` kısa bir
+turdur ve şunları gösterir: ARRANGE ile blokları taşımak ve boyutlandırmak, + BLOCK, kendi klavye
+bloğuyla yeni bir enstrüman, blok başlığındaki out seçici, mixer'daki + OUT, dizideki LANE menüsü,
+pad'lerin NOTES yüzü ve keypad blokları. Gösterirken eklediği enstrümanı, out'u ve blokları sonunda
+geri alır.
+
+### Kendi dosyanı gösteri ya da öğretici yapmak
+
+Dosyanın ilk on iki satırından birine, tek başına bir yorum satırı olarak `// @show` ya da
+`// @tutorial` yaz. Dosya SHOW'un ya da TUTORIAL'ın menüsünde görünür ve oradan seçilip başlatılır.
+(`show` ve `tutorial` adlı iki dosya, bu satır olmadan da adlarından tanınır.) Böyle bir dosya
+ölçü başını beklemeden hemen başlar ve aynı anda yalnızca biri çalar.
 
 ## Dizi (sequencer)
 
@@ -140,7 +168,8 @@ key lock'un perdeyi koruması, sync fazı, loop, synth, arpej, on efekt, giriş 
 ```
 
 Gösteriyi hoparlörsüz çalıp dosyaya yazar; iki ölçüde bir ses seviyesini ve kanalların dengesini basar.
-Sonuna `--tutorial` eklenirse öğreticiyi çizer.
+Sonuna `--tutorial` eklenirse öğreticiyi, `--file=show-psy-violin` gibi bir adla hazır dosyalardan
+herhangi birini çizer.
 
 ```bash
 .build/release/Puls --mute --uitest
@@ -171,8 +200,11 @@ kaydeder, dolu numara oraya atlar ve deck duruyorsa oradan çalmaya başlar.
 ### Davul kitleri
 
 DRUMS yüzündeki **KIT** menüsü on altı sesi birden değiştirir: Classic, Deep, Hard, Minimal, Bright,
-Metallic. Tek bir sesi değiştirmek için pad'e sağ tıkla (ya da SEQ yüzünde ses adına bas) ve
-karakterini seç: Classic, Deep, Bright, Hard, Kısa, Metallic. Her karakter pad'in düz sesiyle aynı
+Metallic, Ethnic. **Ethnic** ortadaki altı pad'i el davullarına çevirir (hepsi uygulamanın kendi
+ürettiği seslerdir, kayıt değildir): SNARE 2 bendir, PERC darbukanın "tek"i, TOM 1 "düm"ü, TOM 2 La'ya
+akortlu tabla benzeri çınlayan bir vuruş, RIM kuru "ka", SHAKER zil; kick ve ziller olduğu gibi kalır.
+Tek pad için karakter adı **Hand**'dir. Tek bir sesi değiştirmek için pad'e sağ tıkla (ya da SEQ yüzünde ses adına bas) ve
+karakterini seç: Classic, Deep, Bright, Hard, Short, Metallic, Hand. Her karakter pad'in düz sesiyle aynı
 düzeye getirilir, yani kit değiştirmek dengeyi bozmaz. Kendi yüklediğin sesler yerinde kalır.
 Script'ten: `drums.kit('Hard')`, `drums.sound('hat', 'Metallic')`.
 
@@ -280,6 +312,10 @@ Böylece dizi bir synth'te bas çalarken sen başka birini elle çalarsın.
 `bass.set('cutoff', 0.4)`, `bass.to('LOW')` (o adda out yoksa ekler ve oraya gönderir).
 `out('LOW').set('fader', 0.8)`, `out('LOW').take('drums')`. `synth` hâlâ ilk enstrümandır; eski dosyalar
 olduğu gibi çalışır. Claude'a enstrümanlar, out'lar ve dizinin şeritleri de bildirilir.
+
+Öğreticiler için: `desk.keys(inst('LEAD'))` o enstrümanın klavye bloğunu yüzeye koyar, `desk.keypad()` bir
+keypad ekler, `desk.arrange(true)` ARRANGE'i açar (bunlar EXPLAIN açıkken çalışır); `desk.undo()` dosyanın o
+çalışmada eklediği enstrümanları, out'ları ve blokları geri alır.
 
 ## Görünümler
 

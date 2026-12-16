@@ -522,7 +522,7 @@ enum UITest {
         let picks = (app.showPick, app.tutorialPick, app.tutor.guiding, app.tutor.captions, app.tutor.pointers)
         steps.append {
             let shows = app.scripts.list(.show), tutorials = app.scripts.list(.tutorial)
-            check("show ve öğretici listeleri bulunur", shows.first == DefaultScripts.showName
+            check("show ve öğretici listeleri bulunur", shows.first == DefaultScripts.showName && shows.contains(DefaultScripts.psyName)
                   && tutorials.first == DefaultScripts.tutorialName && tutorials.contains(DefaultScripts.blocksTourName) && !tutorials.contains("example-pattern"),
                   "show: \(shows.joined(separator: ", ")); öğretici: \(tutorials.joined(separator: ", "))")
             check("seçim menüleri ekranda", (Spots.shared.frames["show.pick"]?.width ?? 0) > 0 && (Spots.shared.frames["tutorial.pick"]?.width ?? 0) > 0,

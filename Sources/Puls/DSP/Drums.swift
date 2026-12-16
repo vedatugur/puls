@@ -16,7 +16,13 @@ enum DrumKit {
     static func family(_ pad: Int) -> Int { pad / 4 }
 
     /// The characters every sound comes in. A kit is a choice of one for each pad.
-    static let variants = ["Classic", "Deep", "Bright", "Hard", "Short", "Metallic"]
+    /// "Hand" is the hand drums: on the six middle pads it is another instrument altogether (see `hand`),
+    /// on the others a softer, drier version of the plain sound.
+    static let variants = ["Classic", "Deep", "Bright", "Hard", "Short", "Metallic", "Hand"]
+    /// What the middle pads become with the Hand character: SNARE 2 a frame drum, PERC a darbuka's high
+    /// "tek", TOM 1 its low "doum", TOM 2 a tabla-like ringing note on A, RIM the dry slap "ka", SHAKER a jingle.
+    static let handPads = 6...11
+    private static let handSeconds: [Double] = [0.55, 0.24, 0.5, 0.6, 0.09, 0.13]
     /// The names these went by while the app was in Turkish: files written then still say them.
     static let oldNames = ["klasik": "classic", "derin": "deep", "parlak": "bright", "sert": "hard", "kısa": "short", "kisa": "short", "metalik": "metallic"]
     /// A kit's or a character's name as a file may write it, in any letter case and in either language.
@@ -35,6 +41,7 @@ enum DrumKit {
         Tweak(pitch: 1, decay: 0.85, drive: 2.2, noise: 1.7, bright: 1.15),
         Tweak(pitch: 1.05, decay: 0.5, drive: 1.1, noise: 1, bright: 1.1),
         Tweak(pitch: 1, decay: 1.1, drive: 1.2, noise: 0.7, bright: 1.2, metal: 0.8),
+        Tweak(pitch: 0.94, decay: 0.8, drive: 1, noise: 0.85, bright: 0.85),
     ]
 
     /// Ready-made kits: a name and the character of each of the sixteen pads.
@@ -45,6 +52,7 @@ enum DrumKit {
         ("Minimal", "Short and dry", [Int](repeating: 4, count: 16)),
         ("Bright", "Bright and lively: electro", [0, 2, 0, 0, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2]),
         ("Metallic", "Ringing cymbals and percussion", [0, 3, 0, 0, 2, 0, 5, 5, 5, 5, 5, 2, 5, 5, 5, 5]),
+        ("Ethnic", "Hand drums in the middle: frame drum, darbuka, tabla", [0, 0, 0, 0, 0, 0, 6, 6, 6, 6, 6, 6, 0, 0, 0, 0]),
     ]
 
     static func render(_ pad: Int, sampleRate: Double) -> TrackBuffer { render(pad, variant: 0, sampleRate: sampleRate) }
@@ -53,7 +61,10 @@ enum DrumKit {
         let sr = Float(sampleRate)
         let k = tweaks[min(tweaks.count - 1, max(0, variant))]
         let seconds: [Double] = [0.45, 0.3, 0.7, 1.3, 0.25, 0.25, 0.14, 0.2, 0.42, 0.34, 0.05, 0.07, 1.7, 0.6, 0.32, 0.06]
-        let t = TrackBuffer(frames: Int(seconds[pad] * Double(min(2.2, max(0.55, k.decay))) * sampleRate), sampleRate: sampleRate)
+        let hand = variant == 6 && handPads.contains(pad)
+        let length = hand ? handSeconds[pad - 6] : seconds[pad] * Double(min(2.2, max(0.55, k.decay)))
+        let t = TrackBuffer(frames: Int(length * sampleRate), sampleRate: sampleRate)
+        var ph3: Float = 0
         var noise = Noise()
         noise.s = 0x9E37_79B9 &+ UInt32(pad) &* 0x85EB_CA6B
         var ph: Float = 0, ph2: Float = 0, h1: Float = 0, h2: Float = 0
@@ -92,6 +103,35 @@ enum DrumKit {
             let time = Float(i) / sr
             var l: Float = 0, r: Float = 0
             switch pad {
+            case 6 where hand: // frame drum: a low skin note with the buzz of the snares under the head
+                if i == 0 { hp.set(1400, q: 0.8, sr: sr); lp.set(4200, q: 0.7, sr: sr) }
+                ph += (104 + 55 * expf(-time * 38)) / sr; ph2 += 247 / sr
+                let skin = sinf(2 * .pi * ph) * expf(-time * 7) + sinf(2 * .pi * ph2) * 0.22 * expf(-time * 16)
+                let buzz = lp.lowpass(hp.highpass(noise.next())) * (0.5 + 0.5 * sinf(2 * .pi * ph)) * expf(-time * 13) * 0.55
+                l = fastTanh((skin * 0.9 + buzz) * min(1, time / 0.002)) * 0.8; r = l * 0.9
+            case 7 where hand: // darbuka "tek": a bright ringing stroke on the rim
+                ph += 432 / sr; ph2 += 1012 / sr; ph3 += 1688 / sr
+                l = sinf(2 * .pi * ph) * 0.7 * expf(-time * 26) + sinf(2 * .pi * ph2) * 0.45 * expf(-time * 38) + sinf(2 * .pi * ph3) * 0.3 * expf(-time * 60)
+                l = (l + noise.next() * expf(-time * 700) * 0.5) * min(1, time / 0.0008) * 0.75; r = l; l *= 0.72
+            case 8 where hand: // darbuka "doum": the low open stroke in the middle of the head
+                if i == 0 { lp.set(900, q: 0.7, sr: sr) }
+                ph += (66 + 70 * expf(-time * 48)) / sr; ph2 += (105 + 60 * expf(-time * 48)) / sr
+                l = sinf(2 * .pi * ph) * expf(-time * 8.5) + sinf(2 * .pi * ph2) * 0.3 * expf(-time * 20)
+                l = fastTanh((l * 1.3 + lp.lowpass(noise.next()) * expf(-time * 260) * 0.9) * min(1, time / 0.0015)) * 0.85; r = l
+            case 9 where hand: // tabla-like: a ringing note on A whose overtones are in tune, as a tabla's are
+                let bend = 1 - 0.03 * expf(-time * 30)
+                ph += 220 * bend / sr; ph2 += 440 * bend / sr; ph3 += 660 * bend / sr
+                l = sinf(2 * .pi * ph) * 0.55 * expf(-time * 7) + sinf(2 * .pi * ph2) * 0.5 * expf(-time * 9) + sinf(2 * .pi * ph3) * 0.3 * expf(-time * 14)
+                l = (l + noise.next() * expf(-time * 500) * 0.35) * min(1, time / 0.001) * 0.7; r = l * 0.72
+            case 10 where hand: // "ka": a dry slap with the fingertips
+                if i == 0 { hp.set(1900, q: 1.6, sr: sr); lp.set(5200, q: 0.8, sr: sr) }
+                ph += 820 / sr
+                l = lp.lowpass(hp.highpass(noise.next())) * expf(-time * 85) * 1.1 + sinf(2 * .pi * ph) * 0.35 * expf(-time * 130)
+                l *= min(1, time / 0.0006) * 0.8; r = l; l *= 0.8
+            case 11 where hand: // the jingles of a tambourine
+                ph += 6310 / sr; ph2 += 8870 / sr
+                let x = noise.next(); let y = x - h1; h1 = x
+                l = (sinf(2 * .pi * ph) * sinf(2 * .pi * ph2) * 0.7 + y * 0.35) * min(1, time / 0.004) * expf(-time * 42) * 0.3; r = l * 0.65
             case 0: // kick
                 ph += (47 + 190 * expf(-time * 60) + 35 * expf(-time * 14)) * k.pitch / sr
                 let amp = min(1, time / 0.003) * expf(-max(0, time - 0.07) * 10 / d)

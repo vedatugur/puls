@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="170 230 680 560" width="680" height="560">
+  <!-- The PULS mark alone, in one colour: takes the colour of the text around it. -->
+  <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+    <path stroke-width="58" d="M196 704 H270 L296 668 L326 584 L362 778 L388 704 H424 V318 H486 A132 132 0 0 1 486 582 H424"/>
+    <path stroke-width="40" opacity="0.62" d="M660.5 289.6 A214 214 0 0 1 660.5 610.4"/>
+    <path stroke-width="34" opacity="0.30" d="M736.6 249.2 A296 296 0 0 1 736.6 650.8"/>
+  </g>
+</svg>

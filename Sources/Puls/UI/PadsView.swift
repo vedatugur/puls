@@ -445,18 +445,13 @@ struct PadPlayRow: View {
                         .spot("pads.gate")
                         .help("With REPEAT on, how long each repeated note lasts. Click the value for the list, or the key for the next length.")
                     let instrument = pads.noteInstrument, synth = instrument.synth
-                    if let plug = app.plugins.slot(instrument.pluginSlot), plug.loaded, plug.enabled {
-                        // A plug-in sounds here: Puls's arpeggiator is not what is heard; its own window has its controls.
-                        PlayKey(title: "WINDOW", value: plug.name) { app.plugins.openWindow(plug.id) }
-                            .help("Open the plug-in's own window: its sounds and its controls")
-                    } else {
-                        PlayKey(title: "ARP", value: SynthModel.arpModes[min(synth.arpMode, SynthModel.arpModes.count - 1)].lowercased(),
-                                on: synth.arp.isOn, tint: Zone.synth.color, count: Synth.arpOrder.count, index: Synth.arpOrder.firstIndex(of: synth.arpRate) ?? 2, options: Synth.arpOrder.map { Synth.arpNames[$0] }) {
-                            app.setArp(!synth.arp.isOn, instrument: instrument.index)
-                        } pick: { synth.setArp(rate: Synth.arpOrder[$0]); app.saveSoon() }
-                            .spot("pads.arp")
-                            .help("Arpeggiator: the notes you hold are played one after another, in time. Click the key to switch it and the value for its speed. Its direction is behind the gear.")
-                    }
+                    // The arpeggiator plays a plug-in too: the notes go through the synth to it.
+                    PlayKey(title: "ARP", value: SynthModel.arpModes[min(synth.arpMode, SynthModel.arpModes.count - 1)].lowercased(),
+                            on: synth.arp.isOn, tint: Zone.synth.color, count: Synth.arpOrder.count, index: Synth.arpOrder.firstIndex(of: synth.arpRate) ?? 2, options: Synth.arpOrder.map { Synth.arpNames[$0] }) {
+                        app.setArp(!synth.arp.isOn, instrument: instrument.index)
+                    } pick: { synth.setArp(rate: Synth.arpOrder[$0]); app.saveSoon() }
+                        .spot("pads.arp")
+                        .help("Arpeggiator: the notes you hold are played one after another, in time. Click the key to switch it and the value for its speed. Its direction is behind the gear.")
                 }
             }
         }

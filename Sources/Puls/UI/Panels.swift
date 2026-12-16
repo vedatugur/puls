@@ -361,11 +361,15 @@ struct SynthView: View {
                 VStack(spacing: 6) {
                     selectors.frame(height: 20)
                     arpRow.frame(height: 20)
+                    // A plug-in sounds in this synth's place: the synth's own sound controls rest. The
+                    // arpeggiator, LATCH, OCTAVE and the keyboard still play the plug-in.
+                    let plugged = AppModel.shared.plugins.slot("inst\(synth.index)").map { $0.loaded && $0.enabled } ?? false
                     HStack(alignment: .top, spacing: 8) {
                         group("OSCILLATORS", ["mix", "semi", "detune", "pw", "sub", "noise", "unison", "spread"])
                         Spacer(minLength: 0)
                         group("FILTER", ["cutoff", "reso", "env", "key"])
                     }
+                    .modifier(Resting(on: plugged))
                     // Fourteen knobs, each six points wider than its size: at 28 with 4 between the
                     // groups the row is 508 wide, inside the 512 the block's least width leaves.
                     HStack(alignment: .top, spacing: 4) {
@@ -377,17 +381,20 @@ struct SynthView: View {
                         Spacer(minLength: 0)
                         group("OUTPUT", ["glide", "body", "volume"])
                     }
+                    .modifier(Resting(on: plugged))
                     if let plug = AppModel.shared.plugins.slot("inst\(synth.index)"), plug.loaded, plug.enabled {
                         // A plug-in sounds in this synth's place: the knobs above are not what is heard.
                         HStack(spacing: 8) {
-                            Text("This instrument sounds with the plug-in \(plug.name); the knobs above are not heard.")
+                            Text("Sounds with \(plug.name). The arpeggiator, LATCH and OCTAVE still play it; the dimmed knobs are the synth's own.")
                                 .font(Theme.label(9.5)).foregroundStyle(.orange).lineLimit(2)
                             Spacer(minLength: 0)
+                            PluginLevel(id: plug.id)
                             Chip(text: "WINDOW") { AppModel.shared.plugins.openWindow(plug.id) }.fixedSize().frame(height: 20)
                         }
                         .frame(height: 24)
                     }
                     SynthScope(synth: synth).frame(minHeight: 44, maxHeight: AppModel.shared.keyboardShown ? 120 : .infinity).spot("synth.scope")
+                        .modifier(Resting(on: plugged))
                         .help("How the sound is made, left to right: the wave the oscillators produce, what the filter lets through (it moves with the filter envelope while a note sounds), the two envelopes with a dot where the note is, and the sound that comes out.")
                     if AppModel.shared.keyboardShown { KeyboardView(synth: synth).frame(minHeight: 52, maxHeight: .infinity).spot("keyboard") }
                 }
@@ -410,10 +417,15 @@ struct SynthView: View {
 
     private var selectors: some View {
         HStack(spacing: 6) {
-            Text("OSC 1").font(Theme.label(8.5)).foregroundStyle(Theme.faint).fixedSize()
-            Segments(options: SynthModel.waveNames, selected: synth.wave1, tint: Zone.synth.color) { synth.setWave(0, $0) }
-            Text("OSC 2").font(Theme.label(8.5)).foregroundStyle(Theme.faint).fixedSize()
-            Segments(options: SynthModel.waveNames, selected: synth.wave2, tint: Zone.synth.color) { synth.setWave(1, $0) }
+            // The waves are the synth's own sound: they rest while a plug-in sounds in its place.
+            let plugged = AppModel.shared.plugins.slot("inst\(synth.index)").map { $0.loaded && $0.enabled } ?? false
+            Group {
+                Text("OSC 1").font(Theme.label(8.5)).foregroundStyle(Theme.faint).fixedSize()
+                Segments(options: SynthModel.waveNames, selected: synth.wave1, tint: Zone.synth.color) { synth.setWave(0, $0) }
+                Text("OSC 2").font(Theme.label(8.5)).foregroundStyle(Theme.faint).fixedSize()
+                Segments(options: SynthModel.waveNames, selected: synth.wave2, tint: Zone.synth.color) { synth.setWave(1, $0) }
+            }
+            .opacity(plugged ? 0.28 : 1).disabled(plugged)
             Spacer(minLength: 4)
             Chip(text: "PIANO", on: AppModel.shared.keyboardShown, tint: Zone.synth.color) { AppModel.shared.keyboardShown.toggle(); AppModel.shared.saveSoon() }
                 .fixedSize().spot("synth.piano")
@@ -789,6 +801,38 @@ struct KeyboardOwner: View {
     }
 }
 
+/// How loud a plug-in instrument plays: sampled sounds come out quieter than the synth and the drums,
+/// so each is turned up or down here. A step is about 2 dB.
+struct PluginLevel: View {
+    let id: String
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        let gain = app.plugins.gain(id)
+        HStack(spacing: 2) {
+            Text("LEVEL").font(Theme.label(8.5)).foregroundStyle(Theme.faint)
+            Chip(text: "−") { app.plugins.setGain(id, gain / 1.26) }.frame(width: 20)
+            Text(String(format: "%+.0f dB", 20 * log10(Double(max(0.01, gain))))).font(Theme.mono(9, .bold)).foregroundStyle(Theme.text).frame(width: 40)
+            Chip(text: "+") { app.plugins.setGain(id, gain * 1.26) }.frame(width: 20)
+        }
+        .frame(height: 20).spot("plugin.level")
+        .help("How loud this plug-in's sound plays against the rest: a sampled instrument is quiet by itself. Kept with the session.")
+    }
+}
+
+/// A part of a panel that has nothing to say now (the synth's own knobs while a plug-in sounds in its
+/// place): dimmed, and it takes no hand.
+struct Resting: ViewModifier {
+    let on: Bool
+
+    func body(content: Content) -> some View {
+        content.opacity(on ? 0.28 : 1)
+            .overlay {
+                if on { Island(touch: Touch(down: { _, _, _ in }, move: { _ in }, up: { _ in })) { Color.black.opacity(0.001) } }
+            }
+    }
+}
+
 /// An instrument's own block: what it is, where it goes and the few things turned while playing.
 /// OPEN turns the main synth panel to it for everything else.
 struct InstrumentCard: View {
@@ -809,8 +853,11 @@ struct InstrumentCard: View {
                         // A plug-in sounds here: its own window holds its controls.
                         VStack(alignment: .leading, spacing: 3) {
                             Text(plug.name).font(Theme.label(9.5)).foregroundStyle(Theme.text).lineLimit(1)
-                            Chip(text: "WINDOW") { app.plugins.openWindow(plug.id) }.fixedSize().frame(height: 20)
-                                .help("Open the plug-in's own window: its sounds and its controls")
+                            HStack(spacing: 6) {
+                                Chip(text: "WINDOW") { app.plugins.openWindow(plug.id) }.fixedSize().frame(height: 20)
+                                    .help("Open the plug-in's own window: its sounds and its controls")
+                                PluginLevel(id: plug.id)
+                            }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     } else {

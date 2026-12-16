@@ -128,7 +128,21 @@ final class PluginsModel {
     /// Puts a sampled sound that is already on this Mac (a violin, a piano...) in an instrument's place.
     /// It is there at once. Answers whether the sound could be opened.
     @discardableResult
-    func loadSound(_ id: String, _ sound: String, enabled: Bool = true) -> Bool {
+    /// How much a plug-in's sound is turned up: sampled instruments come out far quieter than the synth
+    /// and the drums, so each has a level of its own, kept with the session.
+    func gain(_ id: String) -> Float { let _ = gainVersion; return units[id]?.gain ?? 1 }
+    func setGain(_ id: String, _ gain: Float) {
+        guard let unit = units[id] else { return }
+        unit.gain = min(8, max(0.25, gain))
+        gainVersion += 1
+        app.saveSoon()
+    }
+    /// Bumped when a level changes, so the screen shows it.
+    private(set) var gainVersion = 0
+    /// The level a sampled sound of this Mac starts at: they are recorded quietly.
+    static let soundGain: Float = 2.5
+
+    func loadSound(_ id: String, _ sound: String, enabled: Bool = true, gain: Float = PluginsModel.soundGain) -> Bool {
         guard let i = index(id), slots[i].insert == nil else { return false }
         if let unit = units[id], unit.sound != nil, unit.setSound(sound) {
             slots[i].name = ReadySounds.title(sound)
@@ -140,6 +154,7 @@ final class PluginsModel {
             return false
         }
         unit.enabled = enabled
+        unit.gain = gain
         units[id]?.closeWindow()
         install(unit, in: slots[i])
         units[id] = unit
@@ -259,7 +274,7 @@ final class PluginsModel {
             return SavedPlugin(slot: slot.id, type: unit.info.type, subtype: unit.info.subtype, manufacturer: unit.info.manufacturer,
                                name: unit.info.name, state: unit.state, enabled: slot.enabled,
                                format: vst ? "vst3" : nil, path: vst ? unit.info.path : nil, uid: vst ? unit.info.uid : nil, sound: unit.sound,
-                               gain: unit.sound == nil && unit.gain != 1 ? unit.gain : nil)
+                               gain: unit.gain != 1 ? unit.gain : nil)
         }
     }
 
@@ -270,7 +285,7 @@ final class PluginsModel {
             if s.slot == "instrument" { s.slot = "inst0" }
             guard let i = index(s.slot) else { continue }
             if let sound = s.sound {
-                if !loadSound(s.slot, sound, enabled: s.enabled) { slots[i].problem = "The sound \(ReadySounds.title(sound)) is not on this Mac" }
+                if !loadSound(s.slot, sound, enabled: s.enabled, gain: s.gain ?? PluginsModel.soundGain) { slots[i].problem = "The sound \(ReadySounds.title(sound)) is not on this Mac" }
                 continue
             }
             if s.format == "vst3" {

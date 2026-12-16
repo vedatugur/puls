@@ -233,6 +233,8 @@ final class Arrangement {
     /// One block shown over the whole surface for a while; the arrangement itself is untouched.
     var zoomed: Block?
     private(set) var drag: Drag?
+    /// Arranging: every block can be picked up anywhere on it, and its controls rest meanwhile.
+    var arranging = false
     /// A line is being dragged: the surface follows without easing.
     private(set) var resizing = false
     /// Saved arrangements by name.
@@ -557,6 +559,13 @@ final class Arrangement {
         let family: [Block.Kind] = block.kind == .keys ? [.synth, .keys] : (block.kind == .keypad ? [.keypad, .pads] : [block.kind])
         let kin = here.filter { family.contains($0.key.kind) }.max { $0.value.width * $0.value.height < $1.value.width * $1.value.height }
         let biggest = here.max { $0.value.width * $0.value.height < $1.value.width * $1.value.height }
+        // A second keyboard goes beside the first: two instruments are played side by side.
+        if block.kind == .keys, let other = next.blocks.last(where: { $0.kind == .keys }) {
+            _ = next.insert(block, beside: other, .right, share: 0.5)
+            next.tidy()
+            commit(next)
+            return
+        }
         guard let host = kin ?? biggest ?? next.blocks.first.map({ ($0, CGRect(x: 0, y: 0, width: 2, height: 1)) }) else { return }
         // Under the host when that leaves both closer to their own shape, beside it otherwise.
         let a = block.least, b = host.0.least, place = host.1.size

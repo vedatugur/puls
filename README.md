@@ -245,6 +245,17 @@ bir panel açar. Yeni blok kendi türünden bir bloğun yanına, boyutuna uygun 
 **KEYS HERE / TAKE KEYS**: bilgisayar klavyesi ve MIDI notaları tek bir enstrümanı çalar. Bir enstrümanın
 ekran klavyesine basmak ya da başlığındaki TAKE KEYS'e tıklamak tuşları ona verir.
 
+**Out'u bloktan seçmek:** her synth, klavye ve giriş bloğunun başlığında, pad'lerin DRUMS yüzünde de
+**→ OUT ▾** düğmesi var: sesi başka bir mikser kanalına gönderir ya da yeni bir out açıp oraya bağlar.
+ROUTING sekmesi aynı şeyi tek listede gösterir.
+
+**İki klavye yan yana:** **+ BLOCK → New instrument with its own keyboard block** yeni bir enstrümanı
+klavyesiyle açar; klavye blokları birbirinin yanına dizilir.
+
+**ARRANGE:** üst çubuktaki ARRANGE açıkken her blok her yerinden tutulur: başka bir bloğun kenarına
+bırakınca oraya yerleşir, ortasına bırakınca ikisi yer değiştirir, pencerenin kenarına bırakınca boydan
+boya olur. Bloğa tıklamak menüsünü açar (büyüt, kapat). Bitince DONE.
+
 ### Pad'ler bir kontrolcü
 
 Pad'lerin **NOTES** yüzü onları seçtiğin enstrümanın klavyesi yapar: sol alttaki pad kök notadır, on altı pad

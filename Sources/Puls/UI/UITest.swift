@@ -405,6 +405,39 @@ enum UITest {
             for _ in 0..<10 { steps.append {} }
         }
 
+        // Two keyboards open side by side, and in ARRANGE a block is carried by its middle.
+        do {
+            steps.append {
+                if let second = app.addInstrument() { app.layout.open(.keys(of: 0)); app.layout.open(.keys(of: second.index)) }
+            }
+            for _ in 0..<12 { steps.append {} }
+            steps.append {
+                let a = app.layout.frames[.keys(of: 0)] ?? .zero, b = app.layout.frames[.keys(of: 1)] ?? .zero
+                check("iki klavye yan yana açılır", a.width > 40 && abs(a.minY - b.minY) < 1 && abs(a.height - b.height) < 1 && b.minX >= a.maxX && overlapsNow().isEmpty,
+                      "\(Int(a.minX)),\(Int(a.minY)) \(Int(a.width))×\(Int(a.height)) | \(Int(b.minX)),\(Int(b.minY)) \(Int(b.width))×\(Int(b.height))")
+                app.layout.arranging = true
+            }
+            for _ in 0..<8 { steps.append {} }
+            var from = CGPoint.zero, to = CGPoint.zero
+            steps.append {
+                let a = Spots.shared.frames["arrange." + Block.keys(of: 0).rawValue] ?? .zero, b = Spots.shared.frames["arrange." + Block.keys(of: 1).rawValue] ?? .zero
+                from = CGPoint(x: a.midX, y: a.midY); to = CGPoint(x: b.midX, y: b.midY)
+                if a.width > 1, b.width > 1 { send(.leftMouseDown, from) } else { from = .zero }
+            }
+            for i in 1...6 { steps.append { let t = CGFloat(i) / 6; if from != .zero { send(.leftMouseDragged, CGPoint(x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t)) } } }
+            var was = CGRect.zero
+            steps.append { was = app.layout.frames[.keys(of: 0)] ?? .zero; if from != .zero { send(.leftMouseUp, to) } }
+            for _ in 0..<12 { steps.append {} }
+            steps.append {
+                let a = app.layout.frames[.keys(of: 0)] ?? .zero, b = app.layout.frames[.keys(of: 1)] ?? .zero
+                check("ARRANGE: blok ortasından tutulup taşınır", a.minX > b.minX && a != was, "\(Int(was.minX)) → \(Int(a.minX))")
+                app.layout.arranging = false
+                app.removeInstrument(1)
+                app.layout.reset()
+            }
+            for _ in 0..<10 { steps.append {} }
+        }
+
         // A keypad block: added, it sits beside the pads; a press on a pad holds that pad's note on its
         // instrument and letting go ends it; removed, it is gone.
         do {

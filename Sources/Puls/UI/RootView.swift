@@ -344,6 +344,8 @@ struct TopBar: View {
             } label: { MenuChip(text: "VIEW") }
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().frame(height: 24)
                 .help("The arrangement of the blocks: pick a block up by the dots left of its title and drop it on the edge of another block to put it there, or on its middle to make the two change places; drag the line between blocks to resize them. Name and save your arrangement here, and bring it back with one click.")
+            Chip(text: app.layout.arranging ? "✓ DONE" : "ARRANGE", on: app.layout.arranging, tint: .yellow) { app.layout.arranging.toggle() }.fixedSize().frame(height: 24)
+                .help("Arrange the blocks: while this is on, grab a block anywhere on it and drop it on the edge of another block to put it there, on its middle to make the two change places, or on the rim of the window for a full row or column. Click a block for its menu (zoom, close). Click DONE when finished.")
             if app.layout.zoomed != nil {
                 Chip(text: "↙ ALL BLOCKS", on: true, tint: .yellow) { app.layout.zoomed = nil }.fixedSize().frame(height: 24)
                     .help("Puts the zoomed block back to its size; the other blocks return")
@@ -354,6 +356,10 @@ struct TopBar: View {
                 ForEach(app.layout.closed, id: \.self) { block in Button(block.title) { app.layout.open(block) } }
                 if app.layout.hasStash { Button("The bottom row the sequencer replaced") { app.layout.restoreStash() } }
                 Divider()
+                Button("New instrument with its own keyboard block") {
+                    if let instrument = app.addInstrument() { app.layout.open(.keys(of: instrument.index)) }
+                }.disabled(!app.canAddInstrument)
+                Button("Keyboard block for " + app.instruments[0].name) { app.layout.open(.keys(of: 0)) }.disabled(app.layout.frames[.keys(of: 0)] != nil)
                 Button("New instrument (a synth of its own; the synth block turns to it)") { app.addInstrument(show: true) }.disabled(!app.canAddInstrument)
                 Button("New input (another microphone or instrument; the input block turns to it)") { app.addInput(show: true) }.disabled(!app.canAddInput)
                 Button("New keypad (sixteen pads that play an instrument)") { app.addKeypad(show: true) }.disabled(app.keypads.count >= AppModel.maxKeypads)
@@ -568,6 +574,28 @@ struct RootView: View {
                 }
                 .frame(width: min(96 * scale, size.width * 0.4), height: 30 * scale)
                 .help("\(block.title): drag to move it; drop on the edge or the middle of another block. Click: zoom, close.")
+            }
+            .overlay {
+                if layout.arranging {
+                    // The whole block is the handle: nothing in it can be touched by mistake.
+                    Island(touch: Touch(
+                        down: { point, _, _ in layout.beginDrag(block, at: point) },
+                        move: { point in layout.drag(to: point) },
+                        up: { _ in if !layout.endDrag() { BlockMenu.show(block) } }),
+                           cursor: .openHand) {
+                        let carried = layout.drag?.block == block && layout.drag?.moved == true
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.black.opacity(carried ? 0.25 : 0.5))
+                            RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.yellow.opacity(carried ? 1 : 0.55), style: StrokeStyle(lineWidth: carried ? 2 : 1, dash: [6, 4]))
+                            VStack(spacing: 4) {
+                                Text("⠿  " + block.title.uppercased()).font(Theme.label(13)).tracking(1.2).foregroundStyle(Color.white).lineLimit(1).minimumScaleFactor(0.5)
+                                Text("drag to move · click for menu").font(Theme.label(9)).foregroundStyle(Color.white.opacity(0.6)).lineLimit(1).minimumScaleFactor(0.5)
+                            }
+                            .padding(6)
+                        }
+                    }
+                    .modifier(Placed(key: "arrange." + block.rawValue, set: { Spots.shared.frames["arrange." + block.rawValue] = $0 }, clear: { Spots.shared.frames["arrange." + block.rawValue] = nil }))
+                }
             }
     }
 }

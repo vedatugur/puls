@@ -354,7 +354,7 @@ struct SynthView: View {
 
     var body: some View {
         let _ = Debug.changes ? Self._printChanges() : ()
-        Panel(AppModel.shared.instrument(synth.index)?.name ?? "SYNTH", .synth, trailing: AnyView(HStack(spacing: 8) { if pages { pager }; KeyboardOwner(index: synth.index); presetMenu })) {
+        Panel(AppModel.shared.instrument(synth.index)?.name ?? "SYNTH", .synth, trailing: AnyView(HStack(spacing: 6) { if pages { pager }; OutPicker(out: AppModel.shared.instrument(synth.index)?.out ?? 0) { AppModel.shared.setOut(of: synth.index, to: $0) }; KeyboardOwner(index: synth.index); presetMenu })) {
                 VStack(spacing: 6) {
                     selectors.frame(height: 20)
                     arpRow.frame(height: 20)
@@ -617,8 +617,7 @@ struct InputView: View {
     var body: some View {
         let _ = Debug.changes ? Self._printChanges() : ()
         Panel(input.index == 0 ? "INPUT" : input.name, .input, trailing: AnyView(HStack(spacing: 6) {
-            Text("→ " + (app.strip(at: input.out)?.name ?? "?")).font(Theme.label(9)).foregroundStyle(Theme.faint).lineLimit(1)
-                .help("The out this input goes to; change it in the ROUTING tab")
+            OutPicker(out: input.out) { app.setOut(ofInput: input.index, to: $0) }
             if pages { pager }
         })) {
             VStack(spacing: 7) {
@@ -705,7 +704,29 @@ struct InputView: View {
     }
 }
 
-/// Says where the computer keyboard goes right now: to the synth, or into a text field.
+/// The out a block's sound goes to, picked in the block's own header: any mixer channel, or a new one.
+struct OutPicker: View {
+    let out: Int
+    let set: (Int) -> Void
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        Menu {
+            ForEach(app.strips) { strip in
+                Button((strip.index == out ? "✓ " : "   ") + strip.name) { set(strip.index) }
+            }
+            Divider()
+            Button("New out (a mixer channel of its own)") { if let strip = app.addOut() { set(strip.index) } }.disabled(!app.canAddOut)
+        } label: {
+            Text("→ " + (app.strip(at: out)?.name ?? "?") + " ▾").font(Theme.label(9)).foregroundStyle(Theme.text).lineLimit(1)
+                .padding(.horizontal, 6).frame(height: 16).background(KeyFace())
+                .contentShape(Rectangle())
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        .help("The out (mixer channel) this goes to. Pick another, or add a new one and send it there.")
+    }
+}
+
 /// Says whether the keyboard (computer and MIDI) is on this instrument, and hands it over when clicked.
 struct KeyboardOwner: View {
     var index = 0
@@ -738,7 +759,7 @@ struct KeysBlock: View {
         let slot = app.plugins.slot(instrument.pluginSlot)
         Panel(instrument.name, .synth, trailing: AnyView(HStack(spacing: 6) {
             Text(slot?.loaded == true ? (slot?.name ?? "") : "Puls synth").font(Theme.label(9)).foregroundStyle(Theme.dim).lineLimit(1)
-            Text("→ " + (app.strip(at: instrument.out)?.name ?? "?")).font(Theme.label(9)).foregroundStyle(Theme.faint).lineLimit(1)
+            OutPicker(out: instrument.out) { app.setOut(of: instrument.index, to: $0) }
             if slot?.loaded == true { Chip(text: "WINDOW") { app.plugins.openWindow(instrument.pluginSlot) }.fixedSize().frame(height: 18) }
             KeyboardOwner(index: instrument.index)
         })) {

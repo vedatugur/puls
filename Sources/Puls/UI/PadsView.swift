@@ -27,6 +27,7 @@ struct PadsView: View {
                     } label: { MenuChip(text: "KIT: " + pads.kitName.uppercased()) }
                         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
                         .help("Replace all the drum sounds with a ready-made kit. Sounds you loaded yourself stay.")
+                    OutPicker(out: app.routes[Mixer.routeDrums]) { app.setRoute(Mixer.routeDrums, to: $0) }
                 }
             }
             .frame(height: 16)

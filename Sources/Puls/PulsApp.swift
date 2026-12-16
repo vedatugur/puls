@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import AVFoundation
 
 @main
 struct PulsApp: App {
@@ -15,6 +16,37 @@ struct PulsApp: App {
             t.findOnsets()
             print(String(format: "%.1f minute track: %d attacks (%.0f a minute), found in %.0f ms", t.duration / 60, t.onsetCount, Double(t.onsetCount) / (t.duration / 60), Date().timeIntervalSince(began) * 1000))
             exit(0)
+        }
+        if let i = args.firstIndex(of: "--plugin-probe"), i + 1 < args.count {
+            // Opens an Audio Unit instrument by name, plays one note into it and says what came out:
+            // whether a plug-in installed on this Mac can be hosted at all.  --plugin-probe "Kontakt 8"
+            let name = args[i + 1]
+            guard let info = PluginCatalog.instruments().first(where: { $0.name.lowercased() == name.lowercased() }) else {
+                print("no instrument called \(name); there are: " + PluginCatalog.instruments().map(\.name).joined(separator: ", ")); exit(1)
+            }
+            var unit: PluginUnit?, problem = "", done = false
+            let began = Date()
+            AVAudioUnit.instantiate(with: info.description, options: []) { av, error in
+                problem = error?.localizedDescription ?? ""
+                do { unit = try av.map { try PluginUnit(av: $0, info: info, sampleRate: 48_000) } } catch { problem = error.localizedDescription }
+                done = true
+            }
+            while !done && Date().timeIntervalSince(began) < 60 { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+            guard let unit else { print("could not open \(info.name): \(problem.isEmpty ? "no answer in 60 s" : problem)"); exit(1) }
+            let l = UnsafeMutablePointer<Float>.allocate(capacity: 512), r = UnsafeMutablePointer<Float>.allocate(capacity: 512)
+            var peak: Float = 0
+            for b in 0..<280 {
+                if b == 20 { unit.note(69, velocity: 110, offset: 0) }
+                unit.generate(l, r, 512)
+                for k in 0..<512 { peak = max(peak, abs(l[k]), abs(r[k])) }
+                if b % 40 == 0 { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+            }
+            print(String(format: "%@ by %@ opened in %.1f s; render status %d; peak after one note %.4f; state %d bytes",
+                         info.name, info.maker, Date().timeIntervalSince(began), unit.lastStatus, peak, unit.state?.count ?? 0))
+            // Straight out: some plug-ins (Kontakt) still have threads of their own running, and fall over
+            // if the process takes their code apart under them on the ordinary way out.
+            fflush(stdout)
+            _exit(0)
         }
         if args.contains("--selftest") { exit(SelfTest.run()) }
         if let i = args.firstIndex(of: "--write-demo"), i + 1 < args.count {
@@ -322,6 +354,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         AppModel.shared.saveNow()
         AppModel.shared.io.stop()
+        // Straight out once everything is saved and the sound has stopped. Some plug-ins (Kontakt) keep
+        // threads of their own running and fall over when the process takes their code apart on the ordinary
+        // way out, which the Mac then reports as Puls quitting unexpectedly.
+        if AppModel.shared.plugins.slots.contains(where: { $0.loaded }) { fflush(stdout); _exit(0) }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }

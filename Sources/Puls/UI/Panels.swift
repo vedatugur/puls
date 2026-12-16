@@ -333,13 +333,15 @@ struct SynthView: View {
             }
             Divider()
             Button("Add an instrument") { app.addInstrument(show: true) }.disabled(!app.canAddInstrument)
+            Button("Give every instrument a block of its own") { for instrument in app.instruments where instrument.index > 0 { app.layout.open(.synth(of: instrument.index)) } }
+                .disabled(app.instruments.allSatisfy { $0.index == 0 || app.layout.shown.contains(.synth(of: $0.index)) })
         } label: {
             Text("\(app.instruments.firstIndex { $0.index == synth.index }.map { $0 + 1 } ?? 1) / \(app.instruments.count) ▾").font(Theme.label(9.5)).foregroundStyle(Theme.text).lineLimit(1)
                 .padding(.horizontal, 6).frame(height: 16).background(KeyFace())
                 .contentShape(Rectangle())
         }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-        .help("Turn this block to another instrument, or add one. Each instrument has its own settings and its own out (see the ROUTING tab); + BLOCK in the top bar gives one a panel of its own.")
+        .help("Turn this block to another instrument, or add one. Each instrument has its own settings and its own out (see the ROUTING tab), and can have a small block of its own.")
     }
 
     private func group(_ title: String, _ keys: [String]) -> some View {
@@ -780,6 +782,63 @@ struct KeyboardOwner: View {
         .buttonStyle(.plain)
         .help(mine ? "The computer keyboard and MIDI notes play this instrument. A S D F G H J K L are the white keys, W E T Y U O P the black keys, Z and X the octave. While in a text field, Esc or a click outside gives the keyboard back."
                    : "Click to play this instrument from the computer keyboard and MIDI")
+    }
+}
+
+/// An instrument's own block: what it is, where it goes and the few things turned while playing.
+/// OPEN turns the main synth panel to it for everything else.
+struct InstrumentCard: View {
+    let instrument: InstrumentModel
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        let synth = instrument.synth
+        let plug = app.plugins.slot(instrument.pluginSlot).flatMap { $0.loaded && $0.enabled ? $0 : nil }
+        let onPads = app.pads.noteTarget == instrument.index && (app.pads.mode == .notes || (app.pads.mode == .split && !app.pads.splitFX))
+        Panel(instrument.name, .synth, trailing: AnyView(HStack(spacing: 6) {
+            SoundPicker(instrument: instrument)
+            OutPicker(out: instrument.out) { app.setOut(of: instrument.index, to: $0) }
+        })) {
+            VStack(spacing: 5) {
+                HStack(spacing: 6) {
+                    if let plug {
+                        // A plug-in sounds here: its own window holds its controls.
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(plug.name).font(Theme.label(9.5)).foregroundStyle(Theme.text).lineLimit(1)
+                            Chip(text: "WINDOW") { app.plugins.openWindow(plug.id) }.fixedSize().frame(height: 20)
+                                .help("Open the plug-in's own window: its sounds and its controls")
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    } else {
+                        SynthScope(synth: synth).frame(maxWidth: .infinity, maxHeight: .infinity)
+                        ForEach(["cutoff", "reso", "ar", "volume"], id: \.self) { key in
+                            if let p = synth.knobs[key] { Knob(param: p, size: 28) }
+                        }
+                    }
+                }
+                .frame(maxHeight: .infinity)
+                HStack(spacing: 4) {
+                    KeyboardOwner(index: instrument.index)
+                    Chip(text: onPads ? "PADS HERE" : "TAKE PADS", on: onPads, tint: Zone.pads.color) {
+                        app.pads.releaseAll()
+                        app.pads.noteTarget = instrument.index
+                        if app.pads.mode == .split { app.pads.splitFX = false } else { app.pads.mode = .notes }
+                        app.saveSoon()
+                    }
+                    .fixedSize().frame(height: 16).spot("inst\(instrument.index).pads")
+                    .help("Play this instrument from the pads: the NOTES face, or the top rows of the SPLIT face")
+                    Spacer(minLength: 0)
+                    Chip(text: "⤢ OPEN") {
+                        app.layout.open(.synth)
+                        app.synthPage = instrument.index
+                    }
+                    .fixedSize().frame(height: 16).spot("inst\(instrument.index).open")
+                    .help("Turn the big synth panel to this instrument: every knob, the presets and the keyboard")
+                }
+                .frame(height: 16)
+            }
+        }
+        .spot("inst\(instrument.index)")
     }
 }
 

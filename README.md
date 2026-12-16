@@ -197,6 +197,24 @@ gösterir, **BIG ↗** sequencer ekranını açar), **DRUMS** (her pad bir ses),
 **STAGE** (sahneler ve kayıtlı anlar). Hot cue'lar pad'lerde değil, her deck'in kendi 1-8 düğmelerindedir: boş numara bulunduğun yeri
 kaydeder, dolu numara oraya atlar ve deck duruyorsa oradan çalmaya başlar.
 
+**Bar yerinde kalır.** STEPS yüzünde bir barı aşan pattern'de pad'ler seçtiğin barı gösterir ve dizi
+çalarken oradan ayrılmaz; **BAR 1 2 …** düğmeleri barı değiştirir, çalan barın yanında nokta durur.
+**FOLLOW** açıkken pad'ler çalan barı izler.
+
+**SPLIT** yüzü pad'i ikiye böler: alt iki sıra davul, üst iki sıra seçtiğin enstrümanın notaları (ya da
+FX 1 ve FX 2). **LATCH** açıkken nota ya da efekt bırakınca sürer, pad'e yeniden basınca biter.
+**REPEAT** basılı tutulan davulu ve notayı tempoyla tekrarlar. Pad'in altına yakın basmak sert, üstüne
+yakın basmak yumuşak çalar. FX pad'i basılıyken açıktır; parmağı yukarı kaydırmak efekti artırır,
+bırakınca eski hâline döner. Sağ tık: davulda karakter, seviye ve renk; notada pad'in kendi notası,
+akoru (beşli, majör, minör, oktav) ve seviyesi.
+
+**DRUMS bloğu** davulu bir enstrüman gibi gösterir (**+ BLOCK** ya da pad'deki **SOUNDS ↗**): kit, on altı
+sesin her biri, kendi örneğin ve davulun gittiği out oradadır. Hücreleri pad hangi yüzde olursa olsun
+davulu çalar ve MIDI LEARN ile bir kontrol cihazı pad'ine bağlanır.
+
+**Enstrüman blokları.** Eklenen her enstrüman kendi küçük bloğunda açılır: sesi, out'u, dört düğmesi,
+**TAKE KEYS**, **TAKE PADS** ve büyük synth panelini ona çeviren **⤢ OPEN**.
+
 ### Davul kitleri
 
 DRUMS yüzündeki **KIT** menüsü on altı sesi birden değiştirir: Classic, Deep, Hard, Minimal, Bright,

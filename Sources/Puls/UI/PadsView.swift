@@ -16,18 +16,33 @@ struct PadsView: View {
             .frame(height: 20)
             let _ = pads.kitVersion
             HStack(spacing: 6) {
-                Text(pads.mode.hint).font(.system(size: 9.5, weight: .medium)).foregroundStyle(Theme.dim).lineLimit(1).minimumScaleFactor(0.7)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                if pads.mode == .drum {
-                    // The whole kit at once; a single pad is changed from its own menu.
+                if pads.mode == .steps, pads.bars > 1 {
+                    StepBars(pads: pads)
+                } else {
+                    Text(pads.mode.hint).font(.system(size: 9.5, weight: .medium)).foregroundStyle(Theme.dim).lineLimit(1).minimumScaleFactor(0.7)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if [.notes, .split, .fx].contains(pads.mode) {
+                    Chip(text: "LATCH", on: pads.latch, tint: Zone.pads.color) { pads.latch.toggle(); app.saveSoon() }
+                        .fixedSize().spot("pads.latch")
+                        .help("On, a note or an effect stays on when you let the pad go; press the pad again to end it")
+                }
+                if [.notes, .split].contains(pads.mode) {
+                    Chip(text: "REPEAT", on: pads.repeatOn, tint: Zone.pads.color) { pads.setRepeat(on: !pads.repeatOn) }
+                        .fixedSize().spot("pads.repeat")
+                        .help("On, a held pad strikes again and again in time with the tempo: drums and notes alike")
                     Menu {
-                        ForEach(DrumKit.kits.indices, id: \.self) { i in
-                            Button((pads.kit == i ? "✓ " : "   ") + DrumKit.kits[i].name + "  —  " + DrumKit.kits[i].hint) { pads.setKit(i) }
+                        ForEach(PadsModel.repeatNames.indices, id: \.self) { i in
+                            Button((pads.repeatRate == i ? "✓ " : "   ") + PadsModel.repeatNames[i]) { pads.setRepeat(rate: i); app.saveSoon() }
                         }
-                    } label: { MenuChip(text: "KIT: " + pads.kitName.uppercased()) }
+                    } label: { MenuChip(text: PadsModel.repeatNames[pads.repeatRate]) }
                         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-                        .help("Replace all the drum sounds with a ready-made kit. Sounds you loaded yourself stay.")
-                    OutPicker(out: app.routes[Mixer.routeDrums]) { app.setRoute(Mixer.routeDrums, to: $0) }
+                        .help("How fast a held pad repeats")
+                }
+                if pads.mode == .drum || pads.mode == .split {
+                    // The kit, each sound and the out are the drum block's.
+                    Chip(text: "SOUNDS ↗", tint: Zone.pads.color) { app.layout.open(.drums) }.fixedSize().spot("pads.sounds")
+                        .help("Open the DRUMS block: the kit, every sound's character, level and colour, your own samples, and the out the drums go to")
                 }
             }
             .frame(height: 16)
@@ -35,7 +50,10 @@ struct PadsView: View {
             // The pads are drawn in one canvas: redrawing it costs no layout. The hit areas
             // on top never change, so the thirty redraws a second stay cheap.
             ZStack {
-                Drawn(fps: 30) { ctx, size, now in PadsView.draw(&ctx, size, pads, now.timeIntervalSinceReferenceDate) }
+                Drawn(fps: 30) { ctx, size, now in
+                    PadsView.draw(&ctx, size, pads, now.timeIntervalSinceReferenceDate)
+                    if pads.mode == .split { PadsView.divide(&ctx, size) }
+                }
                 VStack(spacing: PadsView.gap) {
                     ForEach(0..<4, id: \.self) { row in
                         HStack(spacing: PadsView.gap) {
@@ -56,11 +74,12 @@ struct PadsView: View {
         let w = (size.width - gap * 3) / 4, h = (size.height - gap * 3) / 4
         let drums = pads.drums
         let steps = pads.mode == .steps
-        // In step mode the grid shows the bar the playhead is in, so a longer pattern can be followed.
+        // In step mode the grid shows one bar of the pattern: the one the performer turned to.
         let length = max(16, drums.length(drums.editPattern))
         let playing = pads.running && drums.pattern == drums.editPattern
         let bar = pads.stepBar
-        let step = playing ? drums.currentStep % 16 : -1
+        // The playhead is drawn only while it is in the bar on the pads.
+        let step = playing && drums.currentStep / 16 == bar ? drums.currentStep % 16 : -1
         for row in 0..<4 {
             for col in 0..<4 {
                 let pad = (3 - row) * 4 + col
@@ -102,17 +121,18 @@ struct PadsView: View {
                     }
                 } else {
                     // On the effects face every pad says which unit it belongs to.
-                    if pads.mode == .fx {
-                        ctx.draw(ctx.resolve(Text("FX \(pad / 4 + 1)").font(Theme.mono(8.5, .bold)).foregroundStyle(ink.opacity(0.75))),
+                    let (face, sound) = pads.part(pad)
+                    if face == .fx {
+                        ctx.draw(ctx.resolve(Text("FX \(sound / 4 + 1)").font(Theme.mono(8.5, .bold)).foregroundStyle(ink.opacity(0.75))),
                                  at: CGPoint(x: rect.minX + 6, y: rect.minY + 5), anchor: .topLeading)
                     }
                     // A sound that is not the plain one says which character it has.
-                    if pads.mode == .drum, pads.custom[pad].isEmpty, drums.variants[pad] != 0 {
-                        ctx.draw(ctx.resolve(Text(DrumKit.variants[drums.variants[pad]]).font(Theme.label(8)).foregroundStyle(ink.opacity(0.7))),
+                    if face == .drum, pads.custom[sound].isEmpty, drums.variants[sound] != 0 {
+                        ctx.draw(ctx.resolve(Text(DrumKit.variants[drums.variants[sound]]).font(Theme.label(8)).foregroundStyle(ink.opacity(0.7))),
                                  at: CGPoint(x: rect.minX + 6, y: rect.minY + 5), anchor: .topLeading)
                     }
                     // In drum mode the sound the step view edits wears a ring.
-                    if pads.mode == .drum, pad == pads.selected {
+                    if face == .drum, sound == pads.selected {
                         ctx.stroke(Path(roundedRect: rect.insetBy(dx: 3, dy: 3), cornerRadius: 7, style: .continuous), with: .color(.white.opacity(0.55)), lineWidth: 1)
                     }
                     let text = Text(pads.label(pad)).font(Theme.label(9.5)).foregroundStyle(ink)
@@ -123,6 +143,12 @@ struct PadsView: View {
     }
 
     static var families: [Color] { Theme.families }
+
+    /// The line across the split face: drums under it, notes or effects over it.
+    static func divide(_ ctx: inout GraphicsContext, _ size: CGSize) {
+        let y = size.height / 2
+        ctx.fill(Path(roundedRect: CGRect(x: 0, y: y - 1, width: size.width, height: 2), cornerRadius: 1), with: .color(.white.opacity(0.55)))
+    }
 
     @ViewBuilder private var controls: some View {
         let pads = app.pads
@@ -142,19 +168,29 @@ struct PadsView: View {
                 }
                 .help("How many beats a change of snapshot takes: 0 at once, 8 gliding over two bars")
                 Text("beats").font(.system(size: 9.5, weight: .medium)).foregroundStyle(Theme.faint)
-            } else if pads.mode == .notes {
+            } else if pads.mode == .notes || pads.mode == .split {
                 // Which instrument the pads play, where the bottom-left pad starts, and the scale they climb.
+                // On the split face the top rows can be effects instead.
+                let effects = pads.mode == .split && pads.splitFX
                 Menu {
                     ForEach(app.instruments) { instrument in
-                        Button((instrument.index == pads.noteInstrument.index ? "✓ " : "   ") + instrument.name) { pads.noteTarget = instrument.index; app.saveSoon() }
+                        Button((!effects && instrument.index == pads.noteInstrument.index ? "✓ " : "   ") + instrument.name) {
+                            pads.releaseAll(); pads.splitFX = false; pads.noteTarget = instrument.index; app.saveSoon()
+                        }
+                    }
+                    if pads.mode == .split {
+                        Divider()
+                        Button((effects ? "✓ " : "   ") + "Effects: FX 1 and FX 2") { pads.releaseAll(); pads.splitFX = true; app.saveSoon() }
                     }
                 } label: {
-                    Text("→ " + pads.noteInstrument.name + " ▾").font(Theme.label(9.5)).foregroundStyle(.black).lineLimit(1).minimumScaleFactor(0.7)
+                    Text((pads.mode == .split ? "TOP → " : "→ ") + (effects ? "EFFECTS" : pads.noteInstrument.name) + " ▾").font(Theme.label(9.5)).foregroundStyle(.black).lineLimit(1).minimumScaleFactor(0.7)
                         .padding(.horizontal, 6).frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(RoundedRectangle(cornerRadius: 6).fill(Zone.synth.color)).contentShape(Rectangle())
                 }
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
-                .help("The instrument the pads play. Each instrument has its own sound and its own out (ROUTING tab).")
+                .help(pads.mode == .split ? "What the top two rows play: an instrument's notes, or the effects. The bottom two rows are always the drums."
+                                          : "The instrument the pads play. Each instrument has its own sound and its own out (ROUTING tab).")
+                .spot("pads.target")
                 Chip(text: "−") { pads.noteRoot = max(0, pads.noteRoot - 12); app.saveSoon() }.frame(width: 22).help("An octave down")
                 Menu {
                     ForEach(0..<12, id: \.self) { n in
@@ -211,6 +247,149 @@ struct PadsView: View {
     }
 }
 
+/// What a drum can be given: its character, its level, its colour. The same menu on a pad and in the drum block.
+struct DrumSoundMenu: View {
+    let sound: Int
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        let pads = app.pads
+        if pads.custom[sound].isEmpty {
+            Text(DrumKit.names[sound] + ": character")
+            ForEach(DrumKit.variants.indices, id: \.self) { v in
+                Button((pads.variants[sound] == v ? "✓ " : "   ") + DrumKit.variants[v]) { pads.setVariant(sound, v) }
+            }
+        } else {
+            Button("Remove my own sound and go back to the built-in one") { pads.resetSound(sound) }
+        }
+        Divider()
+        Menu("Level") {
+            ForEach(PadsModel.levels, id: \.self) { level in
+                Button((pads.drumLevel[sound] == level ? "✓ " : "   ") + "\(Int(level * 100))%") { pads.drumLevel[sound] = level; app.saveSoon() }
+            }
+        }
+        Menu("Colour") {
+            ForEach(PadsModel.tints.indices, id: \.self) { i in
+                Button((pads.drumTint[sound] == i ? "✓ " : "   ") + PadsModel.tints[i].name) { pads.drumTint[sound] = i; app.saveSoon() }
+            }
+        }
+    }
+}
+
+/// The drum machine as an instrument with a block of its own: the kit, the sixteen sounds and the out.
+/// A cell plays its drum whatever the pads are doing, and can be taught to a MIDI pad.
+struct DrumsBlock: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        let pads = app.pads
+        let _ = pads.kitVersion
+        let onPads = pads.mode == .drum || pads.mode == .split
+        Panel("DRUMS", .pads, trailing: AnyView(HStack(spacing: 6) {
+            Menu {
+                ForEach(DrumKit.kits.indices, id: \.self) { i in
+                    Button((pads.kit == i ? "✓ " : "   ") + DrumKit.kits[i].name + "  —  " + DrumKit.kits[i].hint) { pads.setKit(i) }
+                }
+            } label: { MenuChip(text: "KIT: " + pads.kitName.uppercased()) }
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().spot("drums.kit")
+                .help("Replace all the drum sounds with a ready-made kit. Sounds you loaded yourself stay.")
+            OutPicker(out: app.routes[Mixer.routeDrums]) { app.setRoute(Mixer.routeDrums, to: $0) }
+        })) {
+            VStack(spacing: 5) {
+                VStack(spacing: 3) {
+                    ForEach(0..<4, id: \.self) { row in
+                        HStack(spacing: 3) {
+                            ForEach(0..<4, id: \.self) { col in DrumCell(sound: (3 - row) * 4 + col) }
+                        }
+                    }
+                }
+                .spot("drums.cells")
+                HStack(spacing: 4) {
+                    Chip(text: onPads ? "PADS HERE" : "TAKE PADS", on: onPads, tint: Zone.pads.color) { pads.mode = .drum; app.saveSoon() }
+                        .fixedSize().spot("drums.pads")
+                        .help("Play the drums from the pads: the DRUMS face, or the bottom rows of the SPLIT face")
+                    Text("Click a sound to hear it; right-click for its character, level and colour; drop an audio file on it. MIDI learn teaches it to a pad.")
+                        .font(.system(size: 9, weight: .medium)).foregroundStyle(Theme.faint).lineLimit(2).minimumScaleFactor(0.8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(height: 22)
+            }
+        }
+    }
+}
+
+struct DrumCell: View {
+    let sound: Int
+    @Environment(AppModel.self) private var app
+    @State private var down = false
+
+    var body: some View {
+        let pads = app.pads
+        let color = pads.drumTint[sound] > 0 ? PadsModel.tints[pads.drumTint[sound]].color : Theme.families[DrumKit.family(sound)]
+        let own = !pads.custom[sound].isEmpty
+        let detail = own ? "your sound" : DrumKit.variants[pads.variants[sound]]
+        VStack(alignment: .leading, spacing: 1) {
+            Text(own ? pads.custom[sound] : DrumKit.names[sound]).font(Theme.label(9.5)).foregroundStyle(down ? Color.black : Theme.text).lineLimit(1).minimumScaleFactor(0.7)
+            Text(detail + (pads.drumLevel[sound] < 1 ? " · \(Int(pads.drumLevel[sound] * 100))%" : "")).font(Theme.label(8)).foregroundStyle(down ? Color.black.opacity(0.7) : Theme.dim).lineLimit(1).minimumScaleFactor(0.7)
+        }
+        .padding(.horizontal, 6)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(color.opacity(down ? 0.9 : 0.16)))
+        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(color.opacity(pads.selected == sound ? 1 : 0.5), lineWidth: pads.selected == sound ? 1.5 : 1))
+        .contentShape(Rectangle())
+        .gesture(
+            DragGesture(minimumDistance: 0)
+                .onChanged { _ in
+                    guard !down else { return }
+                    down = true
+                    pads.drumTriggers[sound].velocity = 0.85
+                    pads.drumTriggers[sound].press()
+                }
+                .onEnded { _ in down = false; pads.drumTriggers[sound].release() }
+        )
+        .modifier(Learnable(id: pads.drumTriggers[sound].id))
+        .dropDestination(for: URL.self) { urls, _ in
+            guard let url = urls.first else { return false }
+            pads.load(url, on: sound)
+            return true
+        }
+        .contextMenu { DrumSoundMenu(sound: sound) }
+        .help(DrumKit.names[sound] + ": click to hear it, right-click to change it")
+    }
+}
+
+/// A pattern longer than a bar: which bar the step pads show. The bar stays where it is put; the one
+/// the playhead is in wears a dot, and FOLLOW turns the pads with it.
+struct StepBars: View {
+    let pads: PadsModel
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.1)) { _ in
+            let playing = pads.playingBar
+            HStack(spacing: 3) {
+                Text("BAR").font(Theme.label(8.5)).foregroundStyle(Theme.faint)
+                ForEach(0..<pads.bars, id: \.self) { bar in
+                    Chip(text: (playing == bar ? "● " : "") + "\(bar + 1)", on: pads.stepBar == bar, tint: Zone.pads.color) {
+                        pads.shownBar = bar
+                        pads.followBar = false
+                    }
+                    .frame(minWidth: 24)
+                    .spot("pads.bar\(bar + 1)")
+                    .help("Show bar \(bar + 1) on the pads. It stays there while the pattern plays; the dot is the bar playing now.")
+                }
+                Chip(text: "FOLLOW", on: pads.followBar, tint: .white) {
+                    if pads.followBar { pads.shownBar = pads.stepBar }
+                    pads.followBar.toggle()
+                    AppModel.shared.saveSoon()
+                }
+                .fixedSize().spot("pads.follow")
+                .help("On, the pads turn to the bar that is playing. Off, they stay on the bar you picked.")
+                Spacer(minLength: 0)
+            }
+        }
+    }
+}
+
 /// The pads as a block of their own.
 /// A keypad block: sixteen pads that hold the notes of one instrument, in a scale.
 struct KeypadBlock: View {
@@ -224,6 +403,12 @@ struct KeypadBlock: View {
         guard r.width > 1, r.contains(point) else { return nil }
         let col = min(3, Int((point.x - r.minX) / r.width * 4)), row = min(3, Int((point.y - r.minY) / r.height * 4))
         return (3 - row) * 4 + col
+    }
+
+    /// Hit lower on a pad to play harder, as on the main pads.
+    private func velocity(at point: CGPoint) -> Float {
+        let h = max(1, shown.rect.height / 4), y = (point.y - shown.rect.minY).truncatingRemainder(dividingBy: h)
+        return Float(min(1, max(0.35, 0.4 + y / h * 0.65)))
     }
 
     var body: some View {
@@ -285,8 +470,8 @@ struct KeypadBlock: View {
                     }
                 }
                 .overlay {
-                    Island(touch: Touch(down: { p, _, _ in if let i = index(at: p) { pad.press(i) } },
-                                        move: { p in if let i = index(at: p) { pad.press(i) } },
+                    Island(touch: Touch(down: { p, _, _ in if let i = index(at: p) { pad.press(i, velocity: velocity(at: p)) } },
+                                        move: { p in if let i = index(at: p) { pad.press(i, velocity: velocity(at: p)) } },
                                         up: { _ in pad.releaseAll() })) { Color.clear }
                 }
                 .modifier(Placed(key: "s.keypad\(pad.index)", set: { shown.rect = $0; Spots.shared.frames["keypad\(pad.index)"] = $0 }, clear: { Spots.shared.frames["keypad\(pad.index)"] = nil }))
@@ -316,7 +501,8 @@ struct PadCell: View {
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { g in
-                        guard !down else { return }
+                        // A hand that slides on a held effect pad turns the effect up and down.
+                        guard !down else { pads.slide(pad, by: g.translation.height); return }
                         down = true
                         // Hit lower on the pad to play harder.
                         let t = pads.triggers[pad]
@@ -331,19 +517,34 @@ struct PadCell: View {
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { pads.triggers[pad].frame = $0 }
             .modifier(Learnable(id: pads.triggers[pad].id))
             .dropDestination(for: URL.self) { urls, _ in
-                guard pads.mode == .drum, let url = urls.first else { return false }
-                pads.load(url, on: pad)
+                let (face, sound) = pads.part(pad)
+                guard face == .drum, let url = urls.first else { return false }
+                pads.load(url, on: sound)
                 return true
             }
             .contextMenu {
-                if pads.mode == .drum {
-                    if pads.custom[pad].isEmpty {
-                        Text(DrumKit.names[pad] + ": character")
-                        ForEach(DrumKit.variants.indices, id: \.self) { v in
-                            Button((pads.variants[pad] == v ? "✓ " : "   ") + DrumKit.variants[v]) { pads.setVariant(pad, v) }
+                let (face, sound) = pads.part(pad)
+                if face == .drum {
+                    DrumSoundMenu(sound: sound)
+                } else if face == .notes {
+                    let own = pads.scaleNote(of: sound)
+                    Text("Pad \(sound + 1): " + pads.label(pad))
+                    Menu("Note") {
+                        Button((pads.padNote[sound] < 0 ? "✓ " : "   ") + "The scale's note (" + PadsModel.noteName(own) + ")") { pads.padNote[sound] = -1; app.saveSoon() }
+                        Divider()
+                        ForEach(Array((max(0, own - 12)...min(127, own + 12)).reversed()), id: \.self) { note in
+                            Button((pads.padNote[sound] == note ? "✓ " : "   ") + PadsModel.noteName(note)) { pads.padNote[sound] = note; app.saveSoon() }
                         }
-                    } else {
-                        Button("Remove my own sound and go back to the built-in one") { pads.resetSound(pad) }
+                    }
+                    Menu("Plays") {
+                        ForEach(PadsModel.chords.indices, id: \.self) { i in
+                            Button((pads.padChord[sound] == i ? "✓ " : "   ") + PadsModel.chords[i].name) { pads.padChord[sound] = i; app.saveSoon() }
+                        }
+                    }
+                    Menu("Level") {
+                        ForEach(PadsModel.levels, id: \.self) { level in
+                            Button((pads.noteLevel[sound] == level ? "✓ " : "   ") + "\(Int(level * 100))%") { pads.noteLevel[sound] = level; app.saveSoon() }
+                        }
                     }
                 }
             }

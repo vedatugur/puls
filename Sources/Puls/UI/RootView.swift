@@ -385,7 +385,7 @@ struct TopBar: View {
                     if let instrument = app.addInstrument() { app.layout.open(.keys(of: instrument.index)) }
                 }.disabled(!app.canAddInstrument)
                 Button("Keyboard block for " + app.instruments[0].name) { app.layout.open(.keys(of: 0)) }.disabled(app.layout.frames[.keys(of: 0)] != nil)
-                Button("New instrument (a synth of its own; the synth block turns to it)") { app.addInstrument(show: true) }.disabled(!app.canAddInstrument)
+                Button("New instrument (a synth of its own, in a block of its own)") { app.addInstrument(show: true) }.disabled(!app.canAddInstrument)
                 Button("New input (another microphone or instrument; the input block turns to it)") { app.addInput(show: true) }.disabled(!app.canAddInput)
                 Button("New keypad (sixteen pads that play an instrument)") { app.addKeypad(show: true) }.disabled(app.keypads.count >= AppModel.maxKeypads)
                 if !app.keypads.isEmpty { Button("Remove keypad \(app.keypads.count)") { app.removeLastKeypad() } }
@@ -563,7 +563,7 @@ struct RootView: View {
         case .synth:
             // The main synth block shows the instrument its header is turned to; a block added for an instrument shows that one.
             if block.n == 0 { SynthView(synth: (app.instrument(app.synthPage) ?? app.instruments[0]).synth, pages: true).id(app.synthPage) }
-            else if let instrument = app.instrument(block.n) { SynthView(synth: instrument.synth) }
+            else if let instrument = app.instrument(block.n) { InstrumentCard(instrument: instrument) }
         case .keys: if let instrument = app.instrument(block.n) { KeysBlock(instrument: instrument) }
         case .pads: PadsPanel()
         case .input:
@@ -572,6 +572,7 @@ struct RootView: View {
         case .tabs: TabsView()
         case .keypad: if block.n < app.keypads.count { KeypadBlock(pad: app.keypads[block.n]) }
         case .seq: SequencerView()
+        case .drums: DrumsBlock()
         }
     }
 

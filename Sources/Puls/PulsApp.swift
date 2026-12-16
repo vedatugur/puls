@@ -351,8 +351,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { AppModel.shared.setSkin(index, remember: false) }
         }
         if let name = value("--pads") {
-            let wanted = ["dizi": PadsModel.Mode.steps, "davul": .drum, "fx": .fx, "sahne": .stage, "notes": .notes]
+            let wanted = ["dizi": PadsModel.Mode.steps, "davul": .drum, "fx": .fx, "sahne": .stage, "notes": .notes, "split": .split]
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { if let m = wanted[name] { AppModel.shared.pads.mode = m } }
+            // With --blocks the drum block is on the surface too.
+            if args.contains("--blocks") { DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { AppModel.shared.layout.open(.drums) } }
         }
         if let i = args.firstIndex(of: "--bpm"), i + 1 < args.count, let bpm = Double(args[i + 1]) { AppModel.shared.setManualBPM(bpm) }
         if let text = args.first(where: { $0.hasPrefix("--width=") })?.dropFirst(8), let width = Double(text) {

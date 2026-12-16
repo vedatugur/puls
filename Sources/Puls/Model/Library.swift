@@ -282,6 +282,7 @@ struct Session: Codable {
     var padMode = 0
     var padRepeat = 1
     var padNotes: [Int] = []
+    var padSetup: PadsModel.Setup?
     var outs: [SavedOut] = []
     var instruments: [SavedInstrument] = []
     var routes: [Int] = [0, 1, 3, 4]
@@ -330,6 +331,7 @@ struct Session: Codable {
         padMode = get(.padMode, padMode)
         padRepeat = get(.padRepeat, padRepeat)
         padNotes = get(.padNotes, padNotes)
+        padSetup = try? c.decodeIfPresent(PadsModel.Setup.self, forKey: .padSetup)
     }
 }
 

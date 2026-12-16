@@ -46,20 +46,21 @@ final class KeypadModel: Identifiable {
 @Observable
 final class PadsModel {
     enum Mode: Int, CaseIterable {
-        case drum, cue, fx, stage, steps, notes
+        case drum, cue, fx, stage, steps, notes, split
 
         /// The faces the pads offer. Hot cues have their own row of buttons on each deck, so the
         /// pads no longer double them; `cue` stays only so an older session still reads.
-        static let shown: [Mode] = [.steps, .drum, .notes, .fx, .stage]
+        static let shown: [Mode] = [.steps, .drum, .notes, .split, .fx, .stage]
 
         /// One line under the selector saying what the pads do in this face.
         var hint: String {
             switch self {
             case .steps: "The selected sound's 16 steps: a lit step plays, each row is a beat"
             case .drum: "Each pad is a sound. Right-click: change the sound's character"
-            case .fx: "Each row is an effect unit: press to switch an effect on or off"
+            case .fx: "Hold a pad: its effect is on while held. Slide up for more"
             case .stage: "Top row: scenes; below: saved snapshots. Press and the desk goes to that state"
-            case .notes: "Each pad is a note of the instrument picked below: the pads are a keyboard for it"
+            case .notes: "Each pad is a note of the instrument below"
+            case .split: "Top: notes or FX · bottom: drums"
             case .cue: ""
             }
         }
@@ -72,6 +73,7 @@ final class PadsModel {
             case .stage: "STAGE"
             case .steps: "STEPS"
             case .notes: "NOTES"
+            case .split: "SPLIT"
             }
         }
     }
@@ -79,7 +81,7 @@ final class PadsModel {
     static let repeatBeats: [Double] = [1, 0.5, 0.25, 0.125]
     static let repeatNames = ["1/4", "1/8", "1/16", "1/32"]
 
-    var mode: Mode = .drum
+    var mode: Mode = .drum { didSet { if mode != oldValue { releaseAll() } } }
     /// The drum sound the step sequencer is editing.
     var selected = 0
     var running = false
@@ -98,11 +100,57 @@ final class PadsModel {
         ("Chromatic", [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]), ("Major", [0, 2, 4, 5, 7, 9, 11]), ("Minor", [0, 2, 3, 5, 7, 8, 10]),
         ("Minor pentatonic", [0, 3, 5, 7, 10]), ("Major pentatonic", [0, 2, 4, 7, 9]), ("Dorian", [0, 2, 3, 5, 7, 9, 10]), ("Harmonic minor", [0, 2, 3, 5, 7, 8, 11]),
     ]
+    /// The SPLIT face: the bottom two rows are drums; the top two are the instrument's notes, or effects.
+    var splitFX = false
+    /// LATCH: a note or an effect stays on when the pad is let go; pressing the pad again ends it.
+    var latch = false { didSet { if !latch, oldValue { releaseAll() } } }
+    /// What a single pad was given from its own menu. A note of -1 is the scale's own note.
+    var padNote = [Int](repeating: -1, count: 16)
+    var padChord = [Int](repeating: 0, count: 16)
+    var noteLevel = [Float](repeating: 1, count: 16)
+    var drumLevel = [Float](repeating: 1, count: 16)
+    /// A drum pad's own colour: 0 is its family's.
+    var drumTint = [Int](repeating: 0, count: 16)
+    static let chords: [(name: String, steps: [Int])] = [("Single note", [0]), ("Fifth", [0, 7]), ("Major chord", [0, 4, 7]), ("Minor chord", [0, 3, 7]), ("Octave", [0, 12])]
+    static let levels: [Float] = [1, 0.85, 0.7, 0.5, 0.35]
+    static let tints: [(name: String, color: Color)] = [("Its own", .clear), ("Red", Theme.hue(0.0, 0.75)), ("Orange", Theme.hue(0.08, 0.8)), ("Yellow", Theme.hue(0.15, 0.8)),
+                                                        ("Green", Theme.hue(0.36, 0.7)), ("Blue", Theme.hue(0.6, 0.7)), ("Violet", Theme.hue(0.78, 0.6))]
+
+    /// What is kept of all this with the session.
+    struct Setup: Codable {
+        var splitFX = false, latch = false, follow = false
+        var notes: [Int] = [], chords: [Int] = [], noteLevels: [Float] = [], drumLevels: [Float] = [], tints: [Int] = []
+    }
+    var setup: Setup {
+        get { Setup(splitFX: splitFX, latch: latch, follow: followBar, notes: padNote, chords: padChord, noteLevels: noteLevel, drumLevels: drumLevel, tints: drumTint) }
+        set {
+            splitFX = newValue.splitFX; latch = newValue.latch; followBar = newValue.follow
+            if newValue.notes.count == 16 { padNote = newValue.notes.map { min(127, max(-1, $0)) } }
+            if newValue.chords.count == 16 { padChord = newValue.chords.map { min(PadsModel.chords.count - 1, max(0, $0)) } }
+            if newValue.noteLevels.count == 16 { noteLevel = newValue.noteLevels.map { min(1, max(0.1, $0)) } }
+            if newValue.drumLevels.count == 16 { drumLevel = newValue.drumLevels.map { min(1, max(0.1, $0)) } }
+            if newValue.tints.count == 16 { drumTint = newValue.tints.map { min(PadsModel.tints.count - 1, max(0, $0)) } }
+        }
+    }
+
+    /// The face a pad wears and the pad of that face it stands for. Only SPLIT differs from the mode:
+    /// its bottom two rows are the first eight drums, its top two the first eight notes or the first two effect units.
+    func part(_ pad: Int) -> (face: Mode, pad: Int) {
+        guard mode == .split else { return (mode, pad) }
+        return pad < 8 ? (.drum, pad) : (splitFX ? .fx : .notes, pad - 8)
+    }
+
     static let noteNames = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"]
     static func noteName(_ note: Int) -> String { noteNames[((note % 12) + 12) % 12] + "\(note / 12 - 1)" }
 
-    /// The note a pad plays on the NOTES face: the pads climb the scale from the bottom-left one.
+    /// The note a pad plays on the NOTES face: the pads climb the scale from the bottom-left one,
+    /// unless the pad was given a note of its own.
     func note(of pad: Int) -> Int {
+        if pad >= 0, pad < 16, padNote[pad] >= 0 { return padNote[pad] }
+        return scaleNote(of: pad)
+    }
+
+    func scaleNote(of pad: Int) -> Int {
         let steps = PadsModel.scales[min(max(0, noteScale), PadsModel.scales.count - 1)].steps
         return min(127, noteRoot + 12 * (pad / steps.count) + steps[pad % steps.count])
     }
@@ -112,11 +160,17 @@ final class PadsModel {
 
     @ObservationIgnored let drums: DrumMachine
     @ObservationIgnored private(set) var triggers: [Trigger] = []
+    /// The sixteen drums themselves, whatever face the pads wear: the drum block's cells, and what a
+    /// MIDI pad is taught to play a drum that stays a drum.
+    @ObservationIgnored private(set) var drumTriggers: [Trigger] = []
     @ObservationIgnored private(set) var run: Trigger!
     @ObservationIgnored var samplePaths = [String](repeating: "", count: DrumMachine.padCount)
     @ObservationIgnored private var punched: [Int: [(unit: Int, slot: Int)]] = [:]
     /// The instrument each held pad of the NOTES face is sounding on.
-    @ObservationIgnored private var playing: [Int: Int] = [:]
+    @ObservationIgnored private var playing: [Int: (instrument: Int, keys: [Int], notes: [Int], velocity: Float)] = [:]
+    /// The amounts the effects of a held pad had before the hand slid: they come back when it lets go.
+    @ObservationIgnored private var slid: [Int: [(unit: Int, slot: Int, amount: Float)]] = [:]
+    @ObservationIgnored private var repeater: DispatchSourceTimer?
     @ObservationIgnored private var seen = [Int](repeating: 0, count: DrumMachine.padCount)
     @ObservationIgnored private var struck = [Double](repeating: -10, count: DrumMachine.padCount)
     @ObservationIgnored private var app: AppModel { AppModel.shared }
@@ -125,6 +179,10 @@ final class PadsModel {
         self.drums = drums
         triggers = (0..<DrumMachine.padCount).map { i in
             Trigger("pad.\(i + 1)", "\(i + 1)", .pads, down: { [unowned self] in self.press(i) }, up: { [unowned self] in self.release(i) })
+        }
+        drumTriggers = (0..<DrumMachine.padCount).map { i in
+            Trigger("drum.\(i + 1)", DrumKit.names[i], .pads, down: { [unowned self] in self.strike(i, velocity: self.drumTriggers[i].velocity); self.drumTriggers[i].velocity = 1 },
+                    up: { [unowned self] in self.drums.held[i] = 0 })
         }
         run = Trigger("pad.run", "RUN STEPS", .pads) { [unowned self] in self.setRunning(!self.running) }
     }
@@ -138,12 +196,20 @@ final class PadsModel {
     /// second row down, under the row of scenes.
     private func snapshotIndex(_ pad: Int) -> Int { (2 - pad / 4) * 4 + pad % 4 }
 
-    /// The bar of the pattern the step pads show: the one the playhead is in, so a pattern
-    /// longer than a bar can be followed and changed from the pads.
-    var stepBar: Int { running && drums.pattern == drums.editPattern ? drums.currentStep / DrumMachine.stepCount : 0 }
+    /// The bar of the pattern the step pads show.
+    var stepBar: Int { followBar ? (playingBar ?? min(shownBar, bars - 1)) : min(shownBar, bars - 1) }
+    /// The bar the performer turned the step pads to. It stays put while the pattern plays on, so the
+    /// steps being marked do not slide away; FOLLOW lets the pads turn with the playhead instead.
+    var shownBar = 0
+    var followBar = false
+    /// How many bars the pattern being edited has.
+    var bars: Int { max(1, (drums.length(drums.editPattern) + DrumMachine.stepCount - 1) / DrumMachine.stepCount) }
+    /// The bar the playhead is in, when the pattern on the pads is the one playing.
+    var playingBar: Int? { running && drums.pattern == drums.editPattern ? drums.currentStep / DrumMachine.stepCount : nil }
 
     func label(_ pad: Int) -> String {
-        switch mode {
+        let (face, pad) = part(pad)
+        switch face {
         case .drum: return custom[pad].isEmpty ? DrumKit.names[pad] : custom[pad]
         case .cue: return "\(pad < 8 ? "A" : "B") \(pad % 8 + 1)"
         case .fx:
@@ -159,26 +225,32 @@ final class PadsModel {
             // The first free pad offers to keep the surface as it is now.
             return k < count ? app.snapshots.names[k] : (k == count ? "+ SAVE" : "")
         case .steps: return "\(stepIndex(pad) + 1)"
-        case .notes: return PadsModel.noteName(note(of: pad))
+        case .notes: return PadsModel.noteName(note(of: pad)) + (padChord[pad] == 0 ? "" : " " + ["", "5", "maj", "min", "8"][padChord[pad]])
+        case .split: return ""
         }
     }
 
     func color(_ pad: Int) -> Color {
-        switch mode {
+        let (face, pad) = part(pad)
+        switch face {
         case .drum, .steps:
-            let family = DrumKit.family(mode == .steps ? selected : pad)
+            if face == .drum, drumTint[pad] > 0 { return PadsModel.tints[drumTint[pad]].color }
+            let family = DrumKit.family(face == .steps ? selected : pad)
             return Theme.families[family]
         case .cue: return pad < 8 ? Zone.deckA.color : Zone.deckB.color
         // The scale's own first note stands out in every octave.
         case .notes: return (note(of: pad) - noteRoot) % 12 == 0 ? Color.white : Zone.synth.color
         case .fx: return pad / 4 < Zone.effects.count ? Zone.effects[pad / 4].color : .gray
         case .stage: return pad >= 12 ? Zone.stage.color : Theme.hue(0.62, 0.5)
+        case .split: return .gray
         }
     }
 
     /// Whether the pad shows as switched on (as opposed to flashing when hit).
     func lit(_ pad: Int) -> Bool {
-        switch mode {
+        let physical = pad
+        let (face, pad) = part(pad)
+        switch face {
         case .drum: return false
         case .cue: return app.decks[pad < 8 ? 0 : 1].hotCues[pad % 8] != nil
         case .fx:
@@ -191,45 +263,53 @@ final class PadsModel {
             let k = snapshotIndex(pad)
             return k < app.snapshots.names.count && app.snapshots.names[k] == app.snapshots.last
         case .steps: return drums.step(selected, stepIndex(pad)) > 0
-        case .notes: return noteInstrument.synth.engine.isNoteActive(note(of: pad))
+        case .notes: return playing[physical] != nil || noteInstrument.synth.engine.isNoteActive(note(of: pad))
+        case .split: return false
         }
     }
 
     /// How brightly a pad is flashing, 0...1: when its drum sounds (sequencer and scripts
     /// included) and, in the other modes, when it is pressed.
     func glow(_ pad: Int, now: Double) -> Double {
-        if mode == .drum, drums.hits[pad] != seen[pad] {
-            seen[pad] = drums.hits[pad]
+        let (face, sound) = part(pad)
+        if face == .drum, drums.hits[sound] != seen[pad] {
+            seen[pad] = drums.hits[sound]
             struck[pad] = now
         }
         return max(0, min(1, exp(-(now - struck[pad]) * 7)))
     }
 
-    func enabled(_ pad: Int) -> Bool { mode == .drum || mode == .steps || mode == .cue || mode == .notes || !label(pad).isEmpty }
+    func enabled(_ pad: Int) -> Bool { [.drum, .steps, .cue, .notes].contains(part(pad).face) || !label(pad).isEmpty }
 
     // MARK: Pressing
 
-    private func press(_ pad: Int) {
-        let velocity = triggers[pad].velocity
-        if mode != .drum { struck[pad] = Date().timeIntervalSinceReferenceDate }
-        switch mode {
+    private func press(_ physical: Int) {
+        let velocity = triggers[physical].velocity
+        let (face, pad) = part(physical)
+        if face != .drum { struck[physical] = Date().timeIntervalSinceReferenceDate }
+        switch face {
         case .drum:
-            drums.hit(pad, velocity: velocity)
-            app.seq.padPlayed(pad, velocity: velocity)
-            drums.held[pad] = UInt8(max(1, min(127, velocity * 127)))
-            selected = pad
+            strike(pad, velocity: velocity)
         case .cue:
             app.decks[pad < 8 ? 0 : 1].hotCue(pad % 8)
         case .fx:
-            // Hold to punch an effect in; whatever was off before goes off again on release.
             let unit = pad / 4, col = pad % 4
             guard unit < app.fx.count else { return }
+            let slots = col < 3 ? [col] : [0, 1, 2]
+            if latch {
+                // Latched, a pad is a switch: a press turns its effect on, the next one off.
+                let on = !slots.allSatisfy { app.fx[unit].unit.slots[$0].on }
+                for s in slots { app.setSlot(unit, s, on: on) }
+                break
+            }
+            // Hold to punch an effect in; whatever was off before goes off again on release.
             var turned: [(unit: Int, slot: Int)] = []
-            for s in (col < 3 ? [col] : [0, 1, 2]) where !app.fx[unit].unit.slots[s].on {
+            for s in slots where !app.fx[unit].unit.slots[s].on {
                 app.setSlot(unit, s, on: true)
                 turned.append((unit, s))
             }
-            punched[pad] = turned
+            punched[physical] = turned
+            slid[physical] = slots.map { (unit, $0, app.fx[unit].slots[$0].amount.value) }
         case .stage:
             if pad >= 12 {
                 let i = pad - 12
@@ -246,24 +326,85 @@ final class PadsModel {
                 }
             }
         case .notes:
-            // A pad is a key of the instrument: held as long as the pad is.
-            noteInstrument.synth.noteDown(key: 20_000 + pad, note: note(of: pad), velocity: max(0.3, velocity))
-            playing[pad] = noteInstrument.index
+            // Latched and already sounding: this press lets it go.
+            if playing[physical] != nil { endNotes(physical); if latch { break } }
+            // A pad is a key of the instrument, or a chord of it: held as long as the pad is.
+            let root = note(of: pad), hit = max(0.2, max(0.3, velocity) * noteLevel[pad])
+            let notes = PadsModel.chords[padChord[pad]].steps.map { root + $0 }.filter { $0 <= 127 }
+            let keys = notes.indices.map { 20_000 + physical * 8 + $0 }
+            let instrument = noteInstrument
+            for (key, note) in zip(keys, notes) { instrument.synth.noteDown(key: key, note: note, velocity: hit) }
+            playing[physical] = (instrument.index, keys, notes, hit)
+            if repeatOn, !latch { startRepeater() }
         case .steps:
             let step = min(drums.length(drums.editPattern) - 1, stepIndex(pad) + stepBar * DrumMachine.stepCount)
             drums.setStep(selected, step, drums.step(selected, step) > 0 ? 0 : UInt8(max(40, min(127, velocity * 127))))
             gridVersion += 1
             app.saveSoon()
+        case .split: break
         }
-        triggers[pad].velocity = 1
+        triggers[physical].velocity = 1
     }
 
-    private func release(_ pad: Int) {
-        drums.held[pad] = 0
-        if let index = playing.removeValue(forKey: pad) { app.instrument(index)?.synth.noteUp(key: 20_000 + pad) }
-        if let turned = punched.removeValue(forKey: pad) {
+    /// A drum is hit: from a pad, from the drum block or from MIDI. Its own level scales the blow.
+    func strike(_ sound: Int, velocity: Float) {
+        let hit = max(0.05, velocity * drumLevel[sound])
+        drums.hit(sound, velocity: hit)
+        app.seq.padPlayed(sound, velocity: hit)
+        drums.held[sound] = UInt8(max(1, min(127, hit * 127)))
+        selected = sound
+    }
+
+    private func release(_ physical: Int) {
+        // A drum is held under its own number, whichever pad of the face it sits on.
+        drums.held[physical] = 0
+        if !latch { endNotes(physical) }
+        if let turned = punched.removeValue(forKey: physical) {
             for t in turned { app.setSlot(t.unit, t.slot, on: false) }
         }
+        if let before = slid.removeValue(forKey: physical) {
+            for b in before { app.fx[b.unit].slots[b.slot].amount.set(b.amount) }
+        }
+    }
+
+    private func endNotes(_ physical: Int) {
+        guard let held = playing.removeValue(forKey: physical) else { return }
+        for key in held.keys { app.instrument(held.instrument)?.synth.noteUp(key: key) }
+        if playing.isEmpty { repeater?.cancel(); repeater = nil }
+    }
+
+    /// Lets go of everything the pads hold: latched notes too. Called when the face changes.
+    func releaseAll() {
+        for pad in Array(playing.keys) { endNotes(pad) }
+        for pad in Array(punched.keys) + Array(slid.keys) { release(pad) }
+    }
+
+    /// The hand slides on a held effect pad: up for more of the effect, down for less. Letting go
+    /// puts the amount back where it was.
+    func slide(_ physical: Int, by points: CGFloat) {
+        guard let before = slid[physical] else { return }
+        for b in before { app.fx[b.unit].slots[b.slot].amount.set(min(1, max(0, b.amount - Float(points / 110)))) }
+    }
+
+    /// REPEAT on the notes: the held pads strike again in time with the tempo.
+    private func startRepeater() {
+        guard repeater == nil else { return }
+        let timer = DispatchSource.makeTimerSource(queue: .main)
+        func interval() -> Double { 60 / max(40, PluginUnit.tempo) * PadsModel.repeatBeats[repeatRate] }
+        timer.schedule(deadline: .now() + interval(), repeating: interval(), leeway: .milliseconds(1))
+        timer.setEventHandler { [unowned self] in
+            guard repeatOn, !playing.isEmpty else { repeater?.cancel(); repeater = nil; return }
+            for (_, held) in playing {
+                guard let synth = app.instrument(held.instrument)?.synth else { continue }
+                for (key, note) in zip(held.keys, held.notes) {
+                    synth.noteUp(key: key)
+                    synth.noteDown(key: key, note: note, velocity: held.velocity)
+                }
+            }
+            timer.schedule(deadline: .now() + interval(), repeating: interval(), leeway: .milliseconds(1))
+        }
+        repeater = timer
+        timer.resume()
     }
 
     // MARK: Sequencer and repeat

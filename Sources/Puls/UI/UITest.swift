@@ -523,6 +523,111 @@ enum UITest {
             steps.append { check("keypad silinince gider", app.keypads.isEmpty && app.layout.frames.count == blocks, "\(app.layout.frames.count) blok") }
         }
 
+        // The pads: a bar that stays where it was put, a split face, latch, a slide on an effect pad;
+        // an instrument's own block and the drum block.
+        do {
+            let pads = app.pads, drums = pads.drums
+            // A pad is pressed the way a MIDI pad presses it: through its trigger.
+            var modeBefore = PadsModel.Mode.drum, before: UInt8 = 0
+            steps.append {
+                modeBefore = pads.mode
+                pads.mode = .steps
+                drums.lengths[drums.editPattern] = 32
+                pads.followBar = false
+                pads.shownBar = 1
+                before = drums.step(pads.selected, 16)
+            }
+            for _ in 0..<6 { steps.append {} }
+            steps.append { pads.triggers[12].press() }       // the top-left pad: step 1 of the bar shown
+            steps.append { pads.triggers[12].release() }
+            for _ in 0..<3 { steps.append {} }
+            steps.append {
+                let now = drums.step(pads.selected, 16), barOne = Spots.shared.frames["pads.bar2"] != nil
+                check("STEPS seçilen barda kalır, adım o bara yazılır", pads.stepBar == 1 && (now > 0) != (before > 0) && barOne, "bar \(pads.stepBar + 1), adım 17: \(before) → \(now), bar düğmeleri: \(barOne)")
+                drums.setStep(pads.selected, 16, before)
+                drums.lengths[drums.editPattern] = 16
+                pads.shownBar = 0
+                pads.mode = .split
+                pads.splitFX = false
+                pads.noteTarget = 0; pads.noteRoot = 48; pads.noteScale = 2
+            }
+            for _ in 0..<6 { steps.append {} }
+            var hits = 0
+            steps.append { hits = drums.hits[0]; pads.triggers[0].press() }
+            steps.append { pads.triggers[0].release() }
+            for _ in 0..<2 { steps.append {} }
+            steps.append { pads.triggers[8].press() }
+            for _ in 0..<3 { steps.append {} }
+            steps.append {
+                let drum = drums.hits[0] > hits, note = app.synth.engine.isNoteActive(48)
+                pads.triggers[8].release()
+                check("bölünmüş pad: alt sıra davul, üst sıra nota çalar", drum && note, "davul: \(drum), C3: \(note)")
+            }
+            for _ in 0..<3 { steps.append {} }
+            // Latched, a note outlives the press; the next press ends it.
+            steps.append { pads.latch = true; pads.triggers[8].press() }
+            steps.append { pads.triggers[8].release() }
+            for _ in 0..<3 { steps.append {} }
+            var kept = false
+            steps.append { kept = app.synth.engine.isNoteActive(48); pads.triggers[8].press() }
+            steps.append { pads.triggers[8].release() }
+            for _ in 0..<3 { steps.append {} }
+            steps.append {
+                let ended = !pads.lit(8)
+                check("LATCH: nota bırakınca sürer, ikinci basışta biter", kept && ended, "sürdü: \(kept), bitti: \(ended)")
+                pads.latch = false
+                pads.mode = .fx
+            }
+            for _ in 0..<6 { steps.append {} }
+            // A held effect pad: on while held, more as the hand slides up, as it was once let go.
+            var amount: Float = 0, wasOn = false
+            steps.append {
+                amount = app.fx[0].slots[0].amount.value
+                wasOn = app.fx[0].unit.slots[0].on
+                if wasOn { app.setSlot(0, 0, on: false) }
+                pads.triggers[0].press()
+            }
+            for i in 1...5 { steps.append { pads.slide(0, by: -CGFloat(i) * 6) } }
+            for _ in 0..<2 { steps.append {} }
+            var held: Float = 0, on = false
+            steps.append {
+                held = app.fx[0].slots[0].amount.value; on = app.fx[0].unit.slots[0].on
+                pads.triggers[0].release()
+            }
+            for _ in 0..<3 { steps.append {} }
+            steps.append {
+                let after = app.fx[0].slots[0].amount.value, off = !app.fx[0].unit.slots[0].on
+                check("efekt pad'i: basılıyken açık, kaydırınca artar, bırakınca eski hâline döner", on && held > amount + 0.05 && abs(after - amount) < 0.001 && off,
+                      "miktar \(amount) → \(held) → \(after), açık: \(on), sonra kapalı: \(off)")
+                if wasOn { app.setSlot(0, 0, on: true) }
+                pads.mode = modeBefore
+            }
+            // An instrument added by hand gets a small block of its own; the drum block opens beside the pads.
+            var blocks = 0, added = -1
+            steps.append {
+                blocks = app.layout.frames.count
+                added = app.addInstrument(show: true)?.index ?? -1
+                app.layout.open(.drums)
+            }
+            for _ in 0..<14 { steps.append {} }
+            steps.append {
+                let card = Spots.shared.frames["inst\(added)"] ?? .zero, grid = Spots.shared.frames["drums.cells"] ?? .zero
+                check("eklenen enstrüman kendi bloğunda açılır, davul bloğu açılır", app.layout.frames[.synth(of: added)] != nil && card.width > 60 && grid.width > 60 && overlapsNow().isEmpty,
+                      "kart \(Int(card.width))×\(Int(card.height)), davul \(Int(grid.width))×\(Int(grid.height)), taşma: \(overlapsNow())")
+                hits = drums.hits[0]
+                pads.drumTriggers[0].press()
+            }
+            steps.append { pads.drumTriggers[0].release() }
+            for _ in 0..<3 { steps.append {} }
+            steps.append {
+                check("davul bloğundaki hücre davulu çalar", drums.hits[0] > hits, "\(hits) → \(drums.hits[0])")
+                if added > 0 { app.removeInstrument(added) }
+                app.layout.reset()
+            }
+            for _ in 0..<10 { steps.append {} }
+            steps.append { check("enstrüman silinince bloğu da gider", app.instrument(added) == nil && app.layout.frames.count == blocks, "\(app.layout.frames.count) blok") }
+        }
+
         // The looks change colours and materials only: in each, every control is still there, nothing
         // overlaps, and a knob still turns.
         do {

@@ -756,6 +756,7 @@ final class AppModel {
         s.padMode = pads.mode.rawValue
         s.padRepeat = pads.repeatRate
         s.padNotes = [pads.noteTarget, pads.noteRoot, pads.noteScale]
+        s.padSetup = pads.setup
         store.save(s)
         dirty = false
         lastSave = Date()
@@ -829,6 +830,7 @@ final class AppModel {
         if pads.mode == .cue { pads.mode = .drum }
         pads.setRepeat(rate: min(3, max(0, s.padRepeat)))
         if s.padNotes.count == 3 { pads.noteTarget = s.padNotes[0]; pads.noteRoot = min(108, max(0, s.padNotes[1])); pads.noteScale = min(PadsModel.scales.count - 1, max(0, s.padNotes[2])) }
+        if let setup = s.padSetup { pads.setup = setup }
         plugins.restore(s.plugins)
         layout.reconcile()
         if s.padVariants.count == DrumMachine.padCount { pads.variants = s.padVariants }
@@ -964,8 +966,8 @@ final class AppModel {
         instruments.append(model)
         instruments.sort { $0.index < $1.index }
         plugins.outsChanged()
-        // Added by hand: the synth block turns to it, so it can be seen and played at once.
-        if show { synthPage = index }
+        // Added by hand: it gets a block of its own on the surface, so it can be seen and played at once.
+        if show { layout.open(.synth(of: index)) }
         saveSoon()
         return model
     }

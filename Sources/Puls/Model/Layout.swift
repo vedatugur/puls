@@ -5,7 +5,7 @@ import CoreGraphics
 /// A block of the control surface. Most there is one of (the decks, the mixer); a synth panel, a
 /// keyboard and an input panel exist once for every instrument and every input.
 struct Block: Hashable, Codable {
-    enum Kind: String, CaseIterable, Codable { case deckA, fxLeft, mixer, deckB, fxRight, synth, pads, input, tabs, seq, keys, keypad }
+    enum Kind: String, CaseIterable, Codable { case deckA, fxLeft, mixer, deckB, fxRight, synth, pads, input, tabs, seq, keys, keypad, drums }
 
     var kind: Kind
     /// Which instrument (synth, keys) or which input this block is for; 0 for the first, and for blocks there is one of.
@@ -13,6 +13,8 @@ struct Block: Hashable, Codable {
 
     static let deckA = Block(kind: .deckA), deckB = Block(kind: .deckB), fxLeft = Block(kind: .fxLeft), fxRight = Block(kind: .fxRight)
     static let mixer = Block(kind: .mixer), pads = Block(kind: .pads), tabs = Block(kind: .tabs), seq = Block(kind: .seq)
+    /// The drum machine as an instrument: its kit, its sixteen sounds and its out.
+    static let drums = Block(kind: .drums)
     /// The first instrument's synth panel and the first input's panel.
     static let synth = Block(kind: .synth), input = Block(kind: .input)
     static func synth(of instrument: Int) -> Block { Block(kind: .synth, n: instrument) }
@@ -56,10 +58,11 @@ struct Block: Hashable, Codable {
         case .pads: return "Pads"
         case .tabs: return "Tabs"
         case .seq: return "Sequencer"
-        case .synth: return "Synth panel: " + (AppModel.shared.instrument(n)?.name ?? "SYNTH")
+        case .synth: return (n > 0 ? "Instrument: " : "Synth panel: ") + (AppModel.shared.instrument(n)?.name ?? "SYNTH")
         case .keys: return "Keyboard: " + (AppModel.shared.instrument(n)?.name ?? "SYNTH")
         case .input: return "Input: " + (AppModel.shared.input(at: n)?.name ?? "INPUT")
         case .keypad: return "Keypad \(n + 1)"
+        case .drums: return "Drums: the kit and its sounds"
         }
     }
 
@@ -70,13 +73,15 @@ struct Block: Hashable, Codable {
         case .deckA, .deckB: CGSize(width: 520, height: 360)
         case .fxLeft, .fxRight: CGSize(width: 500, height: 100)
         case .mixer: CGSize(width: 400, height: 470)
-        case .synth: CGSize(width: 540, height: 330)
+        // The main synth block is the whole panel; an instrument's own block is a small card.
+        case .synth: n > 0 ? CGSize(width: 270, height: 132) : CGSize(width: 540, height: 330)
         case .pads: CGSize(width: 250, height: 320)
         case .input: CGSize(width: 190, height: 320)
         case .tabs: CGSize(width: 420, height: 320)
         case .seq: CGSize(width: 780, height: 300)
         case .keys: CGSize(width: 420, height: 130)
         case .keypad: CGSize(width: 250, height: 290)
+        case .drums: CGSize(width: 300, height: 250)
         }
     }
 }
@@ -295,6 +300,7 @@ final class Arrangement {
         }
         for input in app.inputs where input.index > 0 { all.append(.input(of: input.index)) }
         for pad in app.keypads { all.append(.keypad(of: pad.index)) }
+        all.append(.drums)
         return all
     }
 
@@ -556,7 +562,7 @@ final class Arrangement {
         guard !tree.blocks.contains(block), stash?.blocks.contains(block) != true else { return }
         var next = tree
         let here = frames.filter { next.blocks.contains($0.key) }
-        let family: [Block.Kind] = block.kind == .keys ? [.synth, .keys] : (block.kind == .keypad ? [.keypad, .pads] : [block.kind])
+        let family: [Block.Kind] = block.kind == .keys ? [.synth, .keys] : ([.keypad, .drums].contains(block.kind) ? [.keypad, .drums, .pads] : [block.kind])
         let kin = here.filter { family.contains($0.key.kind) }.max { $0.value.width * $0.value.height < $1.value.width * $1.value.height }
         let biggest = here.max { $0.value.width * $0.value.height < $1.value.width * $1.value.height }
         // A second keyboard goes beside the first: two instruments are played side by side.

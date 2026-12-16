@@ -627,6 +627,15 @@ enum UITest {
                 let wrote = pads.stepLit(5) != was
                 pads.toggleStep(5)
                 check("davul bloğunda adım sırası var ve adımı yazar", row.width > 60 && wrote && pads.stepLit(5) == was, "sıra \(Int(row.width)) pt, yazdı: \(wrote)")
+                // Clear all empties every drum's steps of the pattern, and undo brings them back.
+                let stepsBefore = (0..<16).filter { drums.step(0, $0) > 0 }.count
+                if stepsBefore == 0 { drums.setStep(0, 0, 100) }
+                app.seq.pushUndo(); pads.clear(nil)
+                let emptied = (0..<DrumMachine.padCount).allSatisfy { p in (0..<16).allSatisfy { drums.step(p, $0) == 0 } }
+                app.seq.undo()
+                let back = drums.step(0, 0) > 0 || stepsBefore > 0 && (0..<16).contains { drums.step(0, $0) > 0 }
+                if stepsBefore == 0 { drums.setStep(0, 0, 0) }
+                check("CLEAR ALL bütün davul adımlarını siler, geri al getirir", emptied && back && Spots.shared.frames["drums.clear"] != nil, "silindi: \(emptied), geri geldi: \(back)")
                 let rec = Spots.shared.frames["drums.rec"] ?? .zero
                 check("davul bloğunda REC düğmesi var", rec.width > 20, "\(Int(rec.width)) pt")
                 if added > 0 { app.removeInstrument(added) }

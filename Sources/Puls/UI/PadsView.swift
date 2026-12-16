@@ -333,7 +333,14 @@ struct DrumsBlock: View {
                         .help("Record what you play: while the sequencer runs, every pad you hit is written to the nearest 1/16 and keeps playing. Press again to stop writing; the pattern plays on until STOP. ⌘Z undoes the last pass.")
                     Text(DrumKit.names[pads.selected]).font(Theme.label(9.5)).foregroundStyle(Theme.families[DrumKit.family(pads.selected)]).lineLimit(1).fixedSize()
                     if pads.bars > 1 { StepBars(pads: pads, compact: true) } else { Spacer(minLength: 0) }
-                    Chip(text: "CLEAR") { pads.clear(pads.selected) }.fixedSize().help("Clear this sound's steps")
+                    Menu {
+                        Button("Clear " + DrumKit.names[pads.selected] + "'s steps") { app.seq.pushUndo(); pads.clear(pads.selected) }
+                        Button("Clear all: every drum's steps in this pattern") { app.seq.pushUndo(); pads.clear(nil) }
+                        Divider()
+                        Button("Undo (⌘Z)") { app.seq.undo() }.disabled(!app.seq.canUndo)
+                    } label: { MenuChip(text: "CLEAR") }
+                        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().spot("drums.clear")
+                        .help("Clear the selected sound's steps, or every drum's steps in this pattern. Undo brings them back.")
                     Chip(text: "BIG ↗", tint: Zone.pads.color) { app.seq.open = true }.fixedSize()
                         .help("See all the sounds and the synth notes on one screen: opens the sequencer")
                 }

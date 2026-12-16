@@ -357,6 +357,9 @@ int vst3_open_view (vst3_plugin *p, void *nsView, int *width, int *height) {
     ViewRect rect;
     if (view->getSize (&rect) != kResultOk) rect = ViewRect (0, 0, 480, 320);
     if (view->attached (nsView, kPlatformTypeNSView) != kResultOk) return 0;
+    // Some panels (Kontakt) only know their size once they are in a window: ask again now.
+    ViewRect after;
+    if (view->getSize (&after) == kResultOk && after.getWidth () > 50 && after.getHeight () > 50) rect = after;
     if (width) *width = rect.getWidth ();
     if (height) *height = rect.getHeight ();
     p->view = view;

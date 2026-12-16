@@ -1024,6 +1024,19 @@ struct ReadySoundItems: View {
             Button((current == id ? "✓ " : "   ") + ReadySounds.title(id)) { plugins.loadSound(slot, id) }
         }
         return Group {
+            Section("Your saved sounds") {
+                ForEach(plugins.savedSounds, id: \.self) { name in
+                    Button((plugins.slot(slot)?.name == name ? "✓ " : "   ") + name) { plugins.loadSavedSound(slot, name) }
+                }
+                Button("Save this sound…") {
+                    if let name = TextPrompt.ask(title: "Save this sound", info: "The plug-in and everything set up inside it is kept under this name, for any instrument.", value: plugins.slot(slot)?.name ?? "") {
+                        plugins.saveSound(slot, as: name)
+                    }
+                }.disabled(plugins.slot(slot)?.loaded != true)
+                if !plugins.savedSounds.isEmpty {
+                    Menu("Delete a saved sound") { ForEach(plugins.savedSounds, id: \.self) { name in Button(name) { plugins.deleteSound(name) } } }
+                }
+            }
             if ReadySounds.available {
                 Section("Sampled sounds on this Mac") {
                     ForEach(ReadySounds.favourites, id: \.self) { n in entry("gm:\(n)") }

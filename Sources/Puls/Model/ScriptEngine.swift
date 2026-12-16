@@ -306,6 +306,8 @@ final class ScriptEngine {
             guard let self else { return false }
             let slot = model(i).pluginSlot
             if name.isEmpty || name.lowercased() == "synth" { self.app.plugins.remove(slot); return true }
+            // A sound the performer saved under that name wins over the Mac's own of the same name.
+            if self.app.plugins.loadSavedSound(slot, name) { return true }
             guard let sound = ReadySounds.find(name), self.app.plugins.loadSound(slot, sound) else {
                 self.say("? \(layer): no such sound on this Mac: \(name)")
                 return false

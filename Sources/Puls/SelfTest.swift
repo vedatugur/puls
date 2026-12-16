@@ -335,6 +335,7 @@ enum SelfTest {
         var bad = false
         var drift = 0.0
         var chPeak: [Float] = [0, 0, 0]
+        var paced = false, pacedFrom = Date(), pacedBlocks = 0
         while tail < Int(1.5 * sr) / block {
             app.decks[0].tick(); app.decks[1].tick()
             engine.tick()
@@ -364,6 +365,14 @@ enum SelfTest {
                 chPeak = [0, 0, 0]
             }
             if !engine.running { tail += 1 }
+            // A sampled plug-in (Kontakt) reads its samples from disk as it plays, on threads of its own: it must
+            // be played at the speed of a real performance or its notes come out empty. So with a plug-in loaded
+            // the piece is performed in real time, and the main thread's own work gets its turn.
+            if app.plugins.slots.contains(where: { $0.loaded }) {
+                if !paced { paced = true; RunLoop.main.run(until: Date().addingTimeInterval(6)); pacedFrom = Date(); pacedBlocks = blocks }
+                let ahead = Double((blocks - pacedBlocks) * block) / sr - Date().timeIntervalSince(pacedFrom)
+                if ahead > 0.02 { RunLoop.main.run(until: Date().addingTimeInterval(ahead)) }
+            }
             if blocks > Int(600 * sr) / block { print("bitmedi"); return 1 }
         }
         print(String(format: "%.1f s ses, %.1f s'de çizildi; drop'lardan sonra deck farkı en çok %.1f örnek%@",

@@ -268,6 +268,8 @@ final class PluginUnit {
     fileprivate let scratchL: UnsafeMutablePointer<Float>, scratchR: UnsafeMutablePointer<Float>
     private var sampleTime: Float64 = 0
     private var window: NSWindow?
+    private var sizeWatch: NSObjectProtocol?
+    private var askWatch: NSKeyValueObservation?
     private var ready = false
     /// Off: sound passes through untouched (an instrument falls silent).
     var enabled = true
@@ -486,7 +488,30 @@ final class PluginUnit {
             DispatchQueue.main.async {
                 guard let self else { return }
                 let view: NSView = controller?.view ?? AUGenericView(audioUnit: au)
-                self.show(view, size: view.frame.size.width > 50 ? view.frame.size : NSSize(width: 480, height: 320), resizable: true)
+                // The size the plug-in asks for; some (Kontakt) only say it through the controller, and many
+                // change it afterwards (another page, a bigger skin). The window follows the view, so a large
+                // panel is never shown cut off.
+                let asked = controller?.preferredContentSize ?? .zero
+                if ProcessInfo.processInfo.environment["PULS_PANEL"] != nil {
+                    FileHandle.standardError.write("PANEL \(self.info.name): frame \(view.frame.size) fitting \(view.fittingSize) asked \(asked) mask \(view.autoresizingMask.rawValue) subviews \(view.subviews.map { $0.frame.size })\n".data(using: .utf8)!)
+                }
+                let size = asked.width > 50 ? asked : (view.frame.size.width > 50 ? view.frame.size : NSSize(width: 480, height: 320))
+                view.setFrameSize(size)
+                self.show(view, size: size, resizable: true)
+                view.postsFrameChangedNotifications = true
+                self.sizeWatch = NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: view, queue: .main) { [weak self, weak view] _ in
+                    guard let window = self?.window, let view, view.frame.width > 50, view.frame.height > 50 else { return }
+                    let now = window.contentRect(forFrameRect: window.frame).size
+                    if abs(now.width - view.frame.width) > 1 || abs(now.height - view.frame.height) > 1 { window.setContentSize(view.frame.size) }
+                }
+                if let controller {
+                    self.askWatch = controller.observe(\.preferredContentSize, options: [.new]) { [weak self] c, _ in
+                        DispatchQueue.main.async {
+                            let want = c.preferredContentSize
+                            if want.width > 50, want.height > 50 { self?.window?.setContentSize(want) }
+                        }
+                    }
+                }
             }
         }
     }
@@ -496,6 +521,8 @@ final class PluginUnit {
 
     func closeWindow() {
         if let vst { vst3_close_view(vst) }
+        if let sizeWatch { NotificationCenter.default.removeObserver(sizeWatch) }
+        sizeWatch = nil; askWatch = nil
         window?.close(); window = nil
     }
 }

@@ -354,6 +354,19 @@ Kod dosyasından: `inst('VIOLIN').sound('violin')`, `sound('strings')`, `sound('
 Bunlar gerçek kayıtlardır ama stüdyo kütüphanesi kalitesinde değildir; daha iyisi için bir enstrüman
 eklentisi (VST3 / Audio Unit) kurup ROUTING'den seçersin.
 
+### Kayıtlı sesler (bir eklenti ve içinde kurduğun her şey, bir ad altında)
+
+Kontakt gibi bir eklentide çalgıyı kendi penceresinden (ROUTING'deki **WIN**) yüklersin. Sonra aynı
+**♪ … ▾** menüsünde **Save this sound…** ile o hâli bir adla saklarsın: eklenti, içine yüklenen çalgı ve
+ayarları. Kayıtlı ses menünün en üstünde **Your saved sounds** altında görünür; tek tıkla herhangi bir
+enstrümana gelir, kod dosyasından da adıyla çağrılır: `inst('VIOLIN').sound('Solo Violin')`. Dosyaları
+uygulamanın veri klasöründeki `Sounds` klasöründedir.
+
+Bu Mac'te kurulu olan: **Kontakt 8 Player** (Native Instruments, ücretsiz) ve içinde **Spitfire Symphony
+Orchestra: Discover** (ücretsiz; solo keman, yaylı grupları, nefesliler, piyano, arp, vurmalılar).
+`Solo Violin` adıyla kayıtlı ses bunun solo kemanıdır. Örneklenmiş bir eklenti yüklüyken
+`--render-show` / `--render-file` parçayı gerçek zamanında çalar (örnekler diskten okunarak çalındığı için).
+
 **ROUTING** sekmesi bu Mac'te kurulu Audio Unit'leri (macOS'in kendi efekt ve enstrümanları dahil) ve
 VST3 eklentilerini listeler. En üstteki **INSTRUMENT** satırına bir eklenti seçersen klavye, arpej ve dizi
 Puls'un kendi synth'i yerine onu çalar. Altındaki satırlar her kanalın ve master'ın sesinin geçeceği efekt

@@ -393,6 +393,9 @@ struct TopBar: View {
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().frame(height: 24)
                 .spot("top.addBlock")
                 .help("Put a block on the surface: one you closed, a synth panel or a keyboard for an instrument, a panel for an input. Also adds a new instrument or input.")
+            Chip(text: "☰", on: app.drawerOpen && app.tabsInDrawer, tint: Zone.stage.color) { app.toggleDrawer() }
+                .frame(width: 30, height: 24).spot("top.drawer").accessibilityLabel("Drawer")
+                .help("The library, stage, code, routing, MIDI and settings tabs in a drawer at the right edge: open it when you need it, shut it and the whole surface is for decks, instruments and pads. The first press takes the tabs off the surface.")
             Chip(text: "SEQ", on: app.seq.open, tint: Zone.pads.color) { app.seq.open.toggle() }
                 .frame(width: 46, height: 24)
                 .help("Sequencer: drum lanes and synth notes on one bar ruler. It opens in place of the bottom row and can be moved and resized like any block. Press again to close it.")
@@ -531,12 +534,19 @@ struct RootView: View {
         let topH: CGFloat = 38
         let layout = app.layout
         let tree = layout.tree, zoomed = layout.zoomed
-        let _ = layout.plan(in: CGRect(x: gap, y: gap + topH + gap, width: w, height: max(200, size.height - gap * 3 - topH)))
+        // An open drawer takes a column at the right edge; the blocks share what is left.
+        let drawer = app.drawerOpen && app.tabsInDrawer ? AppModel.drawerWidth + gap : 0
+        let below = max(200, size.height - gap * 3 - topH)
+        let _ = layout.plan(in: CGRect(x: gap, y: gap + topH + gap, width: w - drawer, height: below))
         let frames = layout.frames, dividers = layout.dividers
         // Every block keeps its own spot in this list wherever it sits, and is only moved: it is the
         // same view before and after a change, so its controls stay registered and it glides over.
         return ZStack(alignment: .topLeading) {
             TopBar().boxed().frame(width: w, height: topH).offset(x: gap, y: gap)
+            if drawer > 0 {
+                TabsView().frame(width: AppModel.drawerWidth, height: below).spot("drawer")
+                    .offset(x: gap + w - AppModel.drawerWidth, y: gap + topH + gap)
+            }
             ForEach(Array(frames.keys).sorted { $0.rawValue < $1.rawValue }, id: \.self) { block in
                 if let f = frames[block] {
                     place(block, f.size).offset(x: f.minX, y: f.minY)

@@ -472,7 +472,23 @@ final class AppModel {
     @ObservationIgnored private var lastTick = CACurrentMediaTime()
     @ObservationIgnored private var frames = 0
 
-    var tab: Tab = .library
+    var tab: Tab = .library { didSet { if tab != oldValue, tabsInDrawer { drawerOpen = true } } }
+    /// The drawer at the right edge: the tabs (library, stage, code, routing, MIDI, settings) once they
+    /// are taken off the surface, so the whole surface is left to decks, instruments and pads.
+    var drawerOpen = false
+    var tabsInDrawer: Bool { !layout.shown.contains(.tabs) }
+    static let drawerWidth: CGFloat = 440
+
+    /// The DRAWER button: the first press takes the tabs off the surface into the drawer; after that it opens and shuts it.
+    func toggleDrawer() {
+        if tabsInDrawer { drawerOpen.toggle() } else { layout.close(.tabs); drawerOpen = true }
+    }
+
+    /// Puts the tabs back on the surface as a block.
+    func dockTabs() {
+        drawerOpen = false
+        layout.open(.tabs)
+    }
     var recording = false
     var recordPath = ""
     var audioRunning = false

@@ -498,12 +498,17 @@ struct TabsView: View {
 
     var body: some View {
         let _ = Debug.changes ? Self._printChanges() : ()
-        Panel(app.tab.rawValue, .stage, trailing: AnyView(
+        Panel(app.tab.rawValue, .stage, trailing: AnyView(HStack(spacing: 4) {
             Segments(options: AppModel.Tab.allCases.map(\.rawValue), selected: AppModel.Tab.allCases.firstIndex(of: app.tab) ?? 0, tint: .white) {
                 app.tab = AppModel.Tab.allCases[$0]
             }
             .frame(height: 18)
-        )) {
+            if app.tabsInDrawer {
+                Chip(text: "DOCK") { app.dockTabs() }.fixedSize().frame(height: 18).spot("drawer.dock")
+                    .help("Put the tabs back on the surface as a block")
+                Chip(text: "✕") { app.drawerOpen = false }.frame(width: 22, height: 18).help("Shut the drawer")
+            }
+        })) {
             switch app.tab {
             case .library: BrowserView()
             case .stage: StagePanel()

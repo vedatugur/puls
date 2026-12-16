@@ -350,6 +350,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // A look by name, to see the surface in it: --skin=neon
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { AppModel.shared.setSkin(index, remember: false) }
         }
+        if args.contains("--drawer") { DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { AppModel.shared.toggleDrawer(); if args.contains("--shut") { AppModel.shared.drawerOpen = false } } }
         if let name = value("--pads") {
             let wanted = ["dizi": PadsModel.Mode.steps, "davul": .drum, "fx": .fx, "sahne": .stage, "notes": .notes, "split": .split]
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { if let m = wanted[name] { AppModel.shared.pads.mode = m } }

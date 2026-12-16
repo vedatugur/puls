@@ -628,6 +628,39 @@ enum UITest {
             steps.append { check("enstrüman silinince bloğu da gider", app.instrument(added) == nil && app.layout.frames.count == blocks, "\(app.layout.frames.count) blok") }
         }
 
+        // The drawer: the tabs leave the surface for a column at the right edge; shut, the blocks take
+        // the whole width; docked, the tabs are a block again.
+        do {
+            var widthBefore: CGFloat = 0
+            steps.append {
+                widthBefore = app.layout.frames.values.map(\.maxX).max() ?? 0
+                app.toggleDrawer()
+            }
+            for _ in 0..<12 { steps.append {} }
+            steps.append {
+                let d = Spots.shared.frames["drawer"] ?? .zero, scale = app.layout.surfaceScale
+                let edge = (app.layout.frames.values.map(\.maxX).max() ?? 0) * scale
+                check("DRAWER: sekmeler yüzeyden çekmeceye geçer, bloklar çekmecenin soluna sığar", app.tabsInDrawer && app.drawerOpen && d.width > 200 && edge <= d.minX + 1 && overlapsNow().isEmpty,
+                      "çekmece \(Int(d.minX))…\(Int(d.maxX)), blokların sağ kenarı \(Int(edge)), taşma: \(overlapsNow())")
+                app.toggleDrawer()
+            }
+            for _ in 0..<12 { steps.append {} }
+            steps.append {
+                let edge = app.layout.frames.values.map(\.maxX).max() ?? 0
+                check("çekmece kapanınca bloklar bütün genişliği alır", !app.drawerOpen && Spots.shared.frames["drawer"] == nil && abs(edge - widthBefore) < 1, "sağ kenar \(Int(edge)) / \(Int(widthBefore))")
+                app.tab = .midi
+            }
+            for _ in 0..<8 { steps.append {} }
+            steps.append {
+                let opened = app.drawerOpen
+                app.tab = .library
+                app.dockTabs()
+                check("bir sekme istenince çekmece açılır; DOCK sekmeleri bloğa geri koyar", opened && !app.tabsInDrawer, "açıldı: \(opened), blok: \(!app.tabsInDrawer)")
+                app.layout.reset()
+            }
+            for _ in 0..<10 { steps.append {} }
+        }
+
         // The looks change colours and materials only: in each, every control is still there, nothing
         // overlaps, and a knob still turns.
         do {

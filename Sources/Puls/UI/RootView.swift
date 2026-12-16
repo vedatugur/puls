@@ -598,6 +598,18 @@ struct RootView: View {
             .scaleEffect(scale)
             .frame(width: size.width, height: size.height)
             .spot(block.rawValue)
+            .overlay(alignment: .top) {
+                // The block the pads are playing wears their colour and says so: the hand's target is never a guess.
+                // The tag sits on the top edge, clear of everything drawn inside the block.
+                if app.padTargets.contains(block) {
+                    ZStack(alignment: .top) {
+                        RoundedRectangle(cornerRadius: 12 * scale, style: .continuous).strokeBorder(Zone.pads.color.opacity(0.9), lineWidth: 1.5)
+                        Text("PADS PLAY THIS").font(Theme.label(8.5)).foregroundStyle(.black).padding(.horizontal, 7).frame(height: 13)
+                            .background(Capsule().fill(Zone.pads.color)).offset(y: -6)
+                    }
+                    .allowsHitTesting(false)
+                }
+            }
             .overlay(alignment: .topLeading) {
                 Island(touch: Touch(
                     down: { point, _, _ in layout.beginDrag(block, at: point) },

@@ -9,26 +9,21 @@ struct PadsView: View {
         let _ = Debug.changes ? Self._printChanges() : ()
         let pads = app.pads
         VStack(spacing: 5) {
-            // The pads are a hand on something else: this picks what. The drums themselves, their kit and
-            // their steps, live in the DRUMS block.
-            Menu {
-                Button((pads.mode == .drum ? "✓ " : "   ") + "Drums") { pads.mode = .drum; app.saveSoon() }
-                ForEach(app.instruments) { instrument in
-                    Button((pads.mode == .notes && pads.noteInstrument.index == instrument.index ? "✓ " : "   ") + instrument.name + ": its notes") {
-                        pads.releaseAll(); pads.noteTarget = instrument.index; pads.mode = .notes; app.saveSoon()
-                    }
+            // The pads are a hand on something else, and this row is where it goes: one press takes them
+            // from the drums to a synth and on. The drums themselves, their kit and steps, are the DRUMS block's.
+            let all = pads.targets, at = all.firstIndex(of: pads.target) ?? 0
+            // With many instruments the row shows the six around the one in hand.
+            let from = all.count <= 7 ? 0 : min(max(0, at - 3), all.count - 7)
+            HStack(spacing: 3) {
+                Pad(trigger: pads.prevTarget, label: "◀").frame(width: 20).help("The pads go to the previous target. MIDI learn gives this to a button.")
+                ForEach(Array(all[from..<min(all.count, from + 7)].enumerated()), id: \.offset) { _, target in
+                    Chip(text: pads.name(of: target), on: target == pads.target, tint: Zone.pads.color) { pads.go(to: target) }
+                        .frame(maxWidth: .infinity)
                 }
-                Button((pads.mode == .split ? "✓ " : "   ") + "Split: drums below, notes or effects above") { pads.mode = .split; app.saveSoon() }
-                Button((pads.mode == .fx ? "✓ " : "   ") + "Effects") { pads.mode = .fx; app.saveSoon() }
-                Button((pads.mode == .stage ? "✓ " : "   ") + "Stage: scenes and snapshots") { pads.mode = .stage; app.saveSoon() }
-            } label: {
-                Text("PLAYS → " + PadsView.playing(pads) + " ▾").font(Theme.label(10)).foregroundStyle(.black).lineLimit(1).minimumScaleFactor(0.7)
-                    .padding(.horizontal, 8).frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(RoundedRectangle(cornerRadius: 6).fill(Zone.pads.color)).contentShape(Rectangle())
+                Pad(trigger: pads.nextTarget, label: "▶").frame(width: 20).help("The pads go to the next target. MIDI learn gives this to a button.")
             }
-            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
             .frame(height: 20).spot("pads.plays")
-            .help("What the pads play: the drums, an instrument's notes, the effects, the stage, or drums and notes split. The drums' kit, sounds and steps are in the DRUMS block.")
+            .help("What the pads play: the drums, an instrument's notes (each pad a note, in key), drums and notes split, the effects, or the stage. One press switches; the block being played wears an orange rim.")
             let _ = pads.kitVersion
             HStack(spacing: 6) {
                 if pads.mode == .steps, pads.bars > 1 {
@@ -90,8 +85,10 @@ struct PadsView: View {
         switch pads.mode {
         case .drum, .cue: "DRUMS"
         case .steps: "DRUM STEPS"
-        case .notes: pads.noteInstrument.name
-        case .split: "SPLIT"
+        case .notes:
+            // The instrument and what it sounds with: "SYNTH 3 · Choir Aa".
+            pads.noteInstrument.name + (AppModel.shared.plugins.slot(pads.noteInstrument.pluginSlot).flatMap { $0.loaded ? " · " + $0.name : nil } ?? "")
+        case .split: "DRUMS + " + (pads.splitFX ? "EFFECTS" : pads.noteInstrument.name)
         case .fx: "EFFECTS"
         case .stage: "STAGE"
         }
@@ -196,10 +193,11 @@ struct PadsView: View {
                 .help("How many beats a change of snapshot takes: 0 at once, 8 gliding over two bars")
                 Text("beats").font(.system(size: 9.5, weight: .medium)).foregroundStyle(Theme.faint)
             } else if pads.mode == .notes || pads.mode == .split {
-                // Which instrument the pads play, where the bottom-left pad starts, and the scale they climb.
-                // On the split face the top rows can be effects instead.
+                // Where the bottom-left pad starts and the scale the pads climb. The instrument is picked
+                // in the header; on the split face this row also picks what the top rows play.
                 let effects = pads.mode == .split && pads.splitFX
-                Menu {
+                if pads.mode == .notes { Text("KEY").font(Theme.label(8.5)).foregroundStyle(Theme.faint); Spacer(minLength: 0) }
+                if pads.mode == .split { Menu {
                     ForEach(app.instruments) { instrument in
                         Button((!effects && instrument.index == pads.noteInstrument.index ? "✓ " : "   ") + instrument.name) {
                             pads.releaseAll(); pads.splitFX = false; pads.noteTarget = instrument.index; app.saveSoon()
@@ -215,9 +213,9 @@ struct PadsView: View {
                         .background(RoundedRectangle(cornerRadius: 6).fill(Zone.synth.color)).contentShape(Rectangle())
                 }
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
-                .help(pads.mode == .split ? "What the top two rows play: an instrument's notes, or the effects. The bottom two rows are always the drums."
-                                          : "The instrument the pads play. Each instrument has its own sound and its own out (ROUTING tab).")
+                .help("What the top two rows play: an instrument's notes, or the effects. The bottom two rows are always the drums.")
                 .spot("pads.target")
+                }
                 Chip(text: "−") { pads.noteRoot = max(0, pads.noteRoot - 12); app.saveSoon() }.frame(width: 22).help("An octave down")
                 Menu {
                     ForEach(0..<12, id: \.self) { n in
@@ -336,6 +334,7 @@ struct DrumsBlock: View {
                     Menu {
                         Button("Clear " + DrumKit.names[pads.selected] + "'s steps") { app.seq.pushUndo(); pads.clear(pads.selected) }
                         Button("Clear all: every drum's steps in this pattern") { app.seq.pushUndo(); pads.clear(nil) }
+                        Button("Clear the instruments' notes in this pattern (" + String(app.seq.noteCount) + " recorded)") { app.seq.clearNotes() }.disabled(app.seq.noteCount == 0)
                         Divider()
                         Button("Undo (⌘Z)") { app.seq.undo() }.disabled(!app.seq.canUndo)
                     } label: { MenuChip(text: "CLEAR") }
@@ -345,6 +344,17 @@ struct DrumsBlock: View {
                         .help("See all the sounds and the synth notes on one screen: opens the sequencer")
                 }
                 .frame(height: 20)
+                if app.seq.noteCount > 0 {
+                    // PLAY runs the whole pattern: what was recorded on an instrument sounds with the drums.
+                    let _ = pads.gridVersion
+                    HStack(spacing: 4) {
+                        Text("PLAY also plays \(app.seq.noteCount) recorded instrument notes").font(Theme.label(9)).foregroundStyle(Zone.synth.color).lineLimit(1).minimumScaleFactor(0.7)
+                        Spacer(minLength: 0)
+                        Chip(text: "CLEAR NOTES") { app.seq.clearNotes() }.fixedSize().spot("drums.clearNotes")
+                            .help("Take the recorded instrument notes out of this pattern and keep the drums. ⌘Z brings them back.")
+                    }
+                    .frame(height: 16)
+                }
                 DrumSteps(pads: pads).frame(height: 30).spot("drums.steps")
                     .help("The sixteen steps of the selected sound in the bar on show: click a step to switch it, drag to paint. Click a sound below to select it.")
                 VStack(spacing: 3) {

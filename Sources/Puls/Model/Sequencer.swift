@@ -206,6 +206,18 @@ final class Sequencer {
         app.saveSoon()
     }
 
+    /// How many instrument notes the pattern on screen holds: what PLAY sounds besides the drums.
+    var noteCount: Int { store.reduce(0) { $0 + $1.notes[edit].count } }
+
+    /// Takes the instruments' notes out of the pattern on screen and leaves the drums.
+    func clearNotes() {
+        pushUndo()
+        for i in store.indices { store[i].notes[edit] = [] }
+        for instrument in app.instruments { instrument.synth.engine.allNotesOff() }
+        app.pads.gridVersion += 1
+        app.saveSoon()
+    }
+
     /// Copies the pattern on screen into another one.
     func copy(to target: Int) {
         guard target != edit, target >= 0, target < DrumMachine.patternCount else { return }

@@ -59,7 +59,7 @@ final class PadsModel {
             case .drum: "Each pad is a sound. Right-click: change the sound's character"
             case .fx: "Hold a pad: its effect is on while held. Slide up for more"
             case .stage: "Top row: scenes; below: saved snapshots. Press and the desk goes to that state"
-            case .notes: "Each pad is a note of the instrument below"
+            case .notes: "Each pad is a note of that instrument, in key"
             case .split: "Top: notes or FX · bottom: drums"
             case .cue: ""
             }
@@ -180,6 +180,54 @@ final class PadsModel {
     /// MIDI pad is taught to play a drum that stays a drum.
     @ObservationIgnored private(set) var drumTriggers: [Trigger] = []
     @ObservationIgnored private(set) var run: Trigger!
+    /// The next and the previous thing the pads can play: on screen beside the row of targets, and for a
+    /// MIDI button, so the hand goes from the drums to a synth and on without the mouse.
+    @ObservationIgnored private(set) var nextTarget: Trigger!
+    @ObservationIgnored private(set) var prevTarget: Trigger!
+
+    /// What the pads can be a hand on.
+    enum Target: Equatable { case drums, instrument(Int), split, fx, stage }
+
+    /// Every target there is now, in the order the row shows them.
+    var targets: [Target] { [.drums] + app.instruments.map { .instrument($0.index) } + [.split, .fx, .stage] }
+
+    var target: Target {
+        switch mode {
+        case .drum, .steps, .cue: .drums
+        case .notes: .instrument(noteInstrument.index)
+        case .split: .split
+        case .fx: .fx
+        case .stage: .stage
+        }
+    }
+
+    func name(of target: Target) -> String {
+        switch target {
+        case .drums: "DRUMS"
+        case .instrument(let index): app.instrument(index)?.name ?? "SYNTH"
+        case .split: "SPLIT"
+        case .fx: "FX"
+        case .stage: "STAGE"
+        }
+    }
+
+    func go(to target: Target) {
+        releaseAll()
+        switch target {
+        case .drums: mode = .drum
+        case .instrument(let index): noteTarget = index; mode = .notes
+        case .split: mode = .split
+        case .fx: mode = .fx
+        case .stage: mode = .stage
+        }
+        app.saveSoon()
+    }
+
+    func step(_ by: Int) {
+        let all = targets
+        let at = all.firstIndex(of: target) ?? 0
+        go(to: all[(at + by + all.count) % all.count])
+    }
     @ObservationIgnored var samplePaths = [String](repeating: "", count: DrumMachine.padCount)
     @ObservationIgnored private var punched: [Int: [(unit: Int, slot: Int)]] = [:]
     /// The instrument each held pad of the NOTES face is sounding on.
@@ -201,6 +249,8 @@ final class PadsModel {
             Trigger("drum.\(i + 1)", DrumKit.names[i], .pads, down: { [unowned self] in self.strike(i, velocity: self.drumTriggers[i].velocity); self.drumTriggers[i].velocity = 1 },
                     up: { [unowned self] in self.drums.held[i] = 0 })
         }
+        nextTarget = Trigger("pad.next", "PADS ▶", .pads) { [unowned self] in self.step(1) }
+        prevTarget = Trigger("pad.prev", "PADS ◀", .pads) { [unowned self] in self.step(-1) }
         run = Trigger("pad.run", "RUN STEPS", .pads) { [unowned self] in self.setRunning(!self.running) }
     }
 

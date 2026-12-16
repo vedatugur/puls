@@ -672,6 +672,29 @@ enum UITest {
             for _ in 0..<4 { steps.append {} }
         }
 
+        // The surface says what the pads play: the drum block on the drum face, the synth panel on an instrument's notes.
+        do {
+            var was = PadsModel.Mode.drum
+            steps.append { was = app.pads.mode; app.layout.open(.drums); app.pads.mode = .drum }
+            for _ in 0..<10 { steps.append {} }
+            steps.append {
+                let drum = app.padTargets
+                app.pads.noteTarget = 0; app.synthPage = 0; app.pads.mode = .notes
+                let notes = app.padTargets
+                check("pad'in çaldığı blok işaretlenir", drum == [.drums] && notes == [.synth], "davul: \(drum.map(\.rawValue)), nota: \(notes.map(\.rawValue))")
+                // The row of targets: next goes from the drums to the first instrument, previous comes back.
+                app.pads.go(to: .drums)
+                app.pads.nextTarget.press(); app.pads.nextTarget.release()
+                let onSynth = app.pads.target == .instrument(0) && app.pads.mode == .notes
+                app.pads.prevTarget.press(); app.pads.prevTarget.release()
+                let row = Spots.shared.frames["pads.plays"] ?? .zero
+                check("pad hedef sırası: ▶ davuldan synth'e geçer, ◀ geri döner", onSynth && app.pads.target == .drums && row.width > 60, "synth: \(onSynth), geri: \(app.pads.target == .drums), sıra \(Int(row.width)) pt")
+                app.pads.mode = was
+                app.layout.reset()
+            }
+            for _ in 0..<10 { steps.append {} }
+        }
+
         // The drawer: the tabs leave the surface for a column at the right edge; shut, the blocks take
         // the whole width; docked, the tabs are a block again.
         do {

@@ -479,6 +479,21 @@ final class AppModel {
     var tabsInDrawer: Bool { !layout.shown.contains(.tabs) }
     static let drawerWidth: CGFloat = 440
 
+    /// The blocks the pads are playing right now, so the surface can show where the hand goes.
+    var padTargets: [Block] {
+        func block(of instrument: Int) -> Block? {
+            if instrument > 0, layout.shown.contains(.synth(of: instrument)) { return .synth(of: instrument) }
+            return synthPage == instrument && layout.shown.contains(.synth) ? .synth : nil
+        }
+        switch pads.mode {
+        case .drum, .steps, .cue: return [.drums]
+        case .notes: return [block(of: pads.noteInstrument.index)].compactMap { $0 }
+        case .split: return [.drums] + (pads.splitFX ? [.fxLeft] : [block(of: pads.noteInstrument.index)].compactMap { $0 })
+        case .fx: return [.fxLeft, .fxRight]
+        case .stage: return []
+        }
+    }
+
     /// The DRAWER button: the first press takes the tabs off the surface into the drawer; after that it opens and shuts it.
     func toggleDrawer() {
         if tabsInDrawer { drawerOpen.toggle() } else {

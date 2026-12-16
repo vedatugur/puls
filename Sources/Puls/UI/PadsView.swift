@@ -869,7 +869,15 @@ struct DrumsBlock: View {
         Panel("DRUMS", .pads, trailing: AnyView(HStack(spacing: 6) {
             Menu {
                 ForEach(DrumKit.kits.indices, id: \.self) { i in
-                    Button((pads.kit == i ? "✓ " : "   ") + DrumKit.kits[i].name + "  —  " + DrumKit.kits[i].hint) { pads.setKit(i) }
+                    Button((pads.kitInstrument == nil && pads.kit == i ? "✓ " : "   ") + DrumKit.kits[i].name + "  —  " + DrumKit.kits[i].hint) { pads.useBuiltInKit(); pads.setKit(i) }
+                }
+                Divider()
+                // Sampled kits: a saved sound (a kit loaded in a plug-in) plays the drums instead of Puls's own.
+                if pads.realKits.isEmpty { Text("Real kits appear here: save a drum kit as a sound (ROUTING tab)") } else {
+                    Text("Real kits: sampled drums in a plug-in")
+                    ForEach(pads.realKits, id: \.self) { name in
+                        Button((pads.kitInstrument != nil && pads.kitSound == name ? "✓ " : "   ") + name) { pads.useRealKit(name) }
+                    }
                 }
             } label: { MenuChip(text: "KIT: " + pads.kitName.uppercased()) }
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().spot("drums.kit")
@@ -1000,7 +1008,8 @@ struct DrumCell: View {
         let color = pads.drumTint[sound] > 0 ? PadsModel.tints[pads.drumTint[sound]].color : Theme.families[DrumKit.family(sound)]
         let own = !pads.custom[sound].isEmpty
         let off = pads.drumOff[sound]
-        let detail = off ? "off" : (own ? "your sound" : DrumKit.variants[pads.variants[sound]])
+        // With a real kit the drum is one of its samples: the characters are Puls's own drums'.
+        let detail = off ? "off" : (pads.kitInstrument != nil ? "kit" : (own ? "your sound" : DrumKit.variants[pads.variants[sound]]))
         HStack(spacing: 2) {
             Button { pads.selected = sound } label: {
                 VStack(alignment: .leading, spacing: 1) {

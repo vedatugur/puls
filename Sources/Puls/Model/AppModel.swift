@@ -1062,6 +1062,8 @@ final class AppModel {
         layout.forget(.synth(of: index)); layout.forget(.keys(of: index))
         seq.instrumentRemoved(index)
         if pads.noteTarget == index { pads.noteTarget = 0 }
+        // The instrument that held the drums' real kit is gone: the drums are Puls's own again.
+        if pads.kitInstrument == index { pads.kitInstrument = nil; pads.kitSound = ""; pads.kitVersion += 1 }
         for pad in keypads where pad.target == index { pad.releaseAll(); pad.target = 0 }
         Registry.shared.remove(prefix: SynthModel.prefix(index) + ".")
         plugins.outsChanged()

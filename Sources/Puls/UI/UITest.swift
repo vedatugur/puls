@@ -666,6 +666,40 @@ enum UITest {
             for _ in 0..<10 { steps.append {} }
         }
 
+        // A real kit that is not on this Mac leaves the drums as they were, and no instrument behind.
+        steps.append {
+            let pads = app.pads, before = app.instruments.count
+            let took = pads.useRealKit("a kit that does not exist")
+            check("olmayan gerçek kit davulu bozmaz, enstrüman bırakmaz", !took && pads.kitInstrument == nil && app.instruments.count == before && app.mixer.drumKit == -1, "enstrüman \(app.instruments.count) / \(before)")
+        }
+
+        // A real kit, when this Mac has one saved: the drums go to its plug-in and the drums' channel still
+        // sounds when a drum is struck; back on the built-in kit the instrument is gone again.
+        if app.plugins.savedSounds.contains("Acoustic Kit") {
+            let pads = app.pads
+            var before = 0, took = false, loudest: Float = 0, wasOff = false
+            steps.append {
+                before = app.instruments.count
+                wasOff = pads.drumOff[0]; pads.drumOff[0] = false
+                took = pads.useRealKit("Acoustic Kit")
+            }
+            // The samples load in the background: the kick is struck now and then for a while.
+            for i in 0..<260 {
+                steps.append {
+                    if i % 20 == 0 { pads.strike(0, velocity: 0.9); pads.drums.held[0] = 0 }
+                    if let strip = app.strip(at: app.routes[Mixer.routeDrums]) { loudest = max(loudest, strip.strip.peak) }
+                }
+            }
+            steps.append {
+                let through = app.mixer.drumKit == pads.kitInstrument && pads.drums.external
+                check("gerçek kit: davul vuruşu eklentideki kite gider ve davul kanalında duyulur", took && through && loudest > 0.02, "seçildi: \(took), kite gidiyor: \(through), kanal tepe \(String(format: "%.3f", loudest))")
+                pads.useBuiltInKit()
+                pads.drumOff[0] = wasOff
+            }
+            for _ in 0..<8 { steps.append {} }
+            steps.append { check("yerleşik kite dönünce kitin enstrümanı gider", app.instruments.count == before && pads.kitInstrument == nil && !pads.drums.external, "enstrüman \(app.instruments.count) / \(before)") }
+        }
+
         // REPEAT while recording: a held drum's repeats are written to the pattern, not only its first strike.
         do {
             let pads = app.pads, drums = pads.drums

@@ -155,6 +155,8 @@ final class PadsModel {
         var off: [Bool] = []
         var grooves: [Groove] = []
         var grooveNames: [String] = []
+        var kitInstrument: Int?
+        var kitSound = ""
         var snaps: [String: [Snap?]] = [:]
         var memory: [String: Memory] = [:]
         var notes: [Int] = [], chords: [Int] = [], noteLevels: [Float] = [], drumLevels: [Float] = [], tints: [Int] = []
@@ -165,7 +167,7 @@ final class PadsModel {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             func get<T: Decodable>(_ key: CodingKeys, _ fallback: T) -> T { (try? c.decodeIfPresent(T.self, forKey: key)) ?? fallback }
             splitFX = get(.splitFX, false); latch = get(.latch, false); follow = get(.follow, false); drumsShown = get(.drumsShown, false); gate = get(.gate, 0.5)
-            drumForce = get(.drumForce, 1); noteForce = get(.noteForce, 1); memory = get(.memory, [:]); pattern = get(.pattern, 0); off = get(.off, []); grooves = get(.grooves, []); grooveNames = get(.grooveNames, []); snaps = get(.snaps, [:])
+            drumForce = get(.drumForce, 1); noteForce = get(.noteForce, 1); memory = get(.memory, [:]); pattern = get(.pattern, 0); off = get(.off, []); grooves = get(.grooves, []); grooveNames = get(.grooveNames, []); kitInstrument = try? c.decodeIfPresent(Int.self, forKey: .kitInstrument); kitSound = get(.kitSound, ""); snaps = get(.snaps, [:])
             notes = get(.notes, []); chords = get(.chords, []); noteLevels = get(.noteLevels, []); drumLevels = get(.drumLevels, []); tints = get(.tints, [])
         }
     }
@@ -174,7 +176,7 @@ final class PadsModel {
     var setup: Setup {
         get {
             var s = Setup()
-            s.splitFX = splitFX; s.latch = latch; s.follow = followBar; s.drumsShown = drumsShown; s.gate = noteGate; s.drumForce = drumForce; s.noteForce = noteForce; s.memory = memory; s.pattern = notePattern; s.off = drumOff; s.grooves = myGrooves; s.grooveNames = grooveNames; s.snaps = snaps
+            s.splitFX = splitFX; s.latch = latch; s.follow = followBar; s.drumsShown = drumsShown; s.gate = noteGate; s.drumForce = drumForce; s.noteForce = noteForce; s.memory = memory; s.pattern = notePattern; s.off = drumOff; s.grooves = myGrooves; s.grooveNames = grooveNames; s.kitInstrument = kitInstrument; s.kitSound = kitSound; s.snaps = snaps
             s.notes = padNote; s.chords = padChord; s.noteLevels = noteLevel; s.drumLevels = drumLevel; s.tints = drumTint
             return s
         }
@@ -184,6 +186,8 @@ final class PadsModel {
             if newValue.off.count == 16 { drumOff = newValue.off }
             myGrooves = newValue.grooves; snaps = newValue.snaps
             if newValue.grooveNames.count == DrumMachine.patternCount { grooveNames = newValue.grooveNames }
+            // The kit's instrument is there only if the session put it back.
+            if let i = newValue.kitInstrument, app.instrument(i) != nil { kitSound = newValue.kitSound; kitInstrument = i }
             if newValue.notes.count == 16 { padNote = newValue.notes.map { min(127, max(-1, $0)) } }
             if newValue.chords.count == 16 { padChord = newValue.chords.map { min(PadsModel.chords.count - 1, max(0, $0)) } }
             if newValue.noteLevels.count == 16 { noteLevel = newValue.noteLevels.map { min(1, max(0.1, $0)) } }
@@ -1073,7 +1077,57 @@ final class PadsModel {
 
     /// The kit the pads make up right now, or nil when the performer mixed their own.
     var kit: Int? { DrumKit.kits.firstIndex { $0.pads == drums.variants } }
-    var kitName: String { kit.map { DrumKit.kits[$0].name } ?? "Your own mix" }
+    var kitName: String { kitInstrument != nil ? kitSound : (kit.map { DrumKit.kits[$0].name } ?? "Your own mix") }
+
+    // MARK: A real kit: sampled drums in a plug-in
+
+    /// The instrument that holds the drums' real kit, when one was picked; nil is the built-in kit.
+    /// The drum machine's strikes then go to that instrument's plug-in as the notes of a kit.
+    var kitInstrument: Int? { didSet { app.mixer.setKitNotes(PadsModel.kitNotes(for: kitSound)); app.mixer.drumKit = kitInstrument ?? -1 } }
+    /// The notes a kit's sixteen drums sit on. Most kits follow General MIDI; the orchestral drums of
+    /// the factory library are laid out their own way (measured with --sound-level … --kit-notes).
+    static func kitNotes(for sound: String) -> [UInt8] {
+        let n = sound.lowercased()
+        // Bass drum 84, field drum 86, low toms 88 and 89.
+        if n.contains("epic drums low") { return [84, 89, 88, 89, 86, 86, 86, 88, 88, 89, 86, 86, 84, 86, 86, 86] }
+        // Low conga 57, high strokes 55, 52 and 59, a high snare on 48.
+        if n.contains("epic drums high") { return [57, 57, 57, 57, 48, 48, 59, 55, 57, 55, 52, 52, 59, 59, 55, 52] }
+        return Mixer.kitNotes
+    }
+    /// The saved sound that kit is.
+    var kitSound = ""
+    static let kitInstrumentName = "DRUM KIT"
+    /// The saved sounds that look like drum kits, for the kit menu.
+    var realKits: [String] { app.plugins.savedSounds.filter { let n = $0.lowercased(); return n.contains("kit") || n.contains("drum") } }
+
+    /// The drums are played by a saved sound from now on: an instrument is made for it (or the one that
+    /// already holds the kit is given the new sound), and it goes to the out the drums go to.
+    @discardableResult
+    func useRealKit(_ sound: String) -> Bool {
+        let had = kitInstrument.flatMap { app.instrument($0) }
+        guard let instrument = had ?? app.addInstrument(name: PadsModel.kitInstrumentName, out: app.routes[Mixer.routeDrums]) else { return false }
+        guard app.plugins.loadSavedSound(instrument.pluginSlot, sound) else {
+            if had == nil { app.removeInstrument(instrument.index) }
+            return false
+        }
+        // A sampled kit comes out hot: it starts near the level of Puls's own drums; LEVEL in its panel changes it.
+        app.plugins.setGain(instrument.pluginSlot, min(app.plugins.gain(instrument.pluginSlot), 1.4))
+        kitSound = sound
+        kitInstrument = instrument.index
+        kitVersion += 1
+        app.saveSoon()
+        return true
+    }
+
+    /// Back to the drums Puls makes itself; the instrument that held the real kit goes.
+    func useBuiltInKit() {
+        guard let index = kitInstrument else { return }
+        kitInstrument = nil
+        kitSound = ""
+        app.removeInstrument(index)
+        kitVersion += 1
+        app.saveSoon()
+    }
 
     /// Changes every pad to a ready-made kit. Pads that carry the performer's own sound keep it.
     func setKit(_ index: Int) {

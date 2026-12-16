@@ -354,6 +354,11 @@ final class DrumMachine {
     private(set) var absoluteStep = 0
     /// Velocity of each pad currently held down, for note repeat.
     let held: UnsafeMutablePointer<UInt8>
+    /// The drums are played by a real kit in a plug-in: a strike makes no sound here, it is written to
+    /// `hitsOut` for the mixer to hand to that plug-in as a note, at its place in the block.
+    var external = false
+    let hitsOut = UnsafeMutablePointer<UInt32>.allocate(capacity: 256)
+    private(set) var hitsOutCount = 0
     /// Per pad: switched off. A drum that is off makes no sound, whoever strikes it.
     let muted: UnsafeMutablePointer<Bool>
     var running = false
@@ -478,6 +483,17 @@ final class DrumMachine {
 
     private func start(_ pad: Int, _ velocity: Float, delay: Int, byHand: Bool = false) {
         guard pad >= 0, pad < DrumMachine.padCount, !muted[pad] else { return }
+        if external {
+            // The kit is elsewhere: the strike goes out as (offset, pad, velocity) and lights the pad as usual.
+            if hitsOutCount < 256 {
+                hitsOut[hitsOutCount] = UInt32(max(0, delay) & 0xFFFF) | UInt32(pad & 0x7F) << 16 | UInt32(max(1, min(127, Int(velocity * 127)))) << 24
+                hitsOutCount += 1
+            }
+            hits[pad] &+= 1
+            flashes[flashCount & 63] = Int32(pad) | (Int32(velocity * 127) << 8) | (byHand ? 1 << 16 : 0)
+            flashCount &+= 1
+            return
+        }
         // A closed hat cuts an open one short, as on a real pair.
         if pad == 15 { for i in 0..<DrumMachine.voiceCount where voices[i].active && voices[i].pad == 14 { voices[i].active = false } }
         var pick = 0, oldest = Int.max
@@ -494,6 +510,7 @@ final class DrumMachine {
 
     func render(_ outL: UnsafeMutablePointer<Float>, _ outR: UnsafeMutablePointer<Float>, _ n: Int, clock: BeatClock) {
         memset(outL, 0, n * 4); memset(outR, 0, n * 4)
+        hitsOutCount = 0
         guard os_unfair_lock_trylock(&lock) else { return }
         defer { os_unfair_lock_unlock(&lock) }
 

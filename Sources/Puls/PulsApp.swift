@@ -124,6 +124,22 @@ struct PulsApp: App {
             // Samples load in the background: wait until a note sounds, up to 40 s.
             var waited = 0
             while waited < 40 { unit.note(69, velocity: 100, offset: 0); let p = run(94); unit.note(69, velocity: 0, offset: 0); _ = run(94); if p > 0.0005 { break }; waited += 2 }
+            if args.contains("--kit-notes") {
+                // As a drum kit: what each of the sixteen pads' notes gives.  --sound-level "/path/Acoustic Kit.json" --kit-notes
+                while waited < 40 { unit.note(36, velocity: 110, offset: 0); let p = run(94); unit.note(36, velocity: 0, offset: 0); _ = run(60); if p > 0.0005 { break }; waited += 2 }
+                var rows: [String] = []
+                for pad in 0..<16 {
+                    let note = Mixer.kitNotes[pad]
+                    unit.note(note, velocity: 110, offset: 0)
+                    let p = run(60)
+                    unit.note(note, velocity: 0, offset: 0)
+                    _ = run(120)
+                    rows.append(String(format: "%@ (%d): %.3f", DrumKit.names[pad], Int(note), p))
+                }
+                print("\(saved.name), gain \(saved.gain ?? 1); peak before gain for each pad's note: " + rows.joined(separator: " | "))
+                fflush(stdout)
+                _exit(0)
+            }
             var out: [String] = []
             for (notes, vel) in [([69], 50), ([69], 100), ([69], 127), ([76], 127), ([88], 127), ([69, 76], 127)] as [([Int], Int)] {
                 for n in notes { unit.note(UInt8(n), velocity: UInt8(vel), offset: 0) }

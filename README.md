@@ -268,6 +268,14 @@ yüksek 0,1 saniye) dengelenir: bir sesin karakteri değişince yeri oynamaz, s�
 hiçbir ses tam ölçeği aşmaz. `Puls --drum-levels` her kitin on altı sesini ölçüp yazar. Arpejörün hızlarına 1/2
 ve 1/1 eklendi.
 
+**Gerçek kit.** DRUMS'taki **KIT** menüsünün altında kayıtlı seslerden davul kiti olanlar (adı "kit" ya da
+"drum" içerenler) listelenir. Biri seçilince davul makinesinin vuruşları o kite nota olarak gider: pad'ler, adımlar,
+yürüyüşler, REPEAT ve ses aç/kapat aynı kalır, ses eklentideki örneklerden gelir. Kit için "DRUM KIT" adında
+bir enstrüman açılır ve davulun gittiği out'a bağlanır; yerleşik bir kit seçince o enstrüman kalkar. Çoğu kit
+standart davul notalarına dizilidir; fabrika kütüphanesinin Epic Drums kitleri için ayrı harita vardır.
+Eklentiyle çalan her enstrümanın panelinde **LEVEL − +** vardır; eklenti çalarken synth'in kendi ses düğmeleri
+soluk ve kapalıdır (arpejör, LATCH ve OCTAVE çalışır). Pad'de **KEY** ve **SCALE** kendi düğmeleridir.
+
 **Çekmece.** Üst çubuktaki **☰** sekmeleri (LIBRARY, STAGE, CODE, ROUTING, MIDI, SETTINGS) yüzeyden alıp
 sağ kenarda bir çekmeceye koyar. Kapalıyken bütün yüzey deck'lere, enstrümanlara ve pad'lere kalır;
 açıkken bloklar soluna sığar. Bir sekme istendiğinde (ör. LEARN) kendiliğinden açılır; **DOCK** sekmeleri

@@ -202,6 +202,20 @@ final class Mixer {
     static let routeDeckA = 0, routeDeckB = 1, routeInput = 2, routeDrums = 3
     private var instrumentLock = os_unfair_lock_s()
     private var instruments = [Instrument?](repeating: nil, count: Mixer.maxInstruments)
+    /// The instrument whose plug-in is the drums' kit, or -1: the drum machine's strikes go to it as notes.
+    var drumKit = -1
+    /// The sixteen drums as the notes of a General MIDI kit: kick, kick, low toms, snare, clap, second
+    /// snare, a tom, two toms, side stick, pedal hat, crash, ride, open hat, closed hat.
+    static let kitNotes: [UInt8] = [36, 36, 41, 43, 38, 39, 40, 47, 45, 48, 37, 44, 49, 51, 46, 42]
+    /// The notes the kit in use is played with: General MIDI unless the kit is laid out otherwise.
+    let kitMap: UnsafeMutablePointer<UInt8> = {
+        let p = UnsafeMutablePointer<UInt8>.allocate(capacity: 16)
+        for i in 0..<16 { p[i] = Mixer.kitNotes[i] }
+        return p
+    }()
+    func setKitNotes(_ notes: [UInt8]) { for i in 0..<16 { kitMap[i] = i < notes.count ? notes[i] : Mixer.kitNotes[i] } }
+    private let drumOffs = UnsafeMutablePointer<UInt8>.allocate(capacity: 64)
+    private var drumOffCount = 0
     let fx: [FXUnit]
     let recorder = Recorder()
 
@@ -481,7 +495,13 @@ final class Mixer {
         deliver(routes[Mixer.routeDeckA], n, fallback: Mixer.deckA)
         decks[1].render(chL, chR, n)
         deliver(routes[Mixer.routeDeckB], n, fallback: Mixer.deckB)
+        // The drums come before the instruments: when a real kit in a plug-in plays them, this block's
+        // strikes have to be known by the time that instrument is rendered.
+        drums.render(chL, chR, n, clock: clock)
+        deliver(routes[Mixer.routeDrums], n, fallback: Mixer.padCh)
         if os_unfair_lock_trylock(&instrumentLock) {
+            // The drum machine is silent itself only while the kit it is sent to is really there.
+            drums.external = drumKit > 0 && drumKit < Mixer.maxInstruments && instruments[drumKit]?.plugin?.enabled == true
             for i in 0..<Mixer.maxInstruments {
                 guard let instrument = instruments[i] else { continue }
                 let engine = instrument.engine
@@ -492,6 +512,18 @@ final class Mixer {
                     for k in 0..<engine.notesOutCount {
                         let e = engine.notesOut[k]
                         plugin.note(UInt8((e >> 16) & 0x7F), velocity: UInt8((e >> 24) & 0x7F), offset: Int(e & 0xFFFF))
+                    }
+                    if i == drumKit {
+                        // The drum machine's strikes, as the notes of a kit. Each is let go at the start of
+                        // the next block: a drum sample plays itself out.
+                        for k in 0..<drumOffCount { plugin.note(drumOffs[k], velocity: 0, offset: 0) }
+                        drumOffCount = 0
+                        for k in 0..<drums.hitsOutCount {
+                            let h = drums.hitsOut[k]
+                            let note = kitMap[Int((h >> 16) & 0x7F) % 16]
+                            plugin.note(note, velocity: UInt8((h >> 24) & 0x7F), offset: Int(h & 0xFFFF))
+                            if drumOffCount < 64 { drumOffs[drumOffCount] = note; drumOffCount += 1 }
+                        }
                     }
                     plugin.generate(chL, chR, n)
                 }
@@ -510,8 +542,6 @@ final class Mixer {
                 deliver(inputOut[k], n, fallback: Mixer.inputCh)
             }
         }
-        drums.render(chL, chR, n, clock: clock)
-        deliver(routes[Mixer.routeDrums], n, fallback: Mixer.padCh)
 
         // 2. Every out in use: its insert, its strip, the effect units it is sent to, its fader.
         for ch in 0..<Mixer.maxOuts where outActive[ch] {

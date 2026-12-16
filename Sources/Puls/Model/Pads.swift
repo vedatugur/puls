@@ -94,8 +94,8 @@ final class PadsModel {
     /// The NOTES face: the instrument the pads play, the note of the bottom-left pad, and the scale
     /// the sixteen pads climb.
     var noteTarget = 0
-    var noteRoot = 48
-    var noteScale = 2
+    var noteRoot = 48 { didSet { if noteRoot != oldValue { retune() } } }
+    var noteScale = 2 { didSet { if noteScale != oldValue { retune() } } }
     static let scales: [(name: String, steps: [Int])] = [
         ("Chromatic", [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]), ("Major", [0, 2, 4, 5, 7, 9, 11]), ("Minor", [0, 2, 3, 5, 7, 8, 10]),
         ("Minor pentatonic", [0, 3, 5, 7, 10]), ("Major pentatonic", [0, 2, 4, 7, 9]), ("Dorian", [0, 2, 3, 5, 7, 9, 10]), ("Harmonic minor", [0, 2, 3, 5, 7, 8, 11]),
@@ -499,6 +499,22 @@ final class PadsModel {
         }
         if let before = slid.removeValue(forKey: physical) {
             for b in before { app.fx[b.unit].slots[b.slot].amount.set(b.amount) }
+        }
+    }
+
+    /// The octave, the root or the scale changed under notes that are sounding: what is held or
+    /// latched moves to its pad's new note at once, instead of ringing on at the old pitch.
+    private func retune() {
+        for (physical, held) in playing {
+            let (face, pad) = part(physical)
+            guard face == .notes, let synth = app.instrument(held.instrument)?.synth else { continue }
+            let root = note(of: pad)
+            let notes = PadsModel.chords[padChord[pad]].steps.map { root + $0 }.filter { $0 <= 127 }
+            guard notes != held.notes else { continue }
+            for key in held.keys { synth.noteUp(key: key) }
+            let keys = notes.indices.map { 20_000 + physical * 8 + $0 }
+            for (key, note) in zip(keys, notes) { synth.noteDown(key: key, note: note, velocity: held.velocity) }
+            playing[physical] = (held.instrument, keys, notes, held.velocity)
         }
     }
 

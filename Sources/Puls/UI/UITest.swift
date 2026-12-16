@@ -718,6 +718,42 @@ enum UITest {
             for _ in 0..<4 { steps.append {} }
         }
 
+        // What is sounding follows the controls: a latched note moves with the octave, and a repeating
+        // one takes the new speed at once.
+        do {
+            let pads = app.pads
+            var was = PadsModel.Mode.drum, wasRepeat = false, rate = 0, latch = false
+            var slow = 0, fast = 0, before = false
+            steps.append {
+                was = pads.mode; wasRepeat = pads.repeatOn; rate = pads.repeatRate; latch = pads.latch
+                pads.noteTarget = 0; pads.noteRoot = 48; pads.noteScale = 2
+                pads.mode = .notes
+                pads.latch = true; pads.noteGate = 0.5
+                pads.setRepeat(on: false)
+                pads.triggers[0].press(); pads.triggers[0].release()
+            }
+            for _ in 0..<4 { steps.append {} }
+            steps.append { pads.noteRoot = 60 }
+            for _ in 0..<5 { steps.append {} }
+            steps.append {
+                let moved = app.synth.engine.isNoteActive(60) && !app.synth.engine.isNoteActive(48)
+                check("oktav değişince kilitli nota yeni perdeye geçer", moved, "C4 çalıyor: \(app.synth.engine.isNoteActive(60)), C3 sustu: \(!app.synth.engine.isNoteActive(48))")
+                pads.setRepeat(on: true, rate: 0)
+                before = app.synth.engine.isNoteActive(60)
+            }
+            for _ in 0..<60 { steps.append { let now = app.synth.engine.isNoteActive(60); if now != before { slow += 1; before = now } } }
+            steps.append { pads.setRepeat(rate: 3) }
+            for _ in 0..<60 { steps.append { let now = app.synth.engine.isNoteActive(60); if now != before { fast += 1; before = now } } }
+            steps.append {
+                check("tekrar hızı değişince çalan nota hemen yeni hıza geçer", fast > slow + 2, "1/4'te \(slow) geçiş, 1/32'de \(fast) geçiş")
+                pads.triggers[0].press(); pads.triggers[0].release()
+                pads.noteRoot = 48
+                pads.latch = latch; pads.setRepeat(on: wasRepeat, rate: rate)
+                pads.mode = was
+            }
+            for _ in 0..<4 { steps.append {} }
+        }
+
         // The pads' three parts: the row of targets, the play keys, and the pads with their octave and strip.
         // Each target finds again what it was left with.
         do {

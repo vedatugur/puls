@@ -139,8 +139,8 @@ final class PluginsModel {
     }
     /// Bumped when a level changes, so the screen shows it.
     private(set) var gainVersion = 0
-    /// The level a sampled sound of this Mac starts at: they are recorded quietly.
-    static let soundGain: Float = 2.5
+    /// The level a sampled sound of this Mac starts at: they are recorded quietly (the sampler unit's own start level).
+    static let soundGain: Float = 6
 
     func loadSound(_ id: String, _ sound: String, enabled: Bool = true, gain: Float = PluginsModel.soundGain) -> Bool {
         guard let i = index(id), slots[i].insert == nil else { return false }

@@ -246,10 +246,14 @@ enum ReadySounds {
 
     /// Apple's sampler with a sound in it, ready to play. Opened at once, on the thread that asks.
     static func unit(_ id: String, sampleRate: Double) -> PluginUnit? {
+        // One sampler is started at a time: the session putting a sound back on the main thread while
+        // `warm` tries the GarageBand ones in the background made CoreAudio abort the app at launch.
+        opening.lock(); defer { opening.unlock() }
         guard let info = samplerInfo, let unit = try? PluginUnit(av: AVAudioUnitSampler(), info: info, sampleRate: sampleRate) else { return nil }
         unit.gain = 6
         return unit.setSound(id) ? unit : nil
     }
+    private static let opening = NSLock()
 }
 
 final class PluginUnit {

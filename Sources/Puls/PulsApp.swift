@@ -359,6 +359,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        // A show still running takes its own instruments and outs away before the session is saved.
+        AppModel.shared.engine.stopAll()
         AppModel.shared.saveNow()
         AppModel.shared.io.stop()
         // Straight out once everything is saved and the sound has stopped. Some plug-ins (Kontakt) keep

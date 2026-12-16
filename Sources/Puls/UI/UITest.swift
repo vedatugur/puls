@@ -698,6 +698,22 @@ enum UITest {
         }
         steps.append { seq.state = SeqState(); seq.open = false }
 
+        // The second show adds instruments and outs of its own. While it plays they are not saved with
+        // the session, and when it stops they are gone: the mixer is as the performer left it.
+        var before = (0, 0)
+        steps.append { before = (app.strips.count, app.instruments.count); app.pick(DefaultScripts.psyName) }
+        for _ in 0..<12 { steps.append {} }
+        steps.append {
+            check("ikinci show kendi out'larını ekler, oturuma yazılmaz", app.strips.count > before.0 && app.instruments.count > before.1 && app.engine.holdsDesk,
+                  "out \(before.0) → \(app.strips.count), enstrüman \(before.1) → \(app.instruments.count), masayı tutuyor: \(app.engine.holdsDesk)")
+            app.engine.stopAll()
+        }
+        for _ in 0..<6 { steps.append {} }
+        steps.append {
+            check("show durunca eklediklerini geri alır", app.strips.count == before.0 && app.instruments.count == before.1 && !app.engine.holdsDesk,
+                  "out \(app.strips.count) (önce \(before.0)), enstrüman \(app.instruments.count) (önce \(before.1))")
+        }
+
         // A VST3 with a panel of its own (the test plug-in of Tests/vst3): its window opens at the size
         // the plug-in asks for, with the plug-in's view inside, and a knob turned in that panel reaches the sound.
         let splitPath = FileManager.default.currentDirectoryPath + "/build/vst3/PulsTestSplit.vst3"

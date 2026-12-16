@@ -95,6 +95,10 @@ final class ScriptEngine {
         }
     }
 
+    /// A running file has instruments, outs or keypads of its own on the desk. They are not the
+    /// performer's, so the session is not saved until the file has taken them away again.
+    var holdsDesk: Bool { runs.values.contains { !$0.madeInstruments.isEmpty || !$0.madeOuts.isEmpty || $0.madeKeypads > 0 } }
+
     func stop(_ name: String) {
         queued.removeAll { $0.name == name }
         guard let run = runs[name] else { return }

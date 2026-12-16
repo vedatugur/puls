@@ -716,6 +716,9 @@ final class AppModel {
     func saveSoon() { dirty = true }
 
     func saveNow() {
+        // What a show put on the desk is not saved with the session: if Puls closes in the middle of
+        // one, the next start is the desk as the performer left it. `dirty` stays, so it is saved after.
+        guard !engine.holdsDesk else { lastSave = Date(); return }
         var s = Session()
         for (id, p) in Registry.shared.params where !p.transient { s.params[id] = p.value }
         s.midi = midi.bindings

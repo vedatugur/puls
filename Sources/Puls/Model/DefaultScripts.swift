@@ -628,6 +628,8 @@ enum DefaultScripts {
       violin.set('lfoPitch', 0.12); acid.set('cutoff', 0.5); drone.set('cutoff', 0.55);
       for (const m of macros) reset('stage.' + m);
       drums.kit('Classic'); set('master.volume', 0.9);
+      // The instruments and outs the show added go with it: the mixer is the performer's again.
+      desk.undo();
     }
     onStop(tidy);
 

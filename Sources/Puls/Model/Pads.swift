@@ -750,10 +750,12 @@ final class PadsModel {
             ("Afro", [(0, "x.....x...x....."), (7, "..x..x....x..x.."), (11, "o.o.o.o.o.o.o.o."), (10, "....x.......x...")]),
         ]),
         ("Hand drums (Ethnic kit)", [
-            ("Maksum", [(8, "x.......x......."), (7, "..x...x.....x..."), (10, "....o.....o...o."), (11, "o.o.o.o.o.o.o.o."), (6, "............o...")]),
+            // Doum is TOM 1, tek is PERC, ka is RIM; the jingles keep the eighths. No kick: the doum is the low stroke.
+            ("Maksum", [(8, "x.......x......."), (7, "..x...x.....x..."), (10, "....o.....o...o."), (11, "o.o.o.o.o.o.o.o.")]),
             ("Baladi", [(8, "x.x.....x......."), (7, "......x.....x..."), (10, "....o.....o...o."), (11, "o.o.o.o.o.o.o.o.")]),
             ("Saidi", [(8, "x.....x.x......."), (7, "..x.........x..."), (10, "....o.....o...o."), (11, "o.o.o.o.o.o.o.o.")]),
             ("Ayoub", [(8, "x...x...x...x..."), (7, "...x..x....x..x."), (11, "o.o.o.o.o.o.o.o.")]),
+            ("Maksum with bendir", [(8, "x.......x......."), (7, "..x...x.....x..."), (4, "....o.......o..."), (9, "..........o....."), (11, "o.o.o.o.o.o.o.o.")]),
         ]),
         ("Basics", [
             ("Four on the floor", [(0, "x...x...x...x...")]),
@@ -766,6 +768,8 @@ final class PadsModel {
     /// A groove the performer kept: the drum steps of a pattern, by pad, in a folder of their own naming.
     struct Groove: Codable { var name: String; var bars: Int; var cells: [[Int]]; var folder: String? }
     var myGrooves: [Groove] = []
+    /// The kit the drums had before a hand-drum groove brought the Ethnic one.
+    @ObservationIgnored private var kitBefore: Int?
     static let myFolder = "Mine"
     /// The performer's folders, in the order they were first used.
     var myFolders: [String] {
@@ -818,6 +822,15 @@ final class PadsModel {
             }
         }
         nameGroove(PadsModel.library[folder].folder + "/" + groove.name)
+        // The hand-drum grooves are written for the hand drums: they bring the Ethnic kit with them, and a
+        // groove of another style puts back the kit that was there before.
+        let ethnic = DrumKit.kits.firstIndex { $0.name == "Ethnic" }
+        if PadsModel.library[folder].folder.hasPrefix("Hand drums") {
+            if let ethnic, kit != ethnic { kitBefore = kit; setKit(ethnic) }
+        } else if let before = kitBefore {
+            if kit == ethnic { setKit(before) }
+            kitBefore = nil
+        }
         gridVersion += 1
         app.saveSoon()
     }

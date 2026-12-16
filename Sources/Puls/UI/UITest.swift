@@ -958,6 +958,16 @@ enum UITest {
                 pads.stepGroove(-1); pads.stepGroove(-1)
                 let round = pads.groovePlace == "4/4"
                 check("klasör içinde ◀ ▶ ile aynı türün yürüyüşleri arasında gezilir", second && round, "ikinci: \(second), baştan sona: \(round)")
+                // A hand-drum groove brings the Ethnic kit; a groove of another style puts the old kit back.
+                let hand = PadsModel.library.firstIndex { $0.folder.hasPrefix("Hand drums") } ?? 0
+                let kitWas = pads.variants
+                pads.setKit(0)
+                pads.applyGroove(folder: hand, 0)
+                let ethnic = pads.kitName == "Ethnic"
+                pads.applyGroove(folder: 0, 0)
+                let restored = pads.kit == 0
+                check("el davulu yürüyüşü Ethnic kiti getirir, başka tür eski kiti geri koyar", ethnic && restored, "ethnic: \(ethnic), geri: \(restored)")
+                pads.variants = kitWas
                 // A groove of the performer's own, in a folder of their naming.
                 pads.applyGroove(folder: 0, 0)
                 pads.saveGroove("uitest groove", folder: "uitest set")

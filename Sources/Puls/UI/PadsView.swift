@@ -40,7 +40,7 @@ struct PadsView: View {
                 if [.notes, .split].contains(pads.mode) {
                     Chip(text: "REPEAT", on: pads.repeatOn, tint: Zone.pads.color) { pads.setRepeat(on: !pads.repeatOn) }
                         .fixedSize().spot("pads.repeat")
-                        .help("On, a held pad strikes again and again in time with the tempo: drums and notes alike")
+                        .help("On, a held pad strikes again and again in time with the tempo: drums and notes alike. With LATCH on too, the note goes on pulsing after you let go; press the pad again to end it.")
                     Menu {
                         ForEach(PadsModel.repeatNames.indices, id: \.self) { i in
                             Button((pads.repeatRate == i ? "✓ " : "   ") + PadsModel.repeatNames[i]) { pads.setRepeat(on: true, rate: i); app.saveSoon() }
@@ -196,7 +196,17 @@ struct PadsView: View {
                 // Where the bottom-left pad starts and the scale the pads climb. The instrument is picked
                 // in the header; on the split face this row also picks what the top rows play.
                 let effects = pads.mode == .split && pads.splitFX
-                if pads.mode == .notes { Text("KEY").font(Theme.label(8.5)).foregroundStyle(Theme.faint); Spacer(minLength: 0) }
+                if pads.mode == .notes {
+                    // With REPEAT on: how much of each beat the note sounds. Short pulses, or notes that run together.
+                    Menu {
+                        ForEach(PadsModel.gates, id: \.self) { gate in
+                            Button((pads.noteGate == gate ? "✓ " : "   ") + (gate >= 1 ? "Full: the notes run together" : "\(Int(gate * 100))% of the way to the next note")) { pads.noteGate = gate; app.saveSoon() }
+                        }
+                    } label: { MenuChip(text: "GATE " + (pads.noteGate >= 1 ? "FULL" : "\(Int(pads.noteGate * 100))%")) }
+                        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().spot("pads.gate")
+                        .help("With REPEAT on, how long each repeated note lasts: a short pulse or a long one. LATCH and REPEAT together keep a note pulsing in time after you let go.")
+                    Spacer(minLength: 0)
+                }
                 if pads.mode == .split { Menu {
                     ForEach(app.instruments) { instrument in
                         Button((!effects && instrument.index == pads.noteInstrument.index ? "✓ " : "   ") + instrument.name) {

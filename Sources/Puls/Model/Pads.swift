@@ -103,6 +103,9 @@ final class PadsModel {
     /// The SPLIT face: the bottom two rows are drums; the top two are the instrument's notes, or effects.
     var splitFX = false
     /// LATCH: a note or an effect stays on when the pad is let go; pressing the pad again ends it.
+    /// How long each repeated note lasts, as a part of the way to the next one: 1 runs them together.
+    var noteGate: Float = 0.5
+    static let gates: [Float] = [0.25, 0.5, 0.75, 1]
     var latch = false { didSet { if !latch, oldValue { releaseAll() } } }
     /// What a single pad was given from its own menu. A note of -1 is the scale's own note.
     var padNote = [Int](repeating: -1, count: 16)
@@ -119,6 +122,7 @@ final class PadsModel {
     /// What is kept of all this with the session.
     struct Setup: Codable {
         var splitFX = false, latch = false, follow = false, drumsShown = false
+        var gate: Float = 0.5
         var notes: [Int] = [], chords: [Int] = [], noteLevels: [Float] = [], drumLevels: [Float] = [], tints: [Int] = []
 
         init() {}
@@ -126,7 +130,7 @@ final class PadsModel {
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             func get<T: Decodable>(_ key: CodingKeys, _ fallback: T) -> T { (try? c.decodeIfPresent(T.self, forKey: key)) ?? fallback }
-            splitFX = get(.splitFX, false); latch = get(.latch, false); follow = get(.follow, false); drumsShown = get(.drumsShown, false)
+            splitFX = get(.splitFX, false); latch = get(.latch, false); follow = get(.follow, false); drumsShown = get(.drumsShown, false); gate = get(.gate, 0.5)
             notes = get(.notes, []); chords = get(.chords, []); noteLevels = get(.noteLevels, []); drumLevels = get(.drumLevels, []); tints = get(.tints, [])
         }
     }
@@ -135,12 +139,12 @@ final class PadsModel {
     var setup: Setup {
         get {
             var s = Setup()
-            s.splitFX = splitFX; s.latch = latch; s.follow = followBar; s.drumsShown = drumsShown
+            s.splitFX = splitFX; s.latch = latch; s.follow = followBar; s.drumsShown = drumsShown; s.gate = noteGate
             s.notes = padNote; s.chords = padChord; s.noteLevels = noteLevel; s.drumLevels = drumLevel; s.tints = drumTint
             return s
         }
         set {
-            splitFX = newValue.splitFX; latch = newValue.latch; followBar = newValue.follow; drumsShown = newValue.drumsShown
+            splitFX = newValue.splitFX; latch = newValue.latch; followBar = newValue.follow; drumsShown = newValue.drumsShown; noteGate = min(1, max(0.1, newValue.gate))
             if newValue.notes.count == 16 { padNote = newValue.notes.map { min(127, max(-1, $0)) } }
             if newValue.chords.count == 16 { padChord = newValue.chords.map { min(PadsModel.chords.count - 1, max(0, $0)) } }
             if newValue.noteLevels.count == 16 { noteLevel = newValue.noteLevels.map { min(1, max(0.1, $0)) } }
@@ -402,7 +406,7 @@ final class PadsModel {
             let instrument = noteInstrument
             for (key, note) in zip(keys, notes) { instrument.synth.noteDown(key: key, note: note, velocity: hit) }
             playing[physical] = (instrument.index, keys, notes, hit)
-            if repeatOn, !latch { startRepeater() }
+            if repeatOn { startRepeater() }
         case .steps:
             toggleStep(stepIndex(pad), velocity: velocity)
         case .split: break
@@ -475,22 +479,37 @@ final class PadsModel {
         for b in before { app.fx[b.unit].slots[b.slot].amount.set(min(1, max(0, b.amount - Float(points / 110)))) }
     }
 
-    /// REPEAT on the notes: the held pads strike again in time with the tempo.
+    /// REPEAT on the notes: the pads that are held, or latched, strike again on the tempo's own grid
+    /// (the one the drums repeat on), and each strike lasts `noteGate` of the way to the next. So a
+    /// sustained sound pulses in time instead of running on.
     private func startRepeater() {
         guard repeater == nil else { return }
         let timer = DispatchSource.makeTimerSource(queue: .main)
-        func interval() -> Double { 60 / max(40, PluginUnit.tempo) * PadsModel.repeatBeats[repeatRate] }
-        timer.schedule(deadline: .now() + interval(), repeating: interval(), leeway: .milliseconds(1))
-        timer.setEventHandler { [unowned self] in
-            guard repeatOn, !playing.isEmpty else { repeater?.cancel(); repeater = nil; return }
+        func period() -> Double { max(0.0625, PadsModel.repeatBeats[repeatRate]) }
+        var last = Int((app.mixer.transport / period()).rounded(.down)), open = true
+        func each(_ body: (SynthModel, Int, Int, Float) -> Void) {
             for (_, held) in playing {
                 guard let synth = app.instrument(held.instrument)?.synth else { continue }
-                for (key, note) in zip(held.keys, held.notes) {
-                    synth.noteUp(key: key)
-                    synth.noteDown(key: key, note: note, velocity: held.velocity)
-                }
+                for (key, note) in zip(held.keys, held.notes) { body(synth, key, note, held.velocity) }
             }
-            timer.schedule(deadline: .now() + interval(), repeating: interval(), leeway: .milliseconds(1))
+        }
+        timer.schedule(deadline: .now() + 0.004, repeating: 0.004, leeway: .milliseconds(1))
+        timer.setEventHandler { [unowned self] in
+            guard repeatOn, !playing.isEmpty else {
+                // REPEAT went off between two strikes: what is still held sounds on.
+                if !open { each { synth, key, note, velocity in synth.noteDown(key: key, note: note, velocity: velocity) } }
+                repeater?.cancel(); repeater = nil
+                return
+            }
+            let place = app.mixer.transport / period(), now = Int(place.rounded(.down))
+            if now != last {
+                last = now
+                each { synth, key, note, velocity in synth.noteUp(key: key); synth.noteDown(key: key, note: note, velocity: velocity) }
+                open = true
+            } else if open, noteGate < 0.99, place - Double(now) >= Double(noteGate) {
+                each { synth, key, _, _ in synth.noteUp(key: key) }
+                open = false
+            }
         }
         repeater = timer
         timer.resume()
@@ -518,7 +537,7 @@ final class PadsModel {
     }
 
     func setRepeat(on: Bool? = nil, rate: Int? = nil) {
-        if let on { repeatOn = on; drums.repeatOn = on }
+        if let on { repeatOn = on; drums.repeatOn = on; if on, !playing.isEmpty { startRepeater() } }
         if let rate { repeatRate = rate; drums.repeatBeats = PadsModel.repeatBeats[rate] }
     }
 

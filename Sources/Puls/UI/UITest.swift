@@ -695,6 +695,29 @@ enum UITest {
             for _ in 0..<10 { steps.append {} }
         }
 
+        // LATCH and REPEAT together: a latched note pulses on the tempo's grid instead of running on.
+        do {
+            let pads = app.pads
+            var was = PadsModel.Mode.drum, wasRepeat = false, rate = 0, on = 0, off = 0
+            steps.append {
+                was = pads.mode; wasRepeat = pads.repeatOn; rate = pads.repeatRate
+                pads.noteTarget = 0; pads.noteRoot = 48; pads.noteScale = 2
+                pads.mode = .notes
+                pads.latch = true; pads.noteGate = 0.5
+                pads.setRepeat(on: true, rate: 1)
+                pads.triggers[0].press(); pads.triggers[0].release()
+            }
+            for _ in 0..<70 { steps.append { if app.synth.engine.isNoteActive(48) { on += 1 } else { off += 1 } } }
+            steps.append {
+                pads.triggers[0].press(); pads.triggers[0].release()
+                check("LATCH + REPEAT: kilitli nota tempoyla vurur, sürüp gitmez", on >= 5 && off >= 5 && !pads.lit(0), "açık \(on) kare, kapalı \(off) kare")
+                pads.latch = false
+                pads.setRepeat(on: wasRepeat, rate: rate)
+                pads.mode = was
+            }
+            for _ in 0..<4 { steps.append {} }
+        }
+
         // The drawer: the tabs leave the surface for a column at the right edge; shut, the blocks take
         // the whole width; docked, the tabs are a block again.
         do {

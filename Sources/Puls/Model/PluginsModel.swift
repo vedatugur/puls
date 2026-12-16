@@ -13,6 +13,8 @@ struct SavedPlugin: Codable {
     var format: String?
     var path: String?
     var uid: String?
+    /// The ready sound in Apple's sampler, when that is what plays here.
+    var sound: String?
 }
 
 /// The plug-in places as the screen sees them: an insert effect on every out and on the master,
@@ -119,6 +121,35 @@ final class PluginsModel {
         }
     }
 
+    /// Puts a sampled sound that is already on this Mac (a violin, a piano...) in an instrument's place.
+    /// It is there at once. Answers whether the sound could be opened.
+    @discardableResult
+    func loadSound(_ id: String, _ sound: String, enabled: Bool = true) -> Bool {
+        guard let i = index(id), slots[i].insert == nil else { return false }
+        if let unit = units[id], unit.sound != nil, unit.setSound(sound) {
+            slots[i].name = ReadySounds.title(sound)
+            app.saveSoon()
+            return true
+        }
+        guard let unit = ReadySounds.unit(sound, sampleRate: app.mixer.sr) else {
+            slots[i].problem = "Could not open the sound " + ReadySounds.title(sound)
+            return false
+        }
+        unit.enabled = enabled
+        units[id]?.closeWindow()
+        install(unit, in: slots[i])
+        units[id] = unit
+        slots[i].name = ReadySounds.title(sound)
+        slots[i].enabled = enabled
+        slots[i].problem = ""
+        slots[i].loading = false
+        app.saveSoon()
+        return true
+    }
+
+    /// The ready sound an instrument is playing, if it is playing one.
+    func sound(of id: String) -> String? { units[id]?.sound }
+
     func remove(_ id: String) {
         guard let i = index(id) else { return }
         units[id]?.closeWindow()
@@ -153,7 +184,7 @@ final class PluginsModel {
             let vst = unit.info.format == .vst3
             return SavedPlugin(slot: slot.id, type: unit.info.type, subtype: unit.info.subtype, manufacturer: unit.info.manufacturer,
                                name: unit.info.name, state: unit.state, enabled: slot.enabled,
-                               format: vst ? "vst3" : nil, path: vst ? unit.info.path : nil, uid: vst ? unit.info.uid : nil)
+                               format: vst ? "vst3" : nil, path: vst ? unit.info.path : nil, uid: vst ? unit.info.uid : nil, sound: unit.sound)
         }
     }
 
@@ -163,6 +194,10 @@ final class PluginsModel {
             // Before instruments were a list, the one instrument plug-in was kept under this name.
             if s.slot == "instrument" { s.slot = "inst0" }
             guard let i = index(s.slot) else { continue }
+            if let sound = s.sound {
+                if !loadSound(s.slot, sound, enabled: s.enabled) { slots[i].problem = "The sound \(ReadySounds.title(sound)) is not on this Mac" }
+                continue
+            }
             if s.format == "vst3" {
                 if let path = s.path, let uid = s.uid, FileManager.default.fileExists(atPath: path) {
                     load(s.slot, PluginInfo(vst3: path, uid: uid, name: s.name, maker: "", instrument: slots[i].insert == nil), state: s.state, enabled: s.enabled)

@@ -341,6 +341,19 @@ Bağlı tuşlar MIDI sekmesinde görünür; üstüne tıklayınca bağlantı kal
 
 ## Eklentiler (Audio Unit ve VST3)
 
+### Mac'te hazır duran örneklenmiş sesler (keman, piyano, yaylılar...)
+
+Hiçbir şey indirmeden: her enstrümanın blok başlığındaki **♪ … ▾** menüsü (ve ROUTING'deki eklenti menüsü)
+**Sampled sounds on this Mac** başlığı altında macOS ile gelen ses bankasının 128 çalgısını sunar: Violin,
+Cello, String Ensemble, Grand Piano, Flute, Sitar ve ötekiler; en çok aranılanlar üstte, tamamı
+**All 128 sounds** altında aileler hâlinde. GarageBand kuruluysa onun çalgılarından Apple'ın örnekleyicisinin
+çalabildikleri de **GarageBand instruments** altında görünür (yaylı grubu, nefesliler, baslar; piyanoları
+bu yolla açılmıyor). Seçtiğin ses o enstrümanın synth'inin yerine çalar: klavye, pad'ler, arpej, dizi ve
+dosyalar notalarını ona gönderir. **Puls synth** seçeneği synth'i geri getirir. Seçim oturumla saklanır.
+Kod dosyasından: `inst('VIOLIN').sound('violin')`, `sound('strings')`, `sound('piano')`, `sound('synth')`.
+Bunlar gerçek kayıtlardır ama stüdyo kütüphanesi kalitesinde değildir; daha iyisi için bir enstrüman
+eklentisi (VST3 / Audio Unit) kurup ROUTING'den seçersin.
+
 **ROUTING** sekmesi bu Mac'te kurulu Audio Unit'leri (macOS'in kendi efekt ve enstrümanları dahil) ve
 VST3 eklentilerini listeler. En üstteki **INSTRUMENT** satırına bir eklenti seçersen klavye, arpej ve dizi
 Puls'un kendi synth'i yerine onu çalar. Altındaki satırlar her kanalın ve master'ın sesinin geçeceği efekt

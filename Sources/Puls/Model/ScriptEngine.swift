@@ -300,6 +300,18 @@ final class ScriptEngine {
             default: self.say("? \(layer): nothing called \(what.toString() ?? "") to send")
             }
         } as @convention(block) (JSValue, String) -> Void)
+        // A sampled sound that is on this Mac in an instrument's place: 'violin', 'piano', 'strings', any name of
+        // the list; 'synth' (or nothing) puts Puls's own synth back. Answers whether there was such a sound.
+        put("_sound", { [weak self] (i: Double, name: String) -> Bool in
+            guard let self else { return false }
+            let slot = model(i).pluginSlot
+            if name.isEmpty || name.lowercased() == "synth" { self.app.plugins.remove(slot); return true }
+            guard let sound = ReadySounds.find(name), self.app.plugins.loadSound(slot, sound) else {
+                self.say("? \(layer): no such sound on this Mac: \(name)")
+                return false
+            }
+            return true
+        } as @convention(block) (Double, String) -> Bool)
         put("_instPrefix", { (i: Double) -> String in SynthModel.prefix(Int(i)) } as @convention(block) (Double) -> String)
 
         // Drums.
@@ -643,6 +655,8 @@ enum ScriptPrelude {
         set: (knob, v) => _set(_instPrefix(i) + '.' + knob, v),
         /// Sends its sound to an out, by name (added when there is none): inst('BASS').to('LOW')
         to: name => { const key = _out(String(name), true); if (key) _send(i, key); },
+        /// A sampled sound of this Mac in place of the synth: inst('VIOLIN').sound('violin'); sound('synth') puts the synth back.
+        sound: name => _sound(i, name === undefined || name === null ? '' : String(name)),
         index: i,
       };
     }

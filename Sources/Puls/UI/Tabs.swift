@@ -615,6 +615,7 @@ struct PluginsPanel: View {
         return Menu {
             Button((slot.loaded ? "   " : "✓ ") + none) { plugins.remove(slot.id) }
             Divider()
+            if slot.insert == nil { ReadySoundItems(slot: slot.id) }
             let vst = plugins.vst3Choices(for: slot)
             if !vst.isEmpty {
                 Section("VST3") {

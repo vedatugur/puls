@@ -355,7 +355,7 @@ struct SynthView: View {
 
     var body: some View {
         let _ = Debug.changes ? Self._printChanges() : ()
-        Panel(AppModel.shared.instrument(synth.index)?.name ?? "SYNTH", .synth, trailing: AnyView(HStack(spacing: 6) { if pages { pager }; OutPicker(out: AppModel.shared.instrument(synth.index)?.out ?? 0, name: pages ? "synth.out" : nil) { AppModel.shared.setOut(of: synth.index, to: $0) }; KeyboardOwner(index: synth.index); presetMenu })) {
+        Panel(AppModel.shared.instrument(synth.index)?.name ?? "SYNTH", .synth, trailing: AnyView(HStack(spacing: 6) { if pages { pager }; if let instrument = AppModel.shared.instrument(synth.index) { SoundPicker(instrument: instrument) }; OutPicker(out: AppModel.shared.instrument(synth.index)?.out ?? 0, name: pages ? "synth.out" : nil) { AppModel.shared.setOut(of: synth.index, to: $0) }; KeyboardOwner(index: synth.index); presetMenu })) {
                 VStack(spacing: 6) {
                     selectors.frame(height: 20)
                     arpRow.frame(height: 20)
@@ -705,6 +705,28 @@ struct InputView: View {
     }
 }
 
+/// What an instrument sounds with, picked in a block's own header: Puls's synth, or a sampled sound of this Mac
+/// (a violin, a piano...). Other plug-ins are picked in the ROUTING tab.
+struct SoundPicker: View {
+    let instrument: InstrumentModel
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        let slot = app.plugins.slot(instrument.pluginSlot)
+        Menu {
+            Button((slot?.loaded == true ? "   " : "✓ ") + "Puls synth") { app.plugins.remove(instrument.pluginSlot) }
+            Divider()
+            ReadySoundItems(slot: instrument.pluginSlot)
+        } label: {
+            Text("♪ " + (slot?.loaded == true ? (slot?.name ?? "") : "Puls synth") + " ▾").font(Theme.label(9)).foregroundStyle(Theme.text).lineLimit(1)
+                .padding(.horizontal, 6).frame(height: 16).background(KeyFace())
+                .contentShape(Rectangle())
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        .help("What this instrument sounds with: Puls's own synth, or a sampled sound that is on this Mac (a violin, a piano, strings...). More plug-ins are in the ROUTING tab.")
+    }
+}
+
 /// The out a block's sound goes to, picked in the block's own header: any mixer channel, or a new one.
 struct OutPicker: View {
     let out: Int
@@ -765,7 +787,7 @@ struct KeysBlock: View {
     var body: some View {
         let slot = app.plugins.slot(instrument.pluginSlot)
         Panel(instrument.name, .synth, trailing: AnyView(HStack(spacing: 6) {
-            Text(slot?.loaded == true ? (slot?.name ?? "") : "Puls synth").font(Theme.label(9)).foregroundStyle(Theme.dim).lineLimit(1)
+            SoundPicker(instrument: instrument)
             OutPicker(out: instrument.out, name: "keys.\(instrument.index).out") { app.setOut(of: instrument.index, to: $0) }
             if slot?.loaded == true { Chip(text: "WINDOW") { app.plugins.openWindow(instrument.pluginSlot) }.fixedSize().frame(height: 18) }
             KeyboardOwner(index: instrument.index)

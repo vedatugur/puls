@@ -155,6 +155,103 @@ private let pluginInput: AURenderCallback = { refCon, _, _, _, frames, data in
 
 /// One loaded plug-in, an Audio Unit or a VST3, rendered from inside the mixer's own audio
 /// callback: the mixer hands it a block of sound (or, for an instrument, notes) and takes a block back.
+/// Sampled sounds that are already on this Mac, played by Apple's own sampler: the 128 instruments of the
+/// sound bank that comes with macOS (a violin, pianos, flutes...), and GarageBand's or Logic's sampler
+/// instruments when they are installed. Nothing is downloaded. A sound is known by a short id:
+/// "gm:40" is instrument 40 of the bank, "file:/path/Piano.exs" a sampler instrument file.
+enum ReadySounds {
+    static let bank = "/System/Library/Components/CoreAudio.component/Contents/Resources/gs_instruments.dls"
+    static var available: Bool { FileManager.default.fileExists(atPath: bank) }
+
+    /// The bank's instruments in their standard order, eight to a family.
+    static let families = ["Piano", "Tuned percussion", "Organ", "Guitar", "Bass", "Strings", "Ensemble", "Brass",
+                           "Reed", "Pipe", "Synth lead", "Synth pad", "Synth effects", "World", "Percussive", "Sound effects"]
+    static let names = [
+        "Grand Piano", "Bright Piano", "Electric Grand", "Honky-tonk Piano", "Electric Piano 1", "Electric Piano 2", "Harpsichord", "Clavinet",
+        "Celesta", "Glockenspiel", "Music Box", "Vibraphone", "Marimba", "Xylophone", "Tubular Bells", "Dulcimer",
+        "Drawbar Organ", "Percussive Organ", "Rock Organ", "Church Organ", "Reed Organ", "Accordion", "Harmonica", "Tango Accordion",
+        "Nylon Guitar", "Steel Guitar", "Jazz Guitar", "Clean Guitar", "Muted Guitar", "Overdriven Guitar", "Distortion Guitar", "Guitar Harmonics",
+        "Acoustic Bass", "Finger Bass", "Pick Bass", "Fretless Bass", "Slap Bass 1", "Slap Bass 2", "Synth Bass 1", "Synth Bass 2",
+        "Violin", "Viola", "Cello", "Contrabass", "Tremolo Strings", "Pizzicato Strings", "Harp", "Timpani",
+        "String Ensemble 1", "String Ensemble 2", "Synth Strings 1", "Synth Strings 2", "Choir Aahs", "Voice Oohs", "Synth Voice", "Orchestra Hit",
+        "Trumpet", "Trombone", "Tuba", "Muted Trumpet", "French Horn", "Brass Section", "Synth Brass 1", "Synth Brass 2",
+        "Soprano Sax", "Alto Sax", "Tenor Sax", "Baritone Sax", "Oboe", "English Horn", "Bassoon", "Clarinet",
+        "Piccolo", "Flute", "Recorder", "Pan Flute", "Blown Bottle", "Shakuhachi", "Whistle", "Ocarina",
+        "Square Lead", "Saw Lead", "Calliope Lead", "Chiff Lead", "Charang Lead", "Voice Lead", "Fifths Lead", "Bass and Lead",
+        "New Age Pad", "Warm Pad", "Polysynth Pad", "Choir Pad", "Bowed Pad", "Metallic Pad", "Halo Pad", "Sweep Pad",
+        "Rain", "Soundtrack", "Crystal", "Atmosphere", "Brightness", "Goblins", "Echoes", "Sci-fi",
+        "Sitar", "Banjo", "Shamisen", "Koto", "Kalimba", "Bagpipe", "Fiddle", "Shanai",
+        "Tinkle Bell", "Agogo", "Steel Drums", "Woodblock", "Taiko Drum", "Melodic Tom", "Synth Drum", "Reverse Cymbal",
+        "Guitar Fret Noise", "Breath Noise", "Seashore", "Bird Tweet", "Telephone Ring", "Helicopter", "Applause", "Gunshot",
+    ]
+    /// The ones most people reach for first.
+    static let favourites = [40, 41, 42, 48, 45, 46, 0, 4, 19, 24, 73, 71, 56, 52, 104, 110]
+
+    /// GarageBand's and Logic's sampler instruments on this Mac, by name: the ones Apple's sampler can
+    /// actually play (some of GarageBand's, its pianos among them, are packed in a way it cannot read).
+    /// Trying them takes a moment, so `warm` does it once in the background as the app starts.
+    static let files: [(name: String, path: String)] = {
+        let l = UnsafeMutablePointer<Float>.allocate(capacity: 512), r = UnsafeMutablePointer<Float>.allocate(capacity: 512)
+        defer { l.deallocate(); r.deallocate() }
+        return listed.filter { file in
+            guard let unit = unit("file:" + file.path, sampleRate: 48_000) else { return false }
+            var peak: Float = 0
+            for note in [45, 60, 72] as [UInt8] { unit.note(note, velocity: 110, offset: 0) }
+            for _ in 0..<24 {
+                unit.generate(l, r, 512)
+                for i in 0..<512 { peak = max(peak, abs(l[i]), abs(r[i])) }
+                if peak > 0.003 { return true }
+            }
+            return false
+        }
+    }()
+
+    static func warm() { DispatchQueue.global(qos: .utility).async { _ = files } }
+
+    private static let listed: [(name: String, path: String)] = {
+        var found: [(String, String)] = []
+        for root in ["/Library/Application Support/Logic/Sampler Instruments", "/Library/Application Support/GarageBand/Instrument Library/Sampler/Sampler Instruments"] {
+            guard let walker = FileManager.default.enumerator(atPath: root) else { continue }
+            for case let item as String in walker where item.hasSuffix(".exs") && found.count < 400 {
+                found.append((((item as NSString).lastPathComponent as NSString).deletingPathExtension, root + "/" + item))
+            }
+        }
+        return found.sorted { $0.0.localizedStandardCompare($1.0) == .orderedAscending }
+    }()
+
+    /// The name a person sees for a sound id.
+    static func title(_ id: String) -> String {
+        if id.hasPrefix("gm:"), let n = Int(id.dropFirst(3)), n >= 0, n < names.count { return names[n] }
+        if id.hasPrefix("file:") { return ((String(id.dropFirst(5)) as NSString).lastPathComponent as NSString).deletingPathExtension }
+        return id
+    }
+
+    /// The sound a file means by a plain name: 'violin', 'Grand Piano', 'String Ensemble' (a GarageBand one wins over the bank's).
+    static func find(_ name: String) -> String? {
+        let wanted = name.lowercased().trimmingCharacters(in: .whitespaces)
+        if wanted.hasPrefix("gm:") || wanted.hasPrefix("file:") { return name }
+        if let f = files.first(where: { $0.name.lowercased() == wanted }) { return "file:" + f.path }
+        if wanted == "piano" { return files.first { $0.name.lowercased().contains("grand piano") }.map { "file:" + $0.path } ?? "gm:0" }
+        if wanted == "strings" { return files.first { $0.name.lowercased().contains("string ensemble") }.map { "file:" + $0.path } ?? "gm:48" }
+        if let i = names.firstIndex(where: { $0.lowercased() == wanted }) { return "gm:\(i)" }
+        if let i = names.firstIndex(where: { $0.lowercased().contains(wanted) }) { return "gm:\(i)" }
+        return nil
+    }
+
+    static let samplerInfo: PluginInfo? = {
+        let d = AudioComponentDescription(componentType: kAudioUnitType_MusicDevice, componentSubType: kAudioUnitSubType_Sampler,
+                                          componentManufacturer: kAudioUnitManufacturer_Apple, componentFlags: 0, componentFlagsMask: 0)
+        return AVAudioUnitComponentManager.shared().components(matching: d).first.map { PluginInfo($0) }
+    }()
+
+    /// Apple's sampler with a sound in it, ready to play. Opened at once, on the thread that asks.
+    static func unit(_ id: String, sampleRate: Double) -> PluginUnit? {
+        guard let info = samplerInfo, let unit = try? PluginUnit(av: AVAudioUnitSampler(), info: info, sampleRate: sampleRate) else { return nil }
+        unit.gain = 6
+        return unit.setSound(id) ? unit : nil
+    }
+}
+
 final class PluginUnit {
     static let maxFrames = 4096
     /// The tempo plug-ins are told, set by the mixer each block.
@@ -282,12 +379,36 @@ final class PluginUnit {
     func generate(_ l: UnsafeMutablePointer<Float>, _ r: UnsafeMutablePointer<Float>, _ n: Int) {
         let bytes = n * MemoryLayout<Float>.size
         guard enabled, n <= PluginUnit.maxFrames, render(l, r, n) else { memset(l, 0, bytes); memset(r, 0, bytes); return }
+        if gain != 1 { for i in 0..<n { l[i] *= gain; r[i] *= gain } }
     }
 
     /// A note for the instrument, a number of samples into the next block. Velocity 0 lets the note go.
     func note(_ note: UInt8, velocity: UInt8, offset: Int) {
         if let vst { vst3_note(vst, Int32(note), Int32(velocity), Int32(max(0, offset))); return }
         if let au { MusicDeviceMIDIEvent(au, velocity > 0 ? 0x90 : 0x80, UInt32(note), UInt32(velocity), UInt32(max(0, offset))) }
+    }
+
+    /// The ready sound in Apple's sampler (see `ReadySounds`), if this unit is playing one.
+    private(set) var sound: String?
+    /// How much louder an instrument is made on its way out. Apple's sampler plays far quieter than the
+    /// synth it stands in for; its ready sounds are brought up to sit beside the other instruments.
+    var gain: Float = 1
+
+    /// Puts a ready sound into Apple's sampler. Answers whether the sampler took it.
+    @discardableResult
+    func setSound(_ id: String) -> Bool {
+        guard let au, info.subtype == kAudioUnitSubType_Sampler else { return false }
+        let gm = id.hasPrefix("gm:")
+        let path = gm ? ReadySounds.bank : String(id.dropFirst(5))
+        guard gm || id.hasPrefix("file:"), FileManager.default.fileExists(atPath: path) else { return false }
+        let url = URL(fileURLWithPath: path) as CFURL
+        var data = AUSamplerInstrumentData(fileURL: Unmanaged.passUnretained(url),
+                                           instrumentType: UInt8(gm ? kInstrumentType_DLSPreset : kInstrumentType_EXS24),
+                                           bankMSB: UInt8(kAUSampler_DefaultMelodicBankMSB), bankLSB: UInt8(kAUSampler_DefaultBankLSB),
+                                           presetID: UInt8(gm ? min(127, max(0, Int(id.dropFirst(3)) ?? 0)) : 0))
+        let status = AudioUnitSetProperty(au, kAUSamplerProperty_LoadInstrument, kAudioUnitScope_Global, 0, &data, UInt32(MemoryLayout<AUSamplerInstrumentData>.size))
+        if status == noErr { sound = id }
+        return status == noErr
     }
 
     /// Everything the unit remembers (its preset and settings), to be saved with the session.

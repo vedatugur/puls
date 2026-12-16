@@ -792,6 +792,36 @@ enum SelfTest {
             } else {
                 check("plug-in instrument", false, "enstrüman bulunamadı ya da açılamadı (\(instruments.count) bulundu)")
             }
+            // The sampled sounds of this Mac: the violin and the piano of Apple's bank sound, they are not the same
+            // sound, and a GarageBand instrument sounds when one is installed.
+            if ReadySounds.available {
+                func play(_ id: String) -> (peak: Float, energy: Float) {
+                    guard let unit = ReadySounds.unit(id, sampleRate: sr) else { return (0, 0) }
+                    var peak: Float = 0, energy: Float = 0
+                    for b in 0..<(Int(sr * 0.8) / block) {
+                        if b == 0 { unit.note(69, velocity: 110, offset: 0) }
+                        unit.generate(l, r, block)
+                        for i in 0..<block { peak = max(peak, abs(l[i]), abs(r[i])); if b > Int(sr * 0.5) / block { energy += l[i] * l[i] } }
+                    }
+                    return (peak, energy)
+                }
+                let violin = play("gm:40"), piano = play("gm:0")
+                // A bowed note is still sounding after half a second; a piano note has faded a good deal by then.
+                check("hazır sesler: keman ve piyano", violin.peak > 0.01 && piano.peak > 0.01 && violin.peak < 4 && violin.energy > piano.energy * 1.5
+                      && ReadySounds.find("violin") == "gm:40" && ReadySounds.title("gm:40") == "Violin",
+                      String(format: "keman tepe %.3f, piyano tepe %.3f; yarım saniye sonra keman %.2f, piyano %.2f", violin.peak, piano.peak, violin.energy, piano.energy))
+                let began = Date()
+                let files = ReadySounds.files
+                print(String(format: "      GarageBand'den %d çalgı çalınabiliyor (bulması %.1f s sürdü)", files.count, Date().timeIntervalSince(began)))
+                if let file = files.first(where: { $0.name == "String Ensemble" }) ?? files.first {
+                    let got = play("file:" + file.path)
+                    check("hazır sesler: GarageBand dosyası", got.peak > 0.01 && got.peak < 4, String(format: "%@: tepe %.3f", file.name, got.peak))
+                } else {
+                    print("      GarageBand enstrümanı denenmedi: bu Mac'te yok")
+                }
+            } else {
+                print("      hazır sesler denenmedi: Apple'ın ses bankası bu Mac'te yok")
+            }
             print("      bu Mac'te \(effects.count) efekt, \(instruments.count) enstrüman eklentisi var")
 
             // VST3, tried with the two small plug-ins of Tests/vst3 (built by scripts/build-vst3-fixture.sh):

@@ -1012,6 +1012,35 @@ struct DrawingBoard: View {
 }
 
 /// The label of a menu, drawn like a `Chip` so it reads as something to press.
+/// The entries that put a sampled sound of this Mac in an instrument's place: the favourites, then the whole
+/// bank family by family, then GarageBand's own instruments when they are installed.
+struct ReadySoundItems: View {
+    let slot: String
+
+    var body: some View {
+        let plugins = AppModel.shared.plugins
+        let current = plugins.sound(of: slot)
+        func entry(_ id: String) -> some View {
+            Button((current == id ? "✓ " : "   ") + ReadySounds.title(id)) { plugins.loadSound(slot, id) }
+        }
+        return Group {
+            if ReadySounds.available {
+                Section("Sampled sounds on this Mac") {
+                    ForEach(ReadySounds.favourites, id: \.self) { n in entry("gm:\(n)") }
+                    Menu("All 128 sounds") {
+                        ForEach(ReadySounds.families.indices, id: \.self) { f in
+                            Menu(ReadySounds.families[f]) { ForEach(f * 8..<f * 8 + 8, id: \.self) { n in entry("gm:\(n)") } }
+                        }
+                    }
+                    if !ReadySounds.files.isEmpty {
+                        Menu("GarageBand instruments") { ForEach(ReadySounds.files, id: \.path) { file in entry("file:" + file.path) } }
+                    }
+                }
+            }
+        }
+    }
+}
+
 struct MenuChip: View {
     let text: String
     var body: some View {

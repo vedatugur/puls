@@ -526,6 +526,7 @@ final class AppModel {
     // MARK: Startup
 
     func start() {
+        ReadySounds.warm()
         midi.synth = mixer.synth
         midi.octaveShift = { [unowned self] in self.keysSynth.octave }
         midi.onChange = { [unowned self] in self.saveSoon() }

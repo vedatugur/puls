@@ -209,10 +209,16 @@ struct PulsApp: App {
 
     /// Straight out, with what was printed written first: a plug-in that was loaded (Kontakt) can hold the
     /// ordinary way out up for good, or fall over on it.
-    static func leave(_ code: Int32) -> Never {
+    /// Leaves at once, without the clean-up a plug-in can hang in. While the run is recording which code
+    /// ran (scripts/coverage.sh sets LLVM_PROFILE_FILE) it leaves the ordinary way instead, because that
+    /// record is written on the way out.
+    static func quit(_ code: Int32) -> Never {
         fflush(stdout)
+        if getenv("LLVM_PROFILE_FILE") != nil { exit(code) }
         _exit(code)
     }
+
+    static func leave(_ code: Int32) -> Never { quit(code) }
 
     var body: some Scene {
         Window("Puls", id: "main") {
@@ -441,8 +447,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 app.saveNow()
                 let ok = blocks >= 5 && app.audioError.isEmpty
                 print("\(ok ? "SMOKE OK" : "SMOKE FAILED"): \(blocks) blok, \(app.instruments.count) enstrüman, ses motoru \(app.audioRunning ? "çalışıyor" : "duruyor")\(app.audioError.isEmpty ? "" : " (" + app.audioError + ")"), eklenti sorunları: \(problems.isEmpty ? "yok" : problems.joined(separator: "; "))")
-                fflush(stdout)
-                _exit(ok ? 0 : 1)
+                PulsApp.quit(ok ? 0 : 1)
             }
         }
         if let name = value("--balance"), let block = Block(rawValue: name) {

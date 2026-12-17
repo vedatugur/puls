@@ -26,6 +26,17 @@ enum UITest {
             print("\(ok ? "PASS" : "FAIL")  \(name): \(detail)")
             if !ok { failed += 1 }
         }
+        /// Waits until something is true, up to a few seconds, before the next step runs: a check that
+        /// follows a slow thing (a track being analysed, a plug-in loading) then does not depend on how
+        /// fast the machine or the build is.
+        func waitUntil(seconds: Double = 8, _ ok: @escaping () -> Bool) {
+            var ticks = 0
+            func again() {
+                ticks += 1
+                if !ok(), Double(ticks) * 0.04 < seconds { steps.insert(again, at: 0) }
+            }
+            steps.append(again)
+        }
         func click(_ p: CGPoint, then: @escaping () -> Void) {
             steps.append { send(.leftMouseDown, p) }
             steps.append { send(.leftMouseUp, p) }
@@ -41,13 +52,33 @@ enum UITest {
             steps.append { send(.leftMouseUp, to) }
             steps.append(then)
         }
+        /// Waits until the surface has stopped moving: the places of the blocks and of a control are the
+        /// same for a third of a second. A drag begun while the window is still settling after launch
+        /// (blocks easing into place, a list filling in) lands on a control that then moves from under it.
+        func settle(_ id: String) {
+            var last: [CGRect] = [], still = 0, ticks = 0
+            func again() {
+                ticks += 1
+                let now = app.layout.frames.keys.sorted { $0.rawValue < $1.rawValue }.compactMap { app.layout.frames[$0] } + [Registry.shared.params[id]?.frame ?? .zero]
+                still = now == last ? still + 1 : 0
+                last = now
+                if still < 8, ticks < 150 { steps.insert(again, at: 0) } else if ticks > 12 { print("INFO  yüzey \(ticks * 40) ms'de duruldu") }
+            }
+            steps.append(again)
+        }
         let scale = min(1, window.contentView!.bounds.width / RootView.designWidth)
+        settle("synth.cutoff")
         // Knobs, by the middle and by the corner of the area meant to take the hand: 51 points up is +0.30.
         for (id, corner) in [("synth.cutoff", false), ("synth.cutoff", true), ("mixer.a.gain", false), ("fx1.slot1.amount", false), ("master.volume", false), ("input.tone", false)] {
             guard let p = Registry.shared.params[id], p.frame.width > 0 else { check("düğme \(id)", false, "ekranda yeri yok"); continue }
             steps.append { p.set(0.3, quiet: true) }
-            let from = corner ? CGPoint(x: p.frame.minX + 3, y: p.frame.maxY - 3) : CGPoint(x: p.frame.midX, y: p.frame.midY)
-            drag(from: from, to: CGPoint(x: from.x, y: from.y - 51 * scale)) {
+            // Where the knob is when its turn comes, not where it was when the test was written down.
+            var from = CGPoint.zero
+            steps.append { from = corner ? CGPoint(x: p.frame.minX + 3, y: p.frame.maxY - 3) : CGPoint(x: p.frame.midX, y: p.frame.midY) }
+            steps.append { send(.leftMouseDown, from) }
+            for i in 1...10 { steps.append { send(.leftMouseDragged, CGPoint(x: from.x, y: from.y - 51 * scale * CGFloat(i) / 10)) } }
+            steps.append { send(.leftMouseUp, CGPoint(x: from.x, y: from.y - 51 * scale)) }
+            steps.append {
                 check("düğme \(id)\(corner ? ", köşesinden" : "")", abs(p.value - 0.6) < 0.02 && !p.held, String(format: "0.30 → %.2f (beklenen 0.60)", p.value))
             }
         }
@@ -90,6 +121,7 @@ enum UITest {
         // The player: load the built-in loop, press PLAY, and see the needle move.
         let deck = app.decks[0]
         steps.append { deck.loadDemo() }
+        waitUntil { deck.loaded }
         for _ in 0..<25 { steps.append {} }
         var startPosition = 0.0
         steps.append { startPosition = deck.deck.position }
@@ -98,9 +130,16 @@ enum UITest {
             var drawn = 0
             steps.append { drawn = Debug.updates }
             for _ in 0..<12 { steps.append {} }
+            waitUntil(seconds: 3) { deck.deck.position > startPosition + 1000 }
             steps.append {
                 // The waveform has to be drawn again and again while the deck plays: about 0.5 s went by.
-                check("dalga formu akıyor", Debug.updates - drawn >= 12, "\(Debug.updates - drawn) çizim (yarım saniyede en az 12)")
+                // (A debug build draws slower; it only has to keep drawing.)
+                #if DEBUG
+                let least = 5
+                #else
+                let least = 12
+                #endif
+                check("dalga formu akıyor", Debug.updates - drawn >= least, "\(Debug.updates - drawn) çizim (yarım saniyede en az \(least))")
                 check("PLAY", deck.playing && deck.deck.position > startPosition + 1000,
                       "çalıyor: \(deck.playing), iğne \(Int(startPosition)) → \(Int(deck.deck.position))")
             }
@@ -1111,20 +1150,23 @@ enum UITest {
             }
             for _ in 0..<8 { steps.append {} }
             // A play key: LATCH goes on with one click and off with the next.
+            // Each click is given up to two seconds to arrive: the events go through the application's own
+            // queue, and how soon it hands them out depends on the machine.
             steps.append { if let p = centre("pads.latch") { realClick(CGPoint(x: p.x, y: p.y - 6)) } }
-            for _ in 0..<4 { steps.append {} }
+            waitUntil(seconds: 2) { pads.latch }
             steps.append { clicked["latch on"] = pads.latch; if let p = centre("pads.latch") { realClick(CGPoint(x: p.x, y: p.y - 6)) } }
-            for _ in 0..<4 { steps.append {} }
+            waitUntil(seconds: 2) { !pads.latch }
             // REPEAT's own key (its upper half; the lower half is the menu of speeds).
             steps.append { clicked["latch off"] = !pads.latch; if let p = Spots.shared.frames["pads.repeat"] { realClick(CGPoint(x: p.midX, y: p.minY + 7)) } }
-            for _ in 0..<4 { steps.append {} }
+            waitUntil(seconds: 2) { pads.repeatOn }
             // The row of targets: a click on the first key takes the pads to the drums.
             steps.append {
                 clicked["repeat on"] = pads.repeatOn
                 pads.setRepeat(on: false)
                 if let row = Spots.shared.frames["pads.plays"] { realClick(CGPoint(x: row.minX + row.width * 0.14, y: row.midY)) }
             }
-            for _ in 0..<8 { steps.append {} }
+            waitUntil(seconds: 2) { pads.target == .drums }
+            for _ in 0..<4 { steps.append {} }
             // A pad itself: a click on the bottom-left pad strikes the kick.
             steps.append {
                 clicked["target drums"] = pads.target == .drums
@@ -1140,7 +1182,7 @@ enum UITest {
             }
             for _ in 0..<8 { steps.append {} }
             steps.append { if let o = Spots.shared.frames["pads.octave"] { realClick(CGPoint(x: o.midX, y: o.minY + o.height * 0.15)) } }
-            for _ in 0..<4 { steps.append {} }
+            waitUntil(seconds: 2) { pads.noteRoot == 60 }
             steps.append {
                 clicked["octave up"] = pads.noteRoot == 60
                 if let strip = Spots.shared.frames["pads.strip"] { systemClick(CGPoint(x: strip.midX, y: strip.minY + strip.height * 0.2)) }
@@ -1164,6 +1206,181 @@ enum UITest {
                 pads.mode = was
             }
             for _ in 0..<4 { steps.append {} }
+        }
+
+        // The second deck, by its own functions: hot cues (set on the beat, jumped to, deleted), the loop
+        // (its length, halving it, moving it), the grid (tempo set and scaled, the bar's start, a nudge that
+        // keeps the beat under the needle), the tempo range, and eject.
+        do {
+            let d = app.decks[1]
+            var hot = false, loop = false, grid = false, range = false
+            steps.append { d.loadDemo() }
+            waitUntil { d.loaded && d.deck.beatLength > 0 }
+            steps.append {
+                if d.playing { d.togglePlay() }
+                d.quantize = true
+                d.deck.seek(d.deck.beatLength * 8.4)                         // between two beats
+            }
+            waitUntil(seconds: 3) { abs(d.deck.position - d.deck.beatLength * 8.4) < d.deck.beatLength }
+            var set = 0.0
+            steps.append {
+                d.hotCue(0)
+                set = d.hotCues[0] ?? -1
+                d.deck.seek(d.deck.beatLength * 20)
+            }
+            waitUntil(seconds: 3) { d.deck.position > d.deck.beatLength * 19 }
+            steps.append { d.hotCue(0) }                                       // on a standing deck: jump there and play
+            waitUntil(seconds: 3) { d.playing && d.deck.position < d.deck.beatLength * 12 }
+            steps.append {
+                let phase = d.deck.beatPhase(at: set) ?? 0.5
+                let onBeat = set > 0 && min(phase, 1 - phase) < 0.02
+                let jumped = d.playing && d.deck.position < d.deck.beatLength * 12
+                d.togglePlay()
+                d.deleteMode = true; d.hotCue(0); d.deleteMode = false
+                hot = onBeat && jumped && d.hotCues[0] == nil
+                // The loop.
+                d.loopBeats = 4
+                d.toggleLoop()
+                let four = d.loopActive && abs((d.deck.loopEnd - d.deck.loopStart) - d.deck.beatLength * 4) < 2
+                d.resizeLoop(-1)
+                let two = abs((d.deck.loopEnd - d.deck.loopStart) - d.deck.beatLength * 2) < 2
+                let start = d.deck.loopStart
+                d.jump(1)
+                let moved = abs(d.deck.loopStart - (start + d.deck.beatLength * 2)) < 2
+                d.toggleLoop()
+                loop = four && two && moved && !d.loopActive
+                d.loopBeats = 4
+                // The grid.
+                let bpm = d.deck.bpm
+                d.setBPM(128); let at128 = d.deck.bpm == 128 && d.bpm == 128
+                d.scaleBPM(0.5); let halved = d.deck.bpm == 64
+                d.setBPM(10); let refused = d.deck.bpm == 64
+                d.setBPM(bpm)
+                let anchor = d.deck.snapToBeat(d.deck.position)
+                d.nudgeBPM(0.5)
+                let kept = abs(d.deck.snapToBeat(d.deck.position) - anchor) < 2 && abs(d.deck.bpm - (bpm + 0.5)) < 0.011
+                d.setBPM(bpm)
+                d.downbeatHere(); let down = abs(d.deck.gridOffset - d.deck.position) < 1
+                let offset = d.deck.gridOffset
+                d.shiftBar(1); let bar = abs(d.deck.gridOffset - (offset + d.deck.beatLength)) < 2
+                grid = at128 && halved && refused && kept && down && bar
+                let tempo = d.deck.tempo
+                d.setTempoRange(0.16); range = abs(d.deck.tempo - tempo) < 0.0001 && d.tempoRange == 0.16
+                d.setTempoRange(0.08)
+                check("deck: hot cue vuruşa kurulur, oraya atlar ve çalar, silinir", hot, "vuruşta: \(onBeat), atladı: \(jumped)")
+                check("deck: loop dört vuruştur, yarıya iner, bir boy ileri taşınır", loop, "4: \(four), 2: \(two), taşındı: \(moved)")
+                check("deck: tempo ve ızgara düzeltmeleri; tempo aralığı hızı değiştirmez", grid && range, "128: \(at128), yarı: \(halved), 10 reddedildi: \(refused), dürtme: \(kept), bar başı: \(down), bar kaydı: \(bar), aralık: \(range)")
+                d.eject()
+            }
+            for _ in 0..<4 { steps.append {} }
+            steps.append { check("deck: eject parçayı çıkarır", !d.loaded && d.title.isEmpty && !d.playing && d.bpm == 0, "yüklü: \(d.loaded)") }
+        }
+
+        // MIDI, as a controller sends it: a knob is taught to a control and then moves it; a pad of the
+        // device is taught to a pad of the screen; a note nothing is taught to plays the synth; a relative
+        // encoder steps instead of jumping; and what was taught is part of the session.
+        do {
+            let midi = app.midi, pads = app.pads
+            let bindingsBefore = midi.bindings
+            var was = PadsModel.Mode.drum, hits = 0, filterWas: Float = 0.5
+            let filter = Registry.shared.params["mixer.a.filter"]
+            steps.append {
+                was = pads.mode; filterWas = filter?.value ?? 0.5
+                pads.mode = .drum
+                midi.learning = true
+                midi.learnTarget = "mixer.a.filter"
+                midi.handle(status: 0xB0, d1: 21, d2: 64)                 // the knob is moved: it is taught
+            }
+            waitUntil(seconds: 2) { midi.binding(for: "mixer.a.filter") != nil }
+            steps.append { midi.handle(status: 0xB0, d1: 21, d2: 127) }
+            waitUntil(seconds: 2) { (filter?.value ?? 0) > 0.99 }
+            var knob = false
+            steps.append {
+                knob = midi.binding(for: "mixer.a.filter")?.number == 21 && midi.learnTarget == nil && (filter?.value ?? 0) > 0.99
+                midi.learnTarget = pads.triggers[0].id
+                midi.handle(status: 0x99, d1: 36, d2: 100)                // a pad of the device, on channel 10: taught to pad 1
+            }
+            waitUntil(seconds: 2) { midi.binding(for: pads.triggers[0].id) != nil }
+            steps.append { midi.learning = false; hits = pads.drums.hits[0]; midi.handle(status: 0x99, d1: 36, d2: 110) }
+            waitUntil(seconds: 2) { pads.drums.hits[0] > hits }
+            var pad = false
+            steps.append {
+                pad = pads.drums.hits[0] > hits
+                midi.handle(status: 0x89, d1: 36, d2: 0)
+                midi.handle(status: 0x90, d1: 60, d2: 100)                // a note nobody was taught: the synth plays it
+            }
+            waitUntil(seconds: 2) { app.keysSynth.engine.isNoteActive(60) }
+            var note = false
+            steps.append {
+                note = app.keysSynth.engine.isNoteActive(60)
+                midi.handle(status: 0x80, d1: 60, d2: 0)
+                // A relative encoder: 65 is one step up, not "go to 65".
+                filter?.set(0.5)
+                if let b = midi.binding(for: "mixer.a.filter") { midi.setMode(b, .relativeOffset) }
+                midi.handle(status: 0xB0, d1: 21, d2: 65)
+            }
+            for _ in 0..<5 { steps.append {} }
+            steps.append {
+                let stepped = (filter?.value ?? 0) > 0.5 && (filter?.value ?? 1) < 0.6
+                let kept = app.sessionNow().midi.contains { $0.target == "mixer.a.filter" && $0.mode == .relativeOffset }
+                let round = (try? JSONEncoder().encode(midi.bindings)).flatMap { try? JSONDecoder().decode([MIDIBinding].self, from: $0) } == midi.bindings
+                check("MIDI: öğretilen düğme kontrolü çevirir, öğretilen pad vurur, öğretilmeyen nota synth'i çalar", knob && pad && note, "düğme: \(knob), pad: \(pad), nota: \(note)")
+                check("MIDI: göreli düğme adım atar; öğretilenler oturumda saklanır", stepped && kept && round, String(format: "0.5 → %.3f, oturumda: \(kept), gidiş dönüş: \(round)", filter?.value ?? 0))
+                midi.setBindings(bindingsBefore)
+                filter?.set(filterWas)
+                pads.mode = was
+            }
+            for _ in 0..<4 { steps.append {} }
+        }
+
+        // The tabs: each one comes up, fills its place and pushes nothing over a neighbour; from the
+        // drawer too. (The library, the stage, the code, the routing, MIDI and the settings.)
+        do {
+            var tabWas = AppModel.Tab.library, broken: [String] = []
+            steps.append { tabWas = app.tab }
+            for tab in AppModel.Tab.allCases {
+                steps.append { app.tab = tab }
+                for _ in 0..<8 { steps.append {} }
+                steps.append {
+                    let f = app.layout.frames[.tabs] ?? .zero
+                    if app.tab != tab || f.width < 100 || !overlapsNow().isEmpty { broken.append(tab.rawValue + (overlapsNow().isEmpty ? "" : " taşıyor")) }
+                }
+            }
+            steps.append { app.toggleDrawer(); app.tab = .plugins }
+            for _ in 0..<10 { steps.append {} }
+            steps.append {
+                let d = Spots.shared.frames["drawer"] ?? .zero
+                if d.width < 100 || !overlapsNow().isEmpty { broken.append("çekmecede ROUTING") }
+                app.dockTabs()
+                app.tab = tabWas
+                app.layout.reset()
+                check("sekmelerin altısı da açılır ve yerine sığar, çekmecede de", broken.isEmpty, broken.isEmpty ? "\(AppModel.Tab.allCases.count) sekme" : "sorunlu: " + broken.joined(separator: ", "))
+            }
+            for _ in 0..<10 { steps.append {} }
+        }
+
+        // Files of code: one is written, found again by its kind, read back as it was written, and deleted.
+        steps.append {
+            let scripts = app.scripts
+            let source = "// @show\nsynth.arp(false)\n"
+            let name = scripts.write(source, as: "uitest-dosya")
+            let listed = scripts.list(.show).contains(name), read = scripts.source(of: name) == source, kind = scripts.kind(of: name) == .show
+            scripts.delete(name)
+            let gone = scripts.source(of: name) == nil && !scripts.list(.show).contains(name)
+            check("kod dosyası yazılır, türüyle bulunur, okunur, silinir", listed && read && kind && gone, "listede: \(listed), okundu: \(read), tür: \(kind), silindi: \(gone)")
+        }
+
+        // The whole session, as it would be written: it survives being written and read back, and holds
+        // what is on the desk (the outs, the instruments, the pads' setup, the arrangement of sounds).
+        steps.append {
+            let s = app.sessionNow()
+            let back = (try? JSONEncoder().encode(s)).flatMap { try? JSONDecoder().decode(Session.self, from: $0) }
+            let same = back.map { $0.outs.count == s.outs.count && $0.instruments.map(\.index) == s.instruments.map(\.index) && $0.params.count == s.params.count
+                && $0.padMode == s.padMode && $0.padRate == s.padRate && $0.padSetup?.gate == s.padSetup?.gate && $0.routes == s.routes && $0.midi == s.midi } ?? false
+            // A session from before the newer fields existed still reads, with them at their defaults.
+            let old = try? JSONDecoder().decode(Session.self, from: Data("{}".utf8))
+            check("oturum yazılıp okununca aynı kalır; eski bir dosya da okunur", same && s.instruments.count == app.instruments.count && s.params.count > 100 && old != nil,
+                  "aynı: \(same), \(s.params.count) ayar, \(s.instruments.count) enstrüman, boş dosya: \(old != nil)")
         }
 
         // The pads' three parts: the row of targets, the play keys, and the pads with their octave and strip.

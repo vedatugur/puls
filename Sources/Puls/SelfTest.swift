@@ -84,6 +84,25 @@ enum SelfTest {
               && old?.latch == true && old?.memory["drums"]?.rate == 1 && old?.memory["drums"]?.v == nil && old?.pattern == 0 && roundTrip,
               "boş dosya okunur: \(empty != nil), eski dosya okunur: \(old?.latch == true), gidiş dönüş: \(roundTrip)")
 
+        // 6. The key wheel and the names the library reads: what decides which tracks are offered as a match.
+        let wheel = Camelot.parse("8A")?.number == 8 && Camelot.parse("8A")?.minor == true && Camelot.parse("12B")?.minor == false
+            && Camelot.parse("13A") == nil && Camelot.parse("0B") == nil && Camelot.parse("8C") == nil && Camelot.parse("") == nil
+            && Camelot.name("8A") == "Am" && Camelot.name("8B") == "C" && Camelot.name("x") == ""
+            && Camelot.compatible("8A", "8A") && Camelot.compatible("8A", "8B") && Camelot.compatible("8A", "9A") && Camelot.compatible("8A", "7A")
+            && Camelot.compatible("12A", "1A") && Camelot.compatible("1B", "12B") && !Camelot.compatible("8A", "10A") && !Camelot.compatible("8A", "9B")
+            && !Camelot.compatible("8A", "x") && Camelot.order("1A") < Camelot.order("1B") && Camelot.order("1B") < Camelot.order("2A") && Camelot.order("?") == 99
+            && (Camelot.hue("1A") ?? -1) >= 0 && (Camelot.hue("12B") ?? 2) < 1 && Camelot.hue("?") == nil
+        let named = Library.names(for: URL(fileURLWithPath: "/m/Akudra - Smoke and Mirrors.mp3"))
+        let unnamed = Library.names(for: URL(fileURLWithPath: "/m/untitled.wav"))
+        check("key wheel and track names", wheel && named.artist == "Akudra" && named.title == "Smoke and Mirrors" && unnamed.artist == "" && unnamed.title == "untitled",
+              "çark: \(wheel), ad: \(named.artist) / \(named.title)")
+
+        // 7. What kind a file of code is: by its tag in the first lines, or by its built-in name; anything else is neither.
+        let kinds = ScriptKind.of(name: "x", source: "// @show\nplay()") == .show && ScriptKind.of(name: "x", source: "\n\n  //  @TUTORIAL \n") == .tutorial
+            && ScriptKind.of(name: "x", source: "play() // @show") == nil && ScriptKind.of(name: "x", source: String(repeating: "\n", count: 20) + "// @show") == nil
+            && ScriptKind.of(name: DefaultScripts.showName, source: "") == .show && ScriptKind.of(name: "folder/" + DefaultScripts.tutorialName, source: "") == .tutorial
+        check("script kinds", kinds, "etiket ve ad kuralları: \(kinds)")
+
         // 5. The sampled sounds of this Mac are opened one at a time: several asked for at once, from
         // several threads, all open and none brings the process down (a launch once crashed here).
         let group = DispatchGroup()

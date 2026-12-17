@@ -291,12 +291,30 @@ scripts/test.sh quick
 
 | Takım | Ne dener | Nasıl çalışır |
 |---|---|---|
-| Kendi testi | Ses motoru, analiz, senkron, synth, efektler, betikler; yürüyüş kütüphanesi ve tablolar, kit dengesi, oturum dosyası uyumu, örnekleyicilerin birlikte açılması | `Puls --selftest` |
+| Kendi testi | Ses motoru, analiz, senkron, synth, efektler, betikler; yürüyüş kütüphanesi ve tablolar, kit dengesi, her yürüyüşün ölçülen sesi, oturum dosyası uyumu, anahtar çarkı, örnekleyicilerin birlikte açılması | `Puls --selftest` |
 | Duman testi | Uygulamanın tamamı açılır, bir setin ilk hareketleri yapılır (ses yükle, pad'i çevir, yürüyüş seç, çekmece, sequencer) ve hâlâ ayakta mı diye bakılır | `Puls --smoke --mute` |
-| Ekran testi | Gerçek pencere: yerleşim, taşma, pad'ler, davul, kayıt, hedef geçişleri, eklenti penceresi | `Puls --mute --uitest` |
+| Kayıtlar | Yerleşik gösteri ve öğretici çevrimdışı çalınır; ses, son kabul edilenle örnek örnek aynı olmalıdır (`Tests/renders.sha256`) | `Puls --render-show` |
+| Sahne | Üç sahne ekran dışında çizilir; her biri çıkmalı ve birbirinden farklı olmalıdır | `Puls --shots` |
+| Ekran testi | Gerçek pencere: yerleşim, taşma, düğme ve faderler, deck (cue, loop, ızgara), pad'ler, davul, kayıt, hedef geçişleri, MIDI öğrenme, altı sekme, kod dosyaları, oturumun gidiş dönüşü, gerçek fare tıklamaları | `Puls --mute --uitest` |
 | swift test | Kendi testinin XCTest içinde, hata ayıklama derlemesiyle çalışması | `swift test` |
 
-`quick` ekran testini ve `swift test`i atlar (yaklaşık bir dakika).
+Sesi bilerek değiştiren bir işten sonra kayıtların parmak izi şu komutla yenilenir:
+
+```bash
+scripts/test.sh accept
+```
+
+Testlerin kodun ne kadarını çalıştırdığını şu komut ölçer (birkaç dakika sürer, dosya dosya döker):
+
+```bash
+scripts/coverage.sh
+```
+
+2026-12-17 ölçümü: satırların %79,3'ü, fonksiyonların %72,7'si. Ses motoru %93–100; en az kapsananlar Claude
+bağlantısı (ağ ister), komut satırı araçları ve ön dinleme yardımcı süreci.
+
+`quick` ekran testini ve `swift test`i atlar (yaklaşık bir dakika). Ekran testinin adımları sabit süre yerine
+beklenen şey olana kadar bekler; bu yüzden yavaş bir derlemede ya da meşgul bir makinede de geçer.
 
 Sesin kendisi de ölçülür: kendi testi kütüphanedeki her yürüyüşü mikserin tamamından iki bar çevrimdışı çalar ve
 çıkan sesin tepesine, kulağın tarttığı yüksekliğe (LKFS) ve enerjinin bas, orta ve tiz arasındaki paylaşımına

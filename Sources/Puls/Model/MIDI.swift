@@ -158,7 +158,9 @@ final class MIDIManager {
         }
     }
 
-    private func handle(status: UInt8, d1: Int, d2: Int) {
+    /// One MIDI message, as it comes in from a device. Not private: the screen test feeds it messages
+    /// the way a controller would, since no controller can be plugged into a test.
+    func handle(status: UInt8, d1: Int, d2: Int) {
         let type = status & 0xF0
         let channel = Int(status & 0x0F)
         let isNoteOn = type == 0x90 && d2 > 0

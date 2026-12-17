@@ -795,6 +795,13 @@ final class AppModel {
         // What a show put on the desk is not saved with the session: if Puls closes in the middle of
         // one, the next start is the desk as the performer left it. `dirty` stays, so it is saved after.
         guard !engine.holdsDesk else { lastSave = Date(); return }
+        store.save(sessionNow())
+        dirty = false
+        lastSave = Date()
+    }
+
+    /// Everything a session keeps, as it stands now: what `saveNow` writes to the file.
+    func sessionNow() -> Session {
         var s = Session()
         for (id, p) in Registry.shared.params where !p.transient { s.params[id] = p.value }
         s.midi = midi.bindings
@@ -835,9 +842,7 @@ final class AppModel {
         s.padRate = pads.repeatRate
         s.padNotes = [pads.noteTarget, pads.noteRoot, pads.noteScale]
         s.padSetup = pads.setup
-        store.save(s)
-        dirty = false
-        lastSave = Date()
+        return s
     }
 
     private func restore() {

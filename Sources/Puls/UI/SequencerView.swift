@@ -162,7 +162,14 @@ struct SequencerView: View {
                         Button(instrument.name) { seq.addLane(instrument: instrument.index) }.disabled(seq.laneInstruments.count >= Sequencer.maxLanes)
                     }
                 }
-                if seq.laneInstruments.count > 1 { Button("Remove this lane and its notes") { seq.removeLane() } }
+                if seq.laneInstruments.count > 1 {
+                    Section("Copy this lane's notes to") {
+                        ForEach(seq.laneInstruments.indices, id: \.self) { i in
+                            if i != seq.lane { Button("Lane \(i + 1)  →  " + (app.instrument(seq.laneInstruments[i])?.name ?? "SYNTH")) { seq.copyLane(to: i) } }
+                        }
+                    }
+                    Button("Remove this lane and its notes") { seq.removeLane() }
+                }
             } label: {
                 Text("LANES ▾")
                     .font(Theme.label(9.5)).foregroundStyle(.black).lineLimit(1)
@@ -250,10 +257,21 @@ struct SequencerView: View {
                 Chip(text: "▼") { seq.pushUndo(); seq.moveSelection(steps: 0, semitones: -1) }.frame(width: 22).help("Lower the selected notes a semitone (↓ key)")
                 Chip(text: "SHORTER") { seq.stretchSelection(-1) }.fixedSize().help("Shorten the selected notes by a step")
                 Chip(text: "LONGER") { seq.stretchSelection(1) }.fixedSize().help("Lengthen the selected notes by a step")
-                Chip(text: "DUPLICATE", tint: .yellow) { seq.duplicateSelection() }.fixedSize().help("Put the selection once more right after itself (⌘D). ⌘C copies, ⌘V pastes at the step you last clicked.")
+                Chip(text: "SOFTER") { seq.nudgeVelocity(-0.12) }.fixedSize().help("Make what is selected softer")
+                Chip(text: "HARDER") { seq.nudgeVelocity(0.12) }.fixedSize().help("Make what is selected harder; a harder note is drawn fuller")
+                Chip(text: "DUPLICATE", tint: .yellow) { seq.duplicateSelection() }.fixedSize().help("Put the selection once more right after itself (⌘D). ⌘C copies, ⌘V pastes at the step you last clicked. Copying takes the drums and the lane on screen.")
                 Chip(text: "DELETE SELECTION", tint: .red) { seq.deleteSelection() }.fixedSize().help("Delete the selected hits and notes (Delete key)")
                 Rectangle().fill(Theme.stroke).frame(width: 1, height: 16)
             }
+            Menu {
+                ForEach([(2, "1/8"), (4, "1/4"), (8, "1/2")], id: \.0) { grid, name in
+                    Button("To the nearest \(name)") { seq.quantize(to: grid) }
+                }
+            } label: { MenuChip(text: "QUANTIZE") }
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().spot("seq.quantize")
+                .help("Pull starts onto a coarser grid. With things selected, only those; with nothing selected, every note of the lane on screen.")
+            Chip(text: "ACROSS LANES", on: seq.allLanes, tint: .yellow) { seq.allLanes.toggle() }.fixedSize()
+                .help("On: a selection frame and ⌘A also take the notes of the other lanes (drawn pale), so the parts of several instruments move, stretch and go together")
             Chip(text: "ALL PADS", on: seq.allPads) { seq.allPads.toggle() }.fixedSize()
                 .help("Off: the eight most used drums and any that have hits. On: all sixteen pads.")
             Menu {
@@ -264,7 +282,15 @@ struct SequencerView: View {
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
                 .help("Copy the pattern on screen to another pattern")
             Chip(text: "UNDO") { seq.undo() }.fixedSize().opacity(seq.canUndo ? 1 : 0.4).help("Undo the last change or the last recording pass")
-            Chip(text: "CLEAR PATTERN") { seq.clear() }.fixedSize().help("Empty the pattern on screen (UNDO brings it back)")
+            Menu {
+                Button("The drums") { seq.clearDrums() }
+                Button("This lane: " + (app.instrument(seq.laneInstruments[seq.lane])?.name ?? "SYNTH")) { seq.clearLane() }
+                if seq.laneInstruments.count > 1 { Button("Every note lane") { seq.clearNotes() } }
+                Divider()
+                Button("The whole pattern") { seq.clear() }
+            } label: { MenuChip(text: "CLEAR") }
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().spot("seq.clear")
+                .help("Empty one channel of the pattern on screen, or all of it (UNDO brings it back)")
         }
     }
 
@@ -396,12 +422,16 @@ struct SequencerView: View {
             seq.marquee = rect
             var hits: Set<Int> = [], notes: Set<Int> = []
             for (row, pad) in layout.pads.enumerated() {
-                for step in 0..<layout.steps where seq.drum(pad, step) > 0 && layout.drumRect(row: row, step: step).intersects(rect) {
+                for step in 0..<layout.drumSteps where seq.drum(pad, step) > 0 && layout.drumRect(row: row, step: step).intersects(rect) {
                     hits.insert(Sequencer.key(pad, step))
                 }
             }
             for n in seq.notes[seq.edit] { if let r = layout.noteRect(n), r.intersects(rect) { notes.insert(Sequencer.key(n.note, n.step)) } }
-            seq.select(hits: hits, notes: notes)
+            var others: Set<Int> = []
+            if seq.allLanes {
+                for o in seq.otherNotes(seq.edit) { if let r = layout.noteRect(o.note), r.intersects(rect) { others.insert(Sequencer.key(lane: o.lane, o.note.note, o.note.step)) } }
+            }
+            seq.select(hits: hits, notes: notes, others: others)
         case .none: break
         }
     }
@@ -497,9 +527,11 @@ struct SequencerCanvas: View {
                     }
                 }
                 // What the other lanes play in this pattern, faint, behind the lane being edited.
-                for n in seq.others(seq.edit) {
-                    guard let r = l.noteRect(n) else { continue }
-                    ctx.fill(Path(roundedRect: r.insetBy(dx: 1, dy: 2.5), cornerRadius: 2), with: .color(Color.white.opacity(0.16)))
+                for o in seq.otherNotes(seq.edit) {
+                    guard let r = l.noteRect(o.note) else { continue }
+                    let box = r.insetBy(dx: 1, dy: 2.5)
+                    ctx.fill(Path(roundedRect: box, cornerRadius: 2), with: .color(Color.white.opacity(seq.allLanes ? 0.3 : 0.16)))
+                    if seq.isSelected(lane: o.lane, o.note) { ctx.stroke(Path(roundedRect: box.insetBy(dx: -1, dy: -1), cornerRadius: 3), with: .color(.white), lineWidth: 1.5) }
                 }
                 // The lane's notes coming round again where the grid is longer than the lane: faint.
                 if l.noteSteps < l.steps {
@@ -519,7 +551,8 @@ struct SequencerCanvas: View {
                 for n in seq.notes[seq.edit] {
                     guard let r = l.noteRect(n) else { continue }
                     let box = r.insetBy(dx: 1, dy: 1.5)
-                    ctx.fill(Path(roundedRect: box, cornerRadius: 2.5), with: .color(synth.opacity(0.85)))
+                    // A harder note is drawn fuller.
+                    ctx.fill(Path(roundedRect: box, cornerRadius: 2.5), with: .color(synth.opacity(0.4 + 0.55 * Double(n.vel))))
                     ctx.fill(Path(CGRect(x: box.minX, y: box.minY, width: 2.5, height: box.height)), with: .color(.white.opacity(0.9)))
                     // The right end is the handle that stretches the note.
                     if box.width > 10 { ctx.fill(Path(CGRect(x: box.maxX - 2.5, y: box.minY + 2, width: 1.5, height: box.height - 4)), with: .color(.black.opacity(0.35))) }

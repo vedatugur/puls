@@ -322,89 +322,102 @@ struct TopBar: View {
             .spot("top.logo")
             tempo
             Spacer(minLength: 0)
-            HStack(spacing: 4) {
-                ForEach(app.sceneButtons.indices, id: \.self) { i in
-                    Pad(trigger: app.sceneButtons[i], label: StageModel.sceneNames[i]).frame(width: 46)
+            // Three menus hold what is reached now and then; what is pressed all the time stays a
+            // button (the sequencer, the drawer, the recording). Something that is on and has to be
+            // switched off again shows as a button of its own while it is on.
+            HStack(spacing: 6) {
+                // What plays by itself: the show and the tutorial. While one plays, the key stops it.
+                if app.showButton.isOn || app.tutorialButton.isOn {
+                    Chip(text: app.showButton.isOn ? "■ STOP SHOW" : "■ STOP TUTORIAL", on: true, tint: app.showButton.isOn ? .white : .yellow) {
+                        let playing = app.showButton.isOn ? app.showButton! : app.tutorialButton!
+                        playing.press(); playing.release()
+                    }
+                    .fixedSize().frame(height: 24).help("Stop what is playing by itself")
                 }
-            }
-            .frame(height: 24)
-            HStack(spacing: 4) {
-            HStack(spacing: 2) {
-                Pad(trigger: app.showButton, label: app.showButton.isOn ? "■ SHOW" : "▶ SHOW", tint: .white).frame(width: 82, height: 24)
-                    .help("The app plays a piece by itself: " + app.picked(.show) + ". The arrow beside it picks another show.")
-                pickMenu(.show)
-            }
-            HStack(spacing: 2) {
-                Pad(trigger: app.tutorialButton, label: app.tutorialButton.isOn ? "■ TUTORIAL" : "▶ TUTORIAL", tint: .yellow).frame(width: 84, height: 24)
-                    .help("A tutorial: the app plays and writes on screen what it is doing, with a yellow frame around the control it moves. Now: " + app.picked(.tutorial) + ". The arrow beside it picks another.")
-                pickMenu(.tutorial)
-            }
-            }
-            // The surface: arrange it, add to it, open the drawer and the sequencer.
-            HStack(spacing: 4) {
-            Chip(text: app.layout.arranging ? "✓ DONE" : "ARRANGE", on: app.layout.arranging, tint: .yellow) { app.layout.arranging.toggle() }.fixedSize().frame(height: 24)
-                .spot("top.arrange")
-                .help("Arrange the blocks: while this is on, grab a block anywhere on it and drop it on the edge of another block to put it there, on its middle to make the two change places, or on the rim of the window for a full row or column. Click a block for its menu (zoom, close). Click DONE when finished.")
-            if app.layout.zoomed != nil {
-                Chip(text: "↙ ALL BLOCKS", on: true, tint: .yellow) { app.layout.zoomed = nil }.fixedSize().frame(height: 24)
-                    .help("Puts the zoomed block back to its size; the other blocks return")
-            }
-            Menu {
-                // Blocks that are not on the surface: ones that were closed, and a synth panel or a
-                // keyboard for every instrument, a panel for every input.
-                ForEach(app.layout.closed, id: \.self) { block in Button(block.title) { app.layout.open(block) } }
-                if app.layout.hasStash { Button("The bottom row the sequencer replaced") { app.layout.restoreStash() } }
-                Divider()
-                Button("New instrument with its own keyboard block") {
-                    if let instrument = app.addInstrument() { app.layout.open(.keys(of: instrument.index)) }
-                }.disabled(!app.canAddInstrument)
-                Button("Keyboard block for " + app.instruments[0].name) { app.layout.open(.keys(of: 0)) }.disabled(app.layout.frames[.keys(of: 0)] != nil)
-                Button("New instrument (a synth of its own, in a block of its own)") { app.addInstrument(show: true) }.disabled(!app.canAddInstrument)
-                Button("New input (another microphone or instrument; the input block turns to it)") { app.addInput(show: true) }.disabled(!app.canAddInput)
-                Button("New keypad (sixteen pads that play an instrument)") { app.addKeypad(show: true) }.disabled(app.keypads.count >= AppModel.maxKeypads)
-                if !app.keypads.isEmpty { Button("Remove keypad \(app.keypads.count)") { app.removeLastKeypad() } }
-                Divider()
-                // Saved arrangements of the blocks.
-                Menu("Arrangements") {
-                    savedViews
+                Menu {
+                    Button((app.showButton.isOn ? "■ Stop the show" : "▶ Show: " + app.picked(.show))) { app.showButton.press(); app.showButton.release() }
+                    Button((app.tutorialButton.isOn ? "■ Stop the tutorial" : "▶ Tutorial: " + app.picked(.tutorial))) { app.tutorialButton.press(); app.tutorialButton.release() }
+                    Divider()
+                    Menu("Which show") { picks(.show) }
+                    Menu("Which tutorial") { picks(.tutorial) }
+                    Divider()
+                    Button((app.tutor.captions ? "✓ " : "   ") + "Captions: the text it writes on screen") { app.tutor.captions.toggle() }
+                    Button((app.tutor.pointers ? "✓ " : "   ") + "Pointers: the yellow frame around a control") { app.tutor.pointers.toggle() }
+                } label: { MenuChip(text: "PLAY") }
+                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().frame(height: 24)
+                    .spot("top.play")
+                    .modifier(Placed(key: "t.play", set: { app.showButton.frame = $0; app.tutorialButton.frame = $0 }, clear: {}))
+                    .help("The app plays a piece by itself: a show, or a tutorial that writes on screen what it is doing. Pick which one here; the choice is remembered.")
+                // The stage: its three looks, the controls hidden, a second screen.
+                Menu {
+                    ForEach(app.sceneButtons.indices, id: \.self) { i in
+                        Button((app.sceneButtons[i].isOn ? "✓ " : "   ") + StageModel.sceneNames[i]) { app.sceneButtons[i].press(); app.sceneButtons[i].release() }
+                    }
+                    Divider()
+                    Button("Hide the controls: the stage alone (Tab)") { app.hideUI.press(); app.hideUI.release() }
+                    Button((app.stage.stageWindowOpen ? "✓ " : "   ") + "2nd screen: the stage on another display") { StageWindow.shared.toggle() }
+                } label: { MenuChip(text: "STAGE") }
+                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().frame(height: 24)
+                    .spot("top.stage")
+                    .modifier(Placed(key: "t.stage", set: { f in app.sceneButtons.forEach { $0.frame = f }; app.hideUI.frame = f }, clear: {}))
+                    .help("The look of the stage behind the controls (NEON, FLOW, GEO), the controls hidden so the stage fills the screen, and the stage on a second display")
+                if app.stage.stageWindowOpen {
+                    Chip(text: "2ND ON", on: true, tint: Zone.stage.color) { StageWindow.shared.toggle() }.fixedSize().frame(height: 24)
+                        .help("The stage is on a second screen. Click to close it.")
                 }
-            } label: { MenuChip(text: "+ BLOCK") }
-                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().frame(height: 24)
-                .spot("top.addBlock")
-                .help("Put a block on the surface: one you closed, a synth panel or a keyboard for an instrument, a panel for an input. Also adds a new instrument or input, and keeps your saved arrangements of the blocks.")
-            Chip(text: "☰", on: app.drawerOpen && app.tabsInDrawer, tint: Zone.stage.color) { app.toggleDrawer() }
-                .frame(width: 30, height: 24).spot("top.drawer").accessibilityLabel("Drawer")
-                .help("The library, stage, code, routing, MIDI and settings tabs in a drawer at the right edge: open it when you need it, shut it and the whole surface is for decks, instruments and pads. The first press takes the tabs off the surface.")
-            Chip(text: "SEQ", on: app.seq.open, tint: Zone.pads.color) { app.seq.open.toggle() }
-                .frame(width: 46, height: 24)
-                .help("Sequencer: drum lanes and synth notes on one bar ruler. It opens in place of the bottom row and can be moved and resized like any block. Press again to close it.")
-            }
-            // The session: the stage alone, what is used now and then, and the recording.
-            HStack(spacing: 4) {
-            Pad(trigger: app.hideUI, label: "HIDE").frame(width: 48, height: 24).help("Hide the controls and leave the stage full screen (Tab)")
-            // Things switched on once in a while live in one menu; one that is on shows beside it, to be switched off.
-            if app.midi.learning {
-                Chip(text: "✓ LEARN", on: true, tint: .yellow) { app.midi.learning = false }.fixedSize().frame(height: 24)
-                    .help("MIDI learn is on: click a control, then move a control on your device. Click here when finished.")
-            }
-            if app.stage.stageWindowOpen {
-                Chip(text: "2ND ON", on: true, tint: Zone.stage.color) { StageWindow.shared.toggle() }.fixedSize().frame(height: 24)
-                    .help("The stage is on a second screen. Click to close it.")
-            }
-            Menu {
-                Button((app.midi.learning ? "✓ " : "   ") + "MIDI learn: give a control to your device") {
-                    app.midi.learning.toggle()
-                    if app.midi.learning { app.tab = .midi }
+                // The surface and the session's switches.
+                if app.layout.arranging {
+                    Chip(text: "✓ DONE", on: true, tint: .yellow) { app.layout.arranging = false }.fixedSize().frame(height: 24)
+                        .spot("top.arrange")
+                        .help("Finish arranging the blocks")
                 }
-                Button((app.stage.stageWindowOpen ? "✓ " : "   ") + "2nd screen: the stage on another display") { StageWindow.shared.toggle() }
-                Button((app.link.enabled ? "✓ " : "   ") + "Ableton Link: share the tempo on this network") { app.link.enabled.toggle() }
-            } label: { MenuChip(text: "MORE") }
-                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().frame(height: 24)
-                .spot("top.more")
-                .help("MIDI learn, the second screen and Ableton Link")
-            Pad(trigger: app.record, label: app.recording ? "● REC" : "REC", tint: .red).frame(width: 54, height: 24)
-            Circle().fill(app.audioRunning ? Color.green : Color.red).frame(width: 7, height: 7)
-                .help(app.audioError.isEmpty ? app.audioSummary : app.audioError)
+                if app.layout.zoomed != nil {
+                    Chip(text: "↙ ALL BLOCKS", on: true, tint: .yellow) { app.layout.zoomed = nil }.fixedSize().frame(height: 24)
+                        .help("Puts the zoomed block back to its size; the other blocks return")
+                }
+                if app.midi.learning {
+                    Chip(text: "✓ LEARN", on: true, tint: .yellow) { app.midi.learning = false }.fixedSize().frame(height: 24)
+                        .help("MIDI learn is on: click a control, then move a control on your device. Click here when finished.")
+                }
+                Menu {
+                    Button((app.layout.arranging ? "✓ " : "   ") + "Arrange the blocks: move, swap and resize them") { app.layout.arranging.toggle() }
+                    Menu("Arrangements") { savedViews }
+                    Divider()
+                    // Blocks that are not on the surface: ones that were closed, and a synth panel or a
+                    // keyboard for every instrument, a panel for every input.
+                    ForEach(app.layout.closed, id: \.self) { block in Button(block.title) { app.layout.open(block) } }
+                    if app.layout.hasStash { Button("The bottom row the sequencer replaced") { app.layout.restoreStash() } }
+                    Divider()
+                    Button("New instrument with its own keyboard block") {
+                        if let instrument = app.addInstrument() { app.layout.open(.keys(of: instrument.index)) }
+                    }.disabled(!app.canAddInstrument)
+                    Button("Keyboard block for " + app.instruments[0].name) { app.layout.open(.keys(of: 0)) }.disabled(app.layout.frames[.keys(of: 0)] != nil)
+                    Button("New instrument (a synth of its own, in a block of its own)") { app.addInstrument(show: true) }.disabled(!app.canAddInstrument)
+                    Button("New input (another microphone or instrument; the input block turns to it)") { app.addInput(show: true) }.disabled(!app.canAddInput)
+                    Button("New keypad (sixteen pads that play an instrument)") { app.addKeypad(show: true) }.disabled(app.keypads.count >= AppModel.maxKeypads)
+                    if !app.keypads.isEmpty { Button("Remove keypad \(app.keypads.count)") { app.removeLastKeypad() } }
+                    Divider()
+                    Button((app.midi.learning ? "✓ " : "   ") + "MIDI learn: give a control to your device") {
+                        app.midi.learning.toggle()
+                        if app.midi.learning { app.tab = .midi }
+                    }
+                    Button((app.link.enabled ? "✓ " : "   ") + "Ableton Link: share the tempo on this network") { app.link.enabled.toggle() }
+                } label: { MenuChip(text: "LAYOUT") }
+                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().frame(height: 24)
+                    .spot("top.addBlock").spot("top.more").spot(app.layout.arranging ? "top.layout" : "top.arrange")
+                    .help("Arrange the blocks, put a block on the surface (one you closed, a new instrument, an input, a keypad), keep and recall arrangements; also MIDI learn and Ableton Link")
+            }
+            // What is pressed all the time.
+            HStack(spacing: 4) {
+                Chip(text: "SEQ", on: app.seq.open, tint: Zone.pads.color) { app.seq.open.toggle() }
+                    .frame(width: 46, height: 24)
+                    .help("Sequencer: the channels of a pattern on one bar ruler. It opens in place of the bottom row and can be moved and resized like any block. Press again to close it.")
+                Chip(text: "☰", on: app.drawerOpen && app.tabsInDrawer, tint: Zone.stage.color) { app.toggleDrawer() }
+                    .frame(width: 30, height: 24).spot("top.drawer").accessibilityLabel("Drawer")
+                    .help("The library, stage, code, routing, MIDI and settings tabs in a drawer at the right edge: open it when you need it, shut it and the whole surface is for decks, instruments and pads.")
+                Pad(trigger: app.record, label: app.recording ? "● REC" : "REC", tint: .red).frame(width: 54, height: 24)
+                Circle().fill(app.audioRunning ? Color.green : Color.red).frame(width: 7, height: 7)
+                    .help(app.audioError.isEmpty ? app.audioSummary : app.audioError)
             }
         }
         .padding(.horizontal, 10)
@@ -730,22 +743,13 @@ enum BlockMenu {
 }
 
 extension TopBar {
-    /// The menu beside SHOW and TUTORIAL: which one a click starts, and whether the text and the yellow frame are drawn.
-    func pickMenu(_ kind: ScriptKind) -> some View {
+    /// The shows or the tutorials there are, the picked one ticked.
+    @ViewBuilder func picks(_ kind: ScriptKind) -> some View {
         let app = AppModel.shared
         let picked = app.picked(kind)
-        return Menu {
-            ForEach(app.scripts.list(kind), id: \.self) { name in
-                Button((name == picked ? "✓ " : "   ") + name) { app.pick(name) }
-            }
-            Divider()
-            Button((app.tutor.captions ? "✓ " : "   ") + "Captions: the text it writes on screen") { app.tutor.captions.toggle() }
-            Button((app.tutor.pointers ? "✓ " : "   ") + "Pointers: the yellow frame around a control") { app.tutor.pointers.toggle() }
-        } label: { MenuChip(text: "") }
-            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().frame(height: 24)
-            .help(kind == .show ? "Pick which show the SHOW button plays; it is remembered. Captions and Pointers switch the text and the yellow frame off for an audience."
-                                : "Pick which tutorial the TUTORIAL button plays; it is remembered. Captions and Pointers switch its text and its yellow frame on and off.")
-            .spot(kind == .show ? "show.pick" : "tutorial.pick")
+        ForEach(app.scripts.list(kind), id: \.self) { name in
+            Button((name == picked ? "✓ " : "   ") + name) { app.pick(name) }
+        }
     }
 }
 

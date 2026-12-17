@@ -133,6 +133,14 @@ Gitar ya da vokal için: girişin kartındaki ve sequencer'daki kanalındaki **�
 - Girişin `input.loop` düğmesi MIDI'ye öğretilebilir (pedal için).
 - **GERİ AL** son değişikliği ya da son kayıt turunu geri alır (⌘Z).
 - **ÇİZ** aracında bir notayı gövdesinden tutup taşır, sağ ucundan tutup uzatır ya da kısaltırsın.
+- **QUANTIZE** başlangıçları daha kaba bir ızgaraya çeker (en yakın 1/8, 1/4, 1/2). Seçim varsa yalnızca
+  seçilenleri, yoksa ekrandaki şeridin bütün notalarını.
+- **SOFTER / HARDER** seçilenlerin şiddetini değiştirir; sert nota daha dolu çizilir.
+- **ACROSS LANES** açıkken çerçeve ve ⌘A öteki şeritlerin (soluk çizilen) notalarını da alır: birkaç
+  enstrümanın partisi birlikte taşınır, uzar, hizalanır, silinir. Kopyalama ve çoğaltma yalnızca davulu ve
+  ekrandaki şeridi alır.
+- **LANES** menüsünde "Copy this lane's notes to": aynı çizgiyi başka bir enstrümanın şeridine koyar.
+- **CLEAR** menüsü tek kanalı boşaltır: yalnızca davul, yalnızca bu şerit, bütün nota şeritleri ya da hepsi.
 - **SEÇ** aracında sürükleyerek çerçeve içine alır ya da tek tek tıklarsın (Shift ekler; ⌘A hepsi).
   Seçilenler birlikte taşınır (sürükle ya da ok tuşları; Shift ile bir vuruş, yukarı ve aşağı notaları
   inceltir ve kalınlaştırır), **UZAT / KISALT** ile boyları değişir, **ÇOĞALT** (⌘D) hemen ardına bir kez
@@ -248,9 +256,12 @@ davulu çalar ve MIDI LEARN ile bir kontrol cihazı pad'ine bağlanır.
 **Enstrüman blokları.** Eklenen her enstrüman kendi küçük bloğunda açılır: sesi, out'u, dört düğmesi,
 **TAKE KEYS**, **TAKE PADS** ve büyük synth panelini ona çeviren **⤢ OPEN**.
 
-**Üst çubuk.** Solda logo ve tempo; sonra dört grup: sahne (NEON, FLOW, GEO), kendi çalanlar (SHOW,
-TUTORIAL), yüzey (ARRANGE, + BLOCK, ☰, SEQ) ve oturum (HIDE, MORE, REC). Kayıtlı düzenler **+ BLOCK**
-menüsünde, MIDI learn, ikinci ekran ve Ableton Link **MORE** menüsündedir; açık olan yanında görünür.
+**Üst çubuk.** Solda ad ve tempo; sağda üç menü ve üç düğme. **PLAY**: gösteri ve tutorial (hangisinin
+çalacağı, yazılar ve sarı çerçeve); biri çalarken yanında **■ STOP** düğmesi çıkar. **STAGE**: sahnenin
+görünüşü (NEON, FLOW, GEO), kontrolleri gizleme (Tab) ve ikinci ekran. **LAYOUT**: blokları düzenleme
+(ARRANGE), yüzeye blok ekleme, kayıtlı düzenler, MIDI learn ve Ableton Link. Düğme olarak kalanlar hep
+basılanlardır: **SEQ**, **☰** (çekmece) ve **REC**. Açık kalan bir şey (düzenleme, MIDI learn, ikinci ekran)
+kapatılabilsin diye menünün yanında düğme olarak görünür.
 Synth panelindeki **PIANO** düğmesi piyano klavyesini kaldırır ya da geri getirir.
 
 **Bara kaç vuruş.** Pad'de **REPEAT**'in değeri vuruş sayısıdır: 1/bar, 2/bar, 4/bar, 8/bar, 16/bar, 32/bar.

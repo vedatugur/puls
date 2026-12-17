@@ -399,16 +399,28 @@ final class Sequencer {
     @ObservationIgnored var cursor = 0
     @ObservationIgnored private var clipboard: (hits: [(pad: Int, step: Int, vel: UInt8)], notes: [SeqNote])?
 
+    /// Notes picked in lanes other than the one on screen (only while ACROSS LANES is on).
+    @ObservationIgnored private(set) var selectedOthers: Set<Int> = []
+    /// On: a frame, ⌘A and what is done to the selection reach the notes of every lane, not only the one on screen.
+    var allLanes = false { didSet { if !allLanes, !selectedOthers.isEmpty { select(hits: selectedHits, notes: selectedNotes) } } }
+
     static func key(_ row: Int, _ step: Int) -> Int { row * 1000 + step }
+    static func key(lane: Int, _ note: Int, _ step: Int) -> Int { lane * 10_000_000 + note * 1000 + step }
+    func isSelected(lane i: Int, _ n: SeqNote) -> Bool { selectedOthers.contains(Sequencer.key(lane: i, n.note, n.step)) }
+    /// The notes of the lanes that are not on screen, each with its lane.
+    func otherNotes(_ pattern: Int) -> [(lane: Int, note: SeqNote)] {
+        store.indices.filter { $0 != lane }.flatMap { i in store[i].notes[pattern].map { (i, $0) } }
+    }
     func isSelected(hit pad: Int, _ step: Int) -> Bool { selectedHits.contains(Sequencer.key(pad, step)) }
     func isSelected(_ n: SeqNote) -> Bool { selectedNotes.contains(Sequencer.key(n.note, n.step)) }
     var hasSelection: Bool { selectionCount > 0 }
     var canPaste: Bool { clipboard != nil }
 
-    func select(hits: Set<Int>, notes: Set<Int>) {
+    func select(hits: Set<Int>, notes: Set<Int>, others: Set<Int> = []) {
         selectedHits = hits
         selectedNotes = notes
-        let count = hits.count + notes.count
+        selectedOthers = others
+        let count = hits.count + notes.count + others.count
         if count != selectionCount { selectionCount = count }
     }
 
@@ -417,18 +429,19 @@ final class Sequencer {
     func selectAll() {
         var hits: Set<Int> = []
         for pad in 0..<DrumMachine.padCount { for step in 0..<steps(edit) where drum(pad, step) > 0 { hits.insert(Sequencer.key(pad, step)) } }
-        select(hits: hits, notes: Set(notes[edit].map { Sequencer.key($0.note, $0.step) }))
+        select(hits: hits, notes: Set(notes[edit].map { Sequencer.key($0.note, $0.step) }),
+               others: allLanes ? Set(otherNotes(edit).map { Sequencer.key(lane: $0.lane, $0.note.note, $0.note.step) }) : [])
     }
 
     /// Adds one thing to the selection, or with `only` makes it the whole selection.
     func pick(hit pad: Int, _ step: Int, only: Bool) {
         let k = Sequencer.key(pad, step)
-        select(hits: only ? [k] : selectedHits.union([k]), notes: only ? [] : selectedNotes)
+        select(hits: only ? [k] : selectedHits.union([k]), notes: only ? [] : selectedNotes, others: only ? [] : selectedOthers)
     }
 
     func pick(note: SeqNote, only: Bool) {
         let k = Sequencer.key(note.note, note.step)
-        select(hits: only ? [] : selectedHits, notes: only ? [k] : selectedNotes.union([k]))
+        select(hits: only ? [] : selectedHits, notes: only ? [k] : selectedNotes.union([k]), others: only ? [] : selectedOthers)
     }
 
     /// Moves everything selected by a number of steps, and the notes by a number of semitones. The
@@ -438,12 +451,15 @@ final class Sequencer {
         guard hasSelection, dx != 0 || dy != 0 else { return false }
         let hits = selectedHits.map { (pad: $0 / 1000, step: $0 % 1000) }
         let picked = notes[edit].filter { isSelected($0) }
-        // Hits stay within the drums' length and notes within their lane's: the shorter one rules.
-        let length = min(hits.isEmpty ? Int.max : steps(edit), picked.isEmpty ? Int.max : noteSteps(edit))
-        let lows = hits.map(\.step) + picked.map(\.step), highs = hits.map(\.step) + picked.map(\.step)
+        // The notes picked in the other lanes, lane by lane.
+        let elsewhere = store.indices.filter { $0 != lane }.map { i in (lane: i, notes: store[i].notes[edit].filter { isSelected(lane: i, $0) }) }.filter { !$0.notes.isEmpty }
+        // Hits stay within the drums' length and notes within their lane's: the shortest one rules.
+        let length = ([hits.isEmpty ? Int.max : steps(edit), picked.isEmpty ? Int.max : noteSteps(edit)] + elsewhere.map { steps(lane: $0.lane, edit) }).min() ?? Int.max
+        let every = picked + elsewhere.flatMap(\.notes)
+        let lows = hits.map(\.step) + every.map(\.step), highs = hits.map(\.step) + every.map(\.step)
         guard let lowest = lows.min(), let highest = highs.max() else { return false }
         let dx = max(-lowest, min(length - 1 - highest, dx))
-        let dy = picked.isEmpty ? 0 : max(-(picked.map(\.note).min() ?? 0), min(127 - (picked.map(\.note).max() ?? 127), dy))
+        let dy = every.isEmpty ? 0 : max(-(every.map(\.note).min() ?? 0), min(127 - (every.map(\.note).max() ?? 127), dy))
         guard dx != 0 || dy != 0 else { return false }
         // Drum hits: lift them all, then put them down, so they can pass through each other.
         let lifted = hits.map { (pad: $0.pad, step: $0.step, vel: drum($0.pad, $0.step)) }
@@ -459,7 +475,20 @@ final class Sequencer {
             moved.append(n)
         }
         notes[edit] = rest + moved
-        select(hits: Set(lifted.map { Sequencer.key($0.pad, $0.step + dx) }), notes: Set(moved.map { Sequencer.key($0.note, $0.step) }))
+        var others: Set<Int> = []
+        for group in elsewhere {
+            var stay = store[group.lane].notes[edit].filter { !isSelected(lane: group.lane, $0) }
+            var went: [SeqNote] = []
+            for var n in group.notes {
+                n.step += dx; n.note += dy
+                n.length = min(n.length, steps(lane: group.lane, edit) - n.step)
+                stay.removeAll { $0.note == n.note && $0.step == n.step }
+                went.append(n)
+                others.insert(Sequencer.key(lane: group.lane, n.note, n.step))
+            }
+            store[group.lane].notes[edit] = stay + went
+        }
+        select(hits: Set(lifted.map { Sequencer.key($0.pad, $0.step + dx) }), notes: Set(moved.map { Sequencer.key($0.note, $0.step) }), others: others)
         app.pads.gridVersion += 1
         app.saveSoon()
         return true
@@ -470,6 +499,7 @@ final class Sequencer {
         pushUndo()
         for k in selectedHits { drums.setStep(edit, k / 1000, k % 1000, 0) }
         notes[edit].removeAll { isSelected($0) }
+        for i in store.indices where i != lane { store[i].notes[edit].removeAll { isSelected(lane: i, $0) } }
         clearSelection()
         app.pads.gridVersion += 1
         app.saveSoon()
@@ -477,12 +507,110 @@ final class Sequencer {
 
     /// Makes the selected notes longer or shorter by a number of steps.
     func stretchSelection(_ d: Int) {
-        guard !selectedNotes.isEmpty, d != 0 else { return }
+        guard !selectedNotes.isEmpty || !selectedOthers.isEmpty, d != 0 else { return }
         pushUndo()
         let length = noteSteps(edit)
         for i in notes[edit].indices where isSelected(notes[edit][i]) {
             notes[edit][i].length = max(1, min(length - notes[edit][i].step, notes[edit][i].length + d))
         }
+        for l in store.indices where l != lane {
+            let own = steps(lane: l, edit)
+            for i in store[l].notes[edit].indices where isSelected(lane: l, store[l].notes[edit][i]) {
+                store[l].notes[edit][i].length = max(1, min(own - store[l].notes[edit][i].step, store[l].notes[edit][i].length + d))
+            }
+        }
+        app.pads.gridVersion += 1
+        app.saveSoon()
+    }
+
+    /// Pulls things onto a coarser grid (`grid` sixteenths: 2 is 1/8, 4 is 1/4, 8 is 1/2): each start goes
+    /// to the nearest line. With something picked, only that; with nothing picked, the lane on screen.
+    func quantize(to grid: Int) {
+        guard [2, 4, 8, 16].contains(grid) else { return }
+        pushUndo()
+        func snap(_ step: Int, _ length: Int) -> Int {
+            let s = Int((Double(step) / Double(grid)).rounded()) * grid
+            return s >= length ? max(0, length - grid) : s
+        }
+        let whole = !hasSelection
+        var hits: Set<Int> = [], keys: Set<Int> = [], others: Set<Int> = []
+        // Drum hits: only when picked. Two that land on one step leave the harder one.
+        let lifted = selectedHits.map { (pad: $0 / 1000, step: $0 % 1000, vel: drum($0 / 1000, $0 % 1000)) }
+        for h in lifted { drums.setStep(edit, h.pad, h.step, 0) }
+        for h in lifted {
+            let to = snap(h.step, steps(edit))
+            drums.setStep(edit, h.pad, to, max(h.vel, drums.step(edit, h.pad, to)))
+            hits.insert(Sequencer.key(h.pad, to))
+        }
+        for l in store.indices {
+            let own = steps(lane: l, edit)
+            var kept: [SeqNote] = [], moved: [SeqNote] = []
+            for n in store[l].notes[edit] {
+                let chosen = l == lane ? (whole || isSelected(n)) : isSelected(lane: l, n)
+                if chosen { var m = n; m.step = snap(n.step, own); m.length = min(m.length, own - m.step); moved.append(m) } else { kept.append(n) }
+            }
+            guard !moved.isEmpty else { continue }
+            for m in moved { kept.removeAll { $0.note == m.note && $0.step == m.step } }
+            var seen: Set<Int> = []
+            for m in moved where seen.insert(Sequencer.key(m.note, m.step)).inserted {
+                kept.append(m)
+                if !whole { if l == lane { keys.insert(Sequencer.key(m.note, m.step)) } else { others.insert(Sequencer.key(lane: l, m.note, m.step)) } }
+            }
+            store[l].notes[edit] = kept
+        }
+        select(hits: hits, notes: keys, others: others)
+        app.pads.gridVersion += 1
+        app.saveSoon()
+    }
+
+    /// Makes what is picked softer or harder (with nothing picked, the notes of the lane on screen).
+    func nudgeVelocity(_ d: Float) {
+        guard d != 0 else { return }
+        pushUndo()
+        let whole = !hasSelection
+        for k in selectedHits {
+            let v = Int(drum(k / 1000, k % 1000))
+            if v > 0 { drums.setStep(edit, k / 1000, k % 1000, UInt8(max(30, min(127, v + Int((d * 127).rounded()))))) }
+        }
+        for l in store.indices {
+            for i in store[l].notes[edit].indices {
+                let n = store[l].notes[edit][i]
+                if l == lane ? (whole || isSelected(n)) : isSelected(lane: l, n) { store[l].notes[edit][i].vel = max(0.15, min(1, n.vel + d)) }
+            }
+        }
+        app.pads.gridVersion += 1
+        app.saveSoon()
+    }
+
+    /// Copies the notes of the lane on screen, in this pattern, into another lane: the same line on
+    /// another instrument. What that lane held in this pattern is replaced; notes past its length are left out.
+    func copyLane(to target: Int) {
+        guard target >= 0, target < store.count, target != lane else { return }
+        pushUndo()
+        let own = steps(lane: target, edit)
+        store[target].notes[edit] = store[lane].notes[edit].filter { $0.step < own }.map { var n = $0; n.length = min(n.length, own - n.step); return n }
+        app.pads.gridVersion += 1
+        app.saveSoon()
+    }
+
+    /// Empties the drums of the pattern on screen and leaves the notes.
+    func clearDrums() {
+        pushUndo()
+        for pad in 0..<DrumMachine.padCount { for s in 0..<DrumMachine.maxSteps { drums.setStep(edit, pad, s, 0) } }
+        clearSelection()
+        app.pads.gridVersion += 1
+        app.saveSoon()
+    }
+
+    /// Empties one lane (the one on screen when none is named) in the pattern on screen.
+    func clearLane(_ index: Int? = nil) {
+        let i = index ?? lane
+        guard i >= 0, i < store.count else { return }
+        pushUndo()
+        store[i].notes[edit] = []
+        engine(store[i].instrument).allNotesOff()
+        clearSelection()
+        app.pads.gridVersion += 1
         app.saveSoon()
     }
 

@@ -1715,8 +1715,11 @@ enum UITest {
             check("show ve öğretici listeleri bulunur", shows.first == DefaultScripts.showName && shows.contains(DefaultScripts.psyName)
                   && tutorials.first == DefaultScripts.tutorialName && tutorials.contains(DefaultScripts.blocksTourName) && !tutorials.contains("example-pattern"),
                   "show: \(shows.joined(separator: ", ")); öğretici: \(tutorials.joined(separator: ", "))")
-            check("seçim menüleri ekranda", (Spots.shared.frames["show.pick"]?.width ?? 0) > 0 && (Spots.shared.frames["tutorial.pick"]?.width ?? 0) > 0,
-                  "show menüsü \(Int(Spots.shared.frames["show.pick"]?.width ?? 0)) pt, öğretici menüsü \(Int(Spots.shared.frames["tutorial.pick"]?.width ?? 0)) pt")
+            let menus = ["top.play", "top.stage", "top.addBlock", "top.drawer", "top.logo"].map { Spots.shared.frames[$0] ?? .zero }
+            // The three menus stand left to right after the name, none on top of another, and the bar has room to spare.
+            let inOrder = zip(menus[..<3], menus[1...3]).allSatisfy { $0.maxX <= $1.minX + 1 } && menus[4].maxX < menus[0].minX
+            check("üst çubuk: PLAY, STAGE, LAYOUT menüleri ve çekmece ekranda, üst üste binmeden", menus.allSatisfy { $0.width > 0 } && inOrder,
+                  "PLAY \(Int(menus[0].width)) pt, STAGE \(Int(menus[1].width)) pt, LAYOUT \(Int(menus[2].width)) pt, logo ile menüler arası \(Int(menus[0].minX - menus[4].maxX)) pt")
             app.tutor.captions = true; app.tutor.pointers = true
             app.pick(DefaultScripts.blocksTourName)
         }

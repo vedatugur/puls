@@ -517,6 +517,63 @@ enum SelfTest {
             let deleted = drums.step(0, 0, 20) == 0 && drums.step(0, 0, 24) == 0 && seq.notes[0].count == 4 && !seq.hasSelection && drums.step(0, 0, 8) > 0
             check("sequencer selection", picked == 4 && moved && stopped && doubled && stretched && pasted && deleted,
                   "seçili \(picked), taşıma \(moved), kenarda durma \(stopped), çoğaltma \(doubled), uzatma \(stretched), yapıştırma \(pasted), silme \(deleted)")
+            // Across lanes, quantize, softer and harder, lane to lane, and clearing by channel.
+            seq.state = SeqState()
+            seq.setBars(2)
+            seq.addNote(note: 45, step: 3, length: 2); seq.addNote(note: 48, step: 6, length: 1)
+            if let other = app.addInstrument(name: "SEL") {
+                seq.addLane(instrument: other.index)
+                seq.addNote(note: 60, step: 1, length: 2)
+                seq.selectLane(0)
+                seq.selectAll()
+                let alone = seq.selectionCount == 2
+                seq.allLanes = true
+                seq.selectAll()
+                let together = seq.selectionCount == 3
+                seq.moveSelection(steps: 2, semitones: 1)
+                func mine() -> [SeqNote] { seq.notes[0].sorted { $0.step < $1.step } }
+                func theirs() -> [SeqNote] { seq.others(0) }
+                let carried = mine().map(\.step) == [5, 8] && mine().map(\.note) == [46, 49] && theirs().first?.step == 3 && theirs().first?.note == 61 && seq.selectionCount == 3
+                seq.stretchSelection(1)
+                let longer = mine().map(\.length) == [3, 2] && theirs().first?.length == 3
+                seq.quantize(to: 4)
+                let snapped = mine().map(\.step) == [4, 8] && theirs().first?.step == 4 && seq.selectionCount == 3
+                seq.nudgeVelocity(-0.12)
+                let softer = mine().allSatisfy { abs($0.vel - 0.73) < 0.001 } && abs((theirs().first?.vel ?? 0) - 0.73) < 0.001
+                seq.deleteSelection()
+                let gone = mine().isEmpty && theirs().isEmpty
+                seq.undo()
+                let back = mine().count == 2 && theirs().count == 1
+                check("sequencer selection across lanes", alone && together && carried && longer && snapped && softer && gone && back,
+                      "tek şerit \(alone), birlikte \(together), taşıma \(carried), uzatma \(longer), hizalama \(snapped), yumuşatma \(softer), silme \(gone), geri alma \(back)")
+                // Nothing picked: quantize takes the lane on screen and leaves the other.
+                seq.allLanes = false
+                seq.clearSelection()
+                seq.state = SeqState(); seq.setBars(2)
+                seq.addNote(note: 45, step: 3, length: 2); seq.addNote(note: 47, step: 13, length: 2)
+                seq.addLane(instrument: other.index); seq.addNote(note: 60, step: 3, length: 2); seq.selectLane(0)
+                seq.quantize(to: 8)
+                let lane = mine().map(\.step) == [0, 16] && theirs().first?.step == 3
+                // A drum hit, picked: onto the line, and harder.
+                seq.setDrum(0, 3, 100); seq.setDrum(0, 5, 110)
+                seq.pick(hit: 0, 3, only: true); seq.pick(hit: 0, 5, only: false)
+                seq.quantize(to: 4)
+                seq.nudgeVelocity(0.12)
+                let hit = drums.step(0, 0, 3) == 0 && drums.step(0, 0, 5) == 0 && drums.step(0, 0, 4) == 125 && seq.selectionCount == 1
+                check("sequencer quantize", lane && hit, "ekrandaki şerit \(lane), davul vuruşu \(hit) (adım 5 şiddet \(drums.step(0, 0, 4)))")
+                // The same line on another instrument; then each channel emptied by itself.
+                seq.copyLane(to: 1)
+                let copied = theirs().map(\.step).sorted() == [0, 16] && theirs().map(\.note).sorted() == [45, 47]
+                seq.clearDrums()
+                let drumsGone = drums.step(0, 0, 4) == 0 && mine().count == 2 && theirs().count == 2
+                seq.clearLane()
+                let laneGone = mine().isEmpty && theirs().count == 2
+                seq.undo(); seq.undo()
+                check("sequencer lane copy and clearing by channel", copied && drumsGone && laneGone && drums.step(0, 0, 4) == 125 && mine().count == 2,
+                      "kopya \(copied), yalnız davul \(drumsGone), yalnız şerit \(laneGone)")
+                seq.state = SeqState()
+                app.removeInstrument(other.index)
+            }
             seq.state = SeqState()
             advance(beats: 1)
         }

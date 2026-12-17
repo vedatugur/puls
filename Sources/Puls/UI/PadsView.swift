@@ -53,12 +53,13 @@ struct PadsView: View {
                 if pads.mode == .notes {
                     // On an instrument the line is its key: the root note and the scale, each a key of its
                     // own that says what it is set to, and the four kept moments beside them.
-                    HStack(spacing: 4) {
-                        PadKey()
-                        Spacer(minLength: 0)
-                        PadSnaps()
+                    // In a narrow block the line is drawn short (no step keys, no titles, no KEEP menu), so
+                    // it never asks for more width than the block has and pushes the pads over the next block.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 4) { PadKey(); Spacer(minLength: 0); PadSnaps() }
+                        HStack(spacing: 4) { PadKey(compact: true); Spacer(minLength: 0); PadSnaps(keep: false) }
                     }
-                    .frame(height: 22)
+                    .boxed().frame(height: 22)
                     .help(pads.mode.hint)
                 } else {
                     HStack(spacing: 3) {
@@ -645,21 +646,25 @@ struct TouchStrip: View {
 /// The root steps a semitone with its arrows; both open a list on a click.
 struct PadKey: View {
     @Environment(AppModel.self) private var app
+    /// The short form for a narrow block: the two values alone, the scale's name drawn smaller if it is long.
+    var compact = false
 
     private func face(_ title: String, _ value: String) -> some View {
         HStack(spacing: 4) {
-            Text(title).font(Theme.label(8)).foregroundStyle(Theme.faint)
-            Text(value + " ▾").font(Theme.label(10.5)).foregroundStyle(Theme.text).lineLimit(1).minimumScaleFactor(0.7)
+            if !compact { Text(title).font(Theme.label(8)).foregroundStyle(Theme.faint) }
+            Text(value + " ▾").font(Theme.label(10.5)).foregroundStyle(Theme.text).lineLimit(1).minimumScaleFactor(compact ? 0.5 : 0.7)
         }
-        .padding(.horizontal, 6).frame(maxHeight: .infinity)
+        .padding(.horizontal, compact ? 4 : 6).frame(maxWidth: compact ? 104 : nil, maxHeight: .infinity)
         .background(KeyFace()).contentShape(Rectangle())
     }
 
     var body: some View {
         let pads = app.pads
         HStack(spacing: 3) {
-            Chip(text: "‹") { pads.noteRoot = max(0, pads.noteRoot - 1); app.saveSoon() }.frame(width: 16)
-                .help("The key a semitone down")
+            if !compact {
+                Chip(text: "‹") { pads.noteRoot = max(0, pads.noteRoot - 1); app.saveSoon() }.frame(width: 16)
+                    .help("The key a semitone down")
+            }
             Menu {
                 ForEach(0..<12, id: \.self) { n in
                     Button(((pads.noteRoot % 12) == n ? "✓ " : "   ") + PadsModel.noteNames[n]) { pads.noteRoot = pads.noteRoot / 12 * 12 + n; app.saveSoon() }
@@ -667,8 +672,10 @@ struct PadKey: View {
             } label: { face("KEY", PadsModel.noteNames[pads.noteRoot % 12]) }
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize(horizontal: true, vertical: false).spot("pads.root")
                 .help("The root note: the scale starts here, and the white pads are this note in every octave")
-            Chip(text: "›") { pads.noteRoot = min(108, pads.noteRoot + 1); app.saveSoon() }.frame(width: 16)
-                .help("The key a semitone up")
+            if !compact {
+                Chip(text: "›") { pads.noteRoot = min(108, pads.noteRoot + 1); app.saveSoon() }.frame(width: 16)
+                    .help("The key a semitone up")
+            }
             Menu {
                 ForEach(PadsModel.scales.indices, id: \.self) { i in
                     Button((pads.noteScale == i ? "✓ " : "   ") + PadsModel.scales[i].name) { pads.noteScale = i; app.saveSoon() }
@@ -703,6 +710,8 @@ struct PadPatterns: View {
 /// full place goes to it; on an empty one, keeps what is playing now there.
 struct PadSnaps: View {
     @Environment(AppModel.self) private var app
+    /// The KEEP menu beside the four places; a narrow block leaves it out (a right-click on a place does the same).
+    var keep = true
 
     var body: some View {
         let pads = app.pads
@@ -719,13 +728,15 @@ struct PadSnaps: View {
                     .help(full ? "Go to moment \(i + 1): its notes and the way they were played come back at once. Right-click to keep the present one here instead."
                                : "Empty. Press to keep what the pads are doing now on this instrument: the held notes, repeat, sequence, gate, key.")
             }
-            Menu {
-                ForEach(0..<PadsModel.snapCount, id: \.self) { i in Button("Keep what is playing now in \(i + 1)") { pads.saveSnap(i) } }
-                Divider()
-                ForEach(0..<PadsModel.snapCount, id: \.self) { i in Button("Empty \(i + 1)") { pads.clearSnap(i) }.disabled(!pads.hasSnap(i)) }
-            } label: { MenuChip(text: "KEEP") }
-                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-                .help("Keep what the pads are doing now in one of the four places, or empty a place")
+            if keep {
+                Menu {
+                    ForEach(0..<PadsModel.snapCount, id: \.self) { i in Button("Keep what is playing now in \(i + 1)") { pads.saveSnap(i) } }
+                    Divider()
+                    ForEach(0..<PadsModel.snapCount, id: \.self) { i in Button("Empty \(i + 1)") { pads.clearSnap(i) }.disabled(!pads.hasSnap(i)) }
+                } label: { MenuChip(text: "KEEP") }
+                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                    .help("Keep what the pads are doing now in one of the four places, or empty a place")
+            }
         }
         .spot("pads.snaps")
     }

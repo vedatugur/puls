@@ -388,7 +388,7 @@ enum DefaultScripts {
     ramp('fx2.slot2.amount', 132, 148, 0, 0.8);
     cap(133, "FX 2 is on Deck B. GATER chops the sound in time with the beat.", 'fx2.slot2.amount', 10);
     cap(145, "The FX1-FX4 buttons under each channel send that channel to that effect unit.", 'mixer.b.fx2', 8);
-    cap(153, "Every block can be moved by the six dots at its top left, and resized by the line between two blocks. + BLOCK adds more.", 'mixer', 7);
+    cap(153, "Every block can be moved by the six dots at its top left, and resized by the line between two blocks. The LAYOUT menu adds more.", 'mixer', 7);
     ramp('mixer.a.filter', 152, 159.6, 0.5, 0.74);
     ramp('mixer.a.fader', 152, 159.6, 0.86, 0.7);
     ramp('synth.cutoff', 152, 159.6, 0.6, 0.82);
@@ -988,15 +988,15 @@ enum DefaultScripts {
 
     // 1 · BLOCKS
     chapter(0, '1 · Blocks');
-    cap(0.5, "Everything on screen is a block: the decks, the mixer, the pads, the synth. ARRANGE lets you move them.", 'top.arrange', 9);
+    cap(0.5, "Everything on screen is a block: the decks, the mixer, the pads, the synth. Arrange the blocks, in the LAYOUT menu, lets you move them.", 'top.arrange', 9);
     at(4, () => desk.arrange(true));
-    cap(10, "While ARRANGE is on, take a block anywhere on it and drop it on the edge of another block to put it there, or on its middle to make the two change places.", 'mixer', 11);
+    cap(10, "While arranging is on, take a block anywhere on it and drop it on the edge of another block to put it there, or on its middle to make the two change places.", 'mixer', 11);
     cap(22, "The line between two blocks can be dragged: one gets bigger, the other smaller. Click DONE when you are finished.", 'top.arrange', 9);
     at(31, () => desk.arrange(false));
 
     // 2 · INSTRUMENTS
     chapter(32, '2 · Instruments');
-    cap(32.5, "+ BLOCK puts more blocks on the surface: one you closed, a new instrument, an input, a keypad.", 'top.addBlock', 10);
+    cap(32.5, "The LAYOUT menu puts more blocks on the surface: one you closed, a new instrument, an input, a keypad.", 'top.addBlock', 10);
     at(43.5, () => {
       lead = inst('TOUR LEAD');
       lead.patch({ mix: 0.4, detune: 0.15, sub: 0.2, reso: 0.3, env: 0.5, key: 0.4, fa: 0.02, fd: 0.4, fs: 0.2, fr: 0.3, aa: 0.02, ad: 0.45, as: 0.5, ar: 0.3 }, ['saw', 'sqr']);
@@ -1026,8 +1026,8 @@ enum DefaultScripts {
     at(110, () => { seq.show(false); drums.mode('notes'); });
     cap(111, "The pads' NOTES face turns them into a keyboard for any instrument. Every pad is a note of the scale, so nothing sounds wrong.", 'pads', 10);
     at(122, () => { drums.mode('drum'); desk.keypad(); });
-    cap(123, "A keypad is one more set of sixteen pads with an instrument of its own. + BLOCK adds up to four of them.", 'keypad0', 10);
-    cap(134, "That is the tour. What I added is taken away again now; add your own with + BLOCK and + OUT.", null, 9);
+    cap(123, "A keypad is one more set of sixteen pads with an instrument of its own. The LAYOUT menu adds up to four of them.", 'keypad0', 10);
+    cap(134, "That is the tour. What I added is taken away again now; add your own from the LAYOUT menu and with + OUT.", null, 9);
     at(144, () => { tidy(); done(); });
 
     clock.reset();

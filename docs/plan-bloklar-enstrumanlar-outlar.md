@@ -134,7 +134,7 @@ Soru soramadığım için aldığım kararlar burada; sabah değiştirilebilir.
 - Girişler: ses kartının ilk 8 girişi okunur; en çok 4 giriş şeridi eklenir, her biri bir giriş kanalı,
   bir tür (gitar / bas, vokal, hat) ve bir out seçer. INPUT'u açmak hepsini birlikte açar.
 - Bloklar: SYNTH paneli, KEYS (yalnız klavye) ve INPUT blokları enstrüman ve giriş başına eklenebilir;
-  "+ BLOCK" menüsünden gelir. Bir SYNTH ya da KEYS bloğuna tıklamak bilgisayar klavyesini ve MIDI'yi ona verir.
+  LAYOUT menüsünden gelir. Bir SYNTH ya da KEYS bloğuna tıklamak bilgisayar klavyesini ve MIDI'yi ona verir.
 - Pad'ler: tek keypad bloğu kalır, hedefini seçer (davul kiti ya da bir enstrüman; enstrümanda gam ve kök).
   Birden fazla keypad bloğu bu gece yapılmadıysa aşağıda yazar.
 - Dizi: nota şeritleri birden fazladır, her şerit bir enstrüman seçer.

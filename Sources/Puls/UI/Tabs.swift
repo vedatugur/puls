@@ -586,7 +586,7 @@ struct PluginsPanel: View {
                 Chip(text: "RESCAN") { plugins.scan(fresh: true) }.fixedSize().frame(height: 18).opacity(plugins.scanning ? 0.35 : 1)
                     .help("Finds VST3 plug-ins you have just installed (\(plugins.vst3.count) found; Audio Units: \(plugins.effects.count) effects, \(plugins.instruments.count) instruments). Each plug-in is looked at in a separate helper process; a broken one cannot take Puls down. New Audio Units appear after the app is reopened.")
                 Chip(text: "+ INSTRUMENT") { app.addInstrument(show: true) }.fixedSize().frame(height: 18).opacity(app.canAddInstrument ? 1 : 0.35)
-                    .help("Add an instrument: another Puls synth with settings of its own; its panel comes onto the surface. A plug-in can then take its place. + BLOCK in the top bar brings its panel or a keyboard for it back.")
+                    .help("Add an instrument: another Puls synth with settings of its own; its panel comes onto the surface. A plug-in can then take its place. The LAYOUT menu in the top bar brings its panel or a keyboard for it back.")
             } else if title == "INPUTS" {
                 Chip(text: "+ INPUT") { app.addInput(show: true) }.fixedSize().frame(height: 18).opacity(app.canAddInput ? 1 : 0.35)
                     .help("Add an input: another strip for a microphone or instrument on another input of the sound card, with its own gate, compressor and tone, sent to an out of its own.")

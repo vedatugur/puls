@@ -37,6 +37,10 @@ enum UITest {
             }
             steps.append(again)
         }
+        /// The same place, to a hundredth of a point: two sums of the same shares can differ in their last digit.
+        func near(_ a: CGRect, _ b: CGRect) -> Bool {
+            abs(a.minX - b.minX) < 0.01 && abs(a.minY - b.minY) < 0.01 && abs(a.width - b.width) < 0.01 && abs(a.height - b.height) < 0.01
+        }
         func click(_ p: CGPoint, then: @escaping () -> Void) {
             steps.append { send(.leftMouseDown, p) }
             steps.append { send(.leftMouseUp, p) }
@@ -67,6 +71,12 @@ enum UITest {
             steps.append(again)
         }
         let scale = min(1, window.contentView!.bounds.width / RootView.designWidth)
+        // The test begins from the standard surface with the sequencer shut, whatever the last run of
+        // the sandbox left behind (a copy opened with the sequencer showing keeps it in its arrangement).
+        steps.append { app.seq.open = false }
+        for _ in 0..<6 { steps.append {} }
+        steps.append { app.layout.reset() }
+        for _ in 0..<6 { steps.append {} }
         settle("synth.cutoff")
         // Knobs, by the middle and by the corner of the area meant to take the hand: 51 points up is +0.30.
         for (id, corner) in [("synth.cutoff", false), ("synth.cutoff", true), ("mixer.a.gain", false), ("fx1.slot1.amount", false), ("master.volume", false), ("input.tone", false)] {
@@ -405,8 +415,8 @@ enum UITest {
             steps.append { rowWas = [Block.synth, .pads, .input, .tabs].reduce(CGRect.null) { $0.union(layout.frames[$1] ?? .null) }; app.seq.open = true }
             idle()
             steps.append {
-                sound("dizi alt satırın yerine açılır", layout.frames[.seq] == rowWas && layout.frames[.synth] == nil && layout.hasStash,
-                      "dizi \(Int(layout.frames[.seq]?.width ?? 0))×\(Int(layout.frames[.seq]?.height ?? 0))")
+                sound("dizi alt satırın yerine açılır", near(layout.frames[.seq] ?? .zero, rowWas) && layout.frames[.synth] == nil && layout.hasStash,
+                      "dizi \(Int(layout.frames[.seq]?.width ?? 0))×\(Int(layout.frames[.seq]?.height ?? 0)), alt satır \(Int(rowWas.width))×\(Int(rowWas.height)), synth ekranda: \(layout.frames[.synth] != nil), kenarda satır: \(layout.hasStash), pencere \(Int(window.frame.width))×\(Int(window.frame.height))")
                 layout.restoreStash()
             }
             idle()
@@ -1072,6 +1082,20 @@ enum UITest {
             for _ in 0..<5 { steps.append {} }
             steps.append { pads.recallSnap(3) }
             for _ in 0..<5 { steps.append {} }
+            // The pad block stays inside its own place with the longest scale name on its key: nothing
+            // of it (the key's line, the pads, the strip) lies over the block to its right.
+            var scaleWas = 0
+            steps.append { scaleWas = pads.noteScale; pads.noteScale = 3 }
+            for _ in 0..<6 { steps.append {} }
+            steps.append {
+                let f = Spots.shared.frames
+                let next = f["input"] ?? .zero, parts = ["pads.plays", "pads.root", "pads.scale", "pads.snaps", "pads", "pads.strip"].map { f[$0] ?? .zero }
+                let inside = next.width > 0 && parts.allSatisfy { $0.width > 0 && $0.maxX <= next.minX }
+                check("pad bloğu kendi yerinde kalır: gam satırı, pad'ler ve şerit yandaki bloğun üstüne taşmaz", inside,
+                      "en sağdaki parça \(Int(parts.map(\.maxX).max() ?? 0)), yandaki blok \(Int(next.minX))'da başlıyor; gam düğmesi \(Int(parts[2].width)) pt")
+                pads.noteScale = scaleWas
+            }
+            for _ in 0..<4 { steps.append {} }
             steps.append {
                 let ok = pads.holding(0) && pads.noteRoot == 48 && app.synth.engine.isNoteActive(48)
                 let keys = Spots.shared.frames["pads.snaps"] ?? .zero
@@ -1763,7 +1787,9 @@ enum UITest {
 
         // The sequencer: a click puts a hit, a click on the roll puts a note, a drag makes it longer, a click takes it away.
         let seq = app.seq
-        steps.append { seq.state = SeqState(); seq.open = true }
+        // The roll begins at C2 here, so E2 and F2 (the notes these checks use) are among the six notes
+        // it shows at its smallest: how tall the window is must not decide whether a check can run.
+        steps.append { seq.state = SeqState(); seq.base = 36; seq.open = true }
         for _ in 0..<12 { steps.append {} }
         var grid = SeqLayout(size: .zero, pads: [], rollRows: 13, base: 33, steps: 16)
         func at(_ r: CGRect) -> CGPoint {
@@ -1882,6 +1908,92 @@ enum UITest {
                 check("giriş döngüsü: bar çizgisini bekler, kaydeder, dosyaya yazılır, üstüne bindirilir, boşaltılınca dosyası da gider",
                       armed && recorded && saved && over && done && !input.looper.status(transport: 0).has[slot] && !FileManager.default.fileExists(atPath: file.path),
                       "bekledi: \(armed), kaydetti: \(recorded), dosya ve oturum: \(saved), bindirme: \(over), bitti: \(done)")
+            }
+        }
+        // The menus of the top bar and of the sequencer: a real click opens each, its rows are there, and
+        // the row chosen does its work. The menu that opens says so itself (it is the system's own menu);
+        // the row is then chosen in it and the menu shut, as a hand would.
+        do {
+            var rows: [String: [String]] = [:]
+            var asked = "", wanted = ""
+            var watch: NSObjectProtocol?
+            var again: Set<String> = []
+            func press(_ spot: String, choose: String, onlyIf: @escaping () -> Bool = { true }) {
+                steps.append {
+                    guard onlyIf() else { return }
+                    asked = spot; wanted = choose
+                    guard let f = Spots.shared.frames[spot] else { return }
+                    for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                        number += 1
+                        if let e = NSEvent.mouseEvent(with: type, location: location(CGPoint(x: f.midX, y: f.midY)), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                      windowNumber: window.windowNumber, context: nil, eventNumber: number, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1) {
+                            NSApp.postEvent(e, atStart: false)
+                        }
+                    }
+                }
+                waitUntil(seconds: 3) { rows[spot] != nil }
+                for _ in 0..<5 { steps.append {} }
+            }
+            /// One more click if the first did not open the menu: a click made while the window was busy
+            /// with something else (it had just been asked to draw again) can be dropped.
+            func menuClick(_ spot: String, choose: String) {
+                press(spot, choose: choose)
+                steps.append { if rows[spot] == nil { again.insert(spot) } }
+                press(spot, choose: choose, onlyIf: { again.contains(spot) })
+            }
+            steps.append {
+                watch = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { note in
+                    guard let menu = note.object as? NSMenu, !asked.isEmpty, rows[asked] == nil else { return }
+                    let spot = asked, row = wanted
+                    // A moment later, so the menu has filled itself in; the main queue runs while a menu is open.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                        menu.update()
+                        rows[spot] = menu.items.map(\.title)
+                        if let i = menu.items.firstIndex(where: { $0.title.contains(row) && $0.isEnabled }) { menu.performActionForItem(at: i) }
+                        menu.cancelTrackingWithoutAnimation()
+                    }
+                }
+            }
+            let sceneWas = app.stage.scene, captionsWas = app.tutor.captions
+            var results: [String: Bool] = [:]
+            steps.append { app.layout.arranging = false }
+            menuClick("top.addBlock", choose: "Arrange the blocks")
+            steps.append {
+                let r = rows["top.addBlock"] ?? []
+                results["LAYOUT"] = app.layout.arranging && ["Arrangements", "New keypad", "MIDI learn", "Ableton Link"].allSatisfy { t in r.contains { $0.contains(t) } }
+                app.layout.arranging = false
+            }
+            menuClick("top.stage", choose: StageModel.sceneNames[(sceneWas + 1) % StageModel.sceneNames.count])
+            steps.append {
+                let r = rows["top.stage"] ?? []
+                results["STAGE"] = app.stage.scene == (sceneWas + 1) % StageModel.sceneNames.count && r.contains { $0.contains("Hide the controls") } && r.contains { $0.contains("2nd screen") }
+                app.stage.scene = sceneWas
+            }
+            menuClick("top.play", choose: "Captions")
+            steps.append {
+                let r = rows["top.play"] ?? []
+                results["PLAY"] = app.tutor.captions != captionsWas && ["Show:", "Tutorial:", "Which show", "Which tutorial", "Pointers"].allSatisfy { t in r.contains { $0.contains(t) } }
+                app.tutor.captions = captionsWas
+                // A note off the line and a drum hit, for the sequencer's two menus.
+                seq.state = SeqState(); seq.setBars(1); seq.allLanes = false; seq.clearSelection()
+                seq.addNote(note: 45, step: 3, length: 2)
+                seq.setDrum(0, 4, 100)
+            }
+            for _ in 0..<6 { steps.append {} }
+            menuClick("seq.quantize", choose: "1/4")
+            steps.append {
+                results["QUANTIZE"] = (rows["seq.quantize"] ?? []).count == 3 && seq.notes[0].map(\.step) == [4]
+            }
+            menuClick("seq.clear", choose: "The drums")
+            steps.append {
+                let r = rows["seq.clear"] ?? []
+                results["CLEAR"] = app.pads.drums.step(0, 0, 4) == 0 && seq.notes[0].count == 1 && r.contains { $0.contains("This lane") } && r.contains { $0.contains("The whole pattern") }
+                if let watch { NotificationCenter.default.removeObserver(watch) }
+                asked = ""
+                let missed = ["LAYOUT", "STAGE", "PLAY", "QUANTIZE", "CLEAR"].filter { results[$0] != true }
+                check("menüler gerçek tıklamayla açılır, satırları yerindedir ve seçilen satır işini yapar (PLAY, STAGE, LAYOUT, QUANTIZE, CLEAR)", missed.isEmpty,
+                      missed.isEmpty ? rows.keys.sorted().map { "\($0): \(rows[$0]!.count) satır" }.joined(separator: ", ")
+                                     : "yanıt vermeyen: \(missed.joined(separator: ", ")); açılanlar: \(rows.keys.sorted().joined(separator: ", "))")
             }
         }
         steps.append { seq.state = SeqState(); seq.open = false }

@@ -13,7 +13,7 @@ Ekranın kendisi sahnedir: her düğme, tuş ve ses, arkadaki görsele ışık o
 open build/Puls.app
 ```
 
-Müzik dosyası olmadan denemek için üst çubuktaki **▶ SHOW**'ye bas: uygulama iki dakikalık
+Müzik dosyası olmadan denemek için üst çubuktaki **PLAY** menüsünden **▶ Show**'u seç: uygulama iki dakikalık
 bir melodic techno parçasını kendi deck'leri, synth'i ve efektleriyle çalar; düğmeler ekranda
 kendiliğinden döner. Aynısını açılışta başlatmak için:
 
@@ -21,8 +21,8 @@ kendiliğinden döner. Aynısını açılışta başlatmak için:
 open build/Puls.app --args --show
 ```
 
-SHOW'un yanındaki küçük ok (▾) hangi gösterinin çalacağını seçtirir; seçtiğin hatırlanır ve düz bir
-tıklama (ya da LEARN ile bağladığın MIDI kontrolü / tuş) hep onu başlatır. Hazır gelen gösteriler:
+PLAY menüsündeki **Which show** hangi gösterinin çalacağını seçtirir; seçtiğin hatırlanır ve **▶ Show**
+satırı (ya da LEARN ile bağladığın MIDI kontrolü / tuş) hep onu başlatır. Hazır gelen gösteriler:
 
 | Dosya | Ne |
 | --- | --- |
@@ -84,12 +84,12 @@ Düğmelerde: sürükle, `Shift` ile ince ayar, çift tıkla varsayılana dön.
 
 ## Öğretici
 
-Üst çubuktaki **▶ TUTORIAL** dört dakikalık bir parçayı kendi kendine çalar ve ne yaptığını
+Üst çubuktaki **PLAY** menüsünden **▶ Tutorial** dört dakikalık bir parçayı kendi kendine çalar ve ne yaptığını
 ekranda yazar; o anda oynayan kontrol sarı çerçeveyle gösterilir. Uygulamayı ilk kez gören
 biri için en hızlı yol budur. CODE'daki **EXPLAIN** kapalıyken dosyalar yalnızca çalar.
 
-TUTORIAL'ın yanındaki ok (▾) öğreticiyi seçtirir: `tutorial` tam turdur; `tutorial-blocks` kısa bir
-turdur ve şunları gösterir: ARRANGE ile blokları taşımak ve boyutlandırmak, + BLOCK, kendi klavye
+PLAY menüsündeki **Which tutorial** öğreticiyi seçtirir: `tutorial` tam turdur; `tutorial-blocks` kısa bir
+turdur ve şunları gösterir: LAYOUT menüsündeki düzenleme ile blokları taşımak ve boyutlandırmak, aynı menüden blok eklemek, kendi klavye
 bloğuyla yeni bir enstrüman, blok başlığındaki out seçici, mixer'daki + OUT, dizideki LANE menüsü,
 pad'lerin NOTES yüzü ve keypad blokları. Gösterirken eklediği enstrümanı, out'u ve blokları sonunda
 geri alır.
@@ -97,7 +97,7 @@ geri alır.
 ### Kendi dosyanı gösteri ya da öğretici yapmak
 
 Dosyanın ilk on iki satırından birine, tek başına bir yorum satırı olarak `// @show` ya da
-`// @tutorial` yaz. Dosya SHOW'un ya da TUTORIAL'ın menüsünde görünür ve oradan seçilip başlatılır.
+`// @tutorial` yaz. Dosya PLAY menüsündeki **Which show** ya da **Which tutorial** listesinde görünür ve oradan seçilip başlatılır.
 (`show` ve `tutorial` adlı iki dosya, bu satır olmadan da adlarından tanınır.) Böyle bir dosya
 ölçü başını beklemeden hemen başlar ve aynı anda yalnızca biri çalar.
 
@@ -259,7 +259,7 @@ davulu çalar ve MIDI LEARN ile bir kontrol cihazı pad'ine bağlanır.
 **Üst çubuk.** Solda ad ve tempo; sağda üç menü ve üç düğme. **PLAY**: gösteri ve tutorial (hangisinin
 çalacağı, yazılar ve sarı çerçeve); biri çalarken yanında **■ STOP** düğmesi çıkar. **STAGE**: sahnenin
 görünüşü (NEON, FLOW, GEO), kontrolleri gizleme (Tab) ve ikinci ekran. **LAYOUT**: blokları düzenleme
-(ARRANGE), yüzeye blok ekleme, kayıtlı düzenler, MIDI learn ve Ableton Link. Düğme olarak kalanlar hep
+(Arrange the blocks), yüzeye blok ekleme, kayıtlı düzenler, MIDI learn ve Ableton Link. Düğme olarak kalanlar hep
 basılanlardır: **SEQ**, **☰** (çekmece) ve **REC**. Açık kalan bir şey (düzenleme, MIDI learn, ikinci ekran)
 kapatılabilsin diye menünün yanında düğme olarak görünür.
 Synth panelindeki **PIANO** düğmesi piyano klavyesini kaldırır ya da geri getirir.
@@ -292,7 +292,7 @@ menüde "(yours)" diye durur, ◀ ▶ onlarda da çalışır; içinden tek yür�
 
 **Tek enstrüman bloğu.** Soldaki enstrüman bloğu pad'i izler: pad bir synth'e geçince blok o synth'i gösterir,
 davula geçince aynı yerde davulu (kit, sesler, adımlar) gösterir. Ayrı bir DRUMS bloğu açıksa pad davula
-geçtiğinde kapanır; **+ BLOCK** menüsünden yine açılabilir. Davul görünümündeki **SYNTH ▸** synth paneline döner.
+geçtiğinde kapanır; **LAYOUT** menüsünden yine açılabilir. Davul görünümündeki **SYNTH ▸** synth paneline döner.
 
 **Kit dengesi.** Bir kitin sesleri tepe değerine göre değil, kulağın tarttığı yüksekliğe göre (K ağırlıklı, en
 yüksek 0,1 saniye) dengelenir: bir sesin karakteri değişince yeri oynamaz, sürülmüş bir snare temizinden yüksek
@@ -405,7 +405,7 @@ enstrüman girişi, sekmeler, dizi). Her blok her yere gidebilir ve boyutu deği
   kenarına bırakınca boydan boya bir satır ya da sütun olur. Sürüklerken bloğun düşeceği yer sarı görünür.
 - **Menü:** aynı noktalara tıklayınca bloğun menüsü açılır: **Büyüt** (blok tüm alanı kaplar; üst çubuktaki
   **↙ ALL BLOCKS** geri getirir), **Kapat**, **Varsayılan düzene dön**.
-- **+ BLOCK:** bir blok kapalıyken üst çubukta çıkar ve kapatılanı geri getirir.
+- **LAYOUT menüsü:** kapatılan bloklar burada adlarıyla durur; birini seçmek onu geri getirir.
 - **Dizi:** SEQ'ye basınca alt satırın yerine açılır, kapatınca alt satır geri gelir. Diziyi başka bir yere
   taşırsan alt satır kendiliğinden yerine döner ve ikisi birlikte durur.
 - **VIEW:** kurduğun düzeni (yerler ve boyutlar) bir adla saklar, sonra tek tıkla geri getirir. Eski
@@ -437,7 +437,7 @@ Ses üç adımda akar: **kaynak → out → MASTER.** Nota çalan şeyler için 
 ### Bloklar
 
 Ana SYNTH bloğu ve ana INPUT bloğu başlığındaki "1 / 2 ▾" menüsüyle herhangi bir enstrümana ya da girişe
-döner; yeni bir enstrüman eklemek yer istemez. İkisini aynı anda görmek için üst çubuktaki **+ BLOCK** her
+döner; yeni bir enstrüman eklemek yer istemez. İkisini aynı anda görmek için üst çubuktaki **LAYOUT** menüsü her
 enstrüman için ayrı bir synth paneli ya da yalnız klavyeden oluşan bir **Keyboard** bloğu, her giriş için ayrı
 bir panel açar. Yeni blok kendi türünden bir bloğun yanına, boyutuna uygun bir payla yerleşir.
 
@@ -448,10 +448,10 @@ ekran klavyesine basmak ya da başlığındaki TAKE KEYS'e tıklamak tuşları o
 **→ OUT ▾** düğmesi var: sesi başka bir mikser kanalına gönderir ya da yeni bir out açıp oraya bağlar.
 ROUTING sekmesi aynı şeyi tek listede gösterir.
 
-**İki klavye yan yana:** **+ BLOCK → New instrument with its own keyboard block** yeni bir enstrümanı
+**İki klavye yan yana:** **LAYOUT → New instrument with its own keyboard block** yeni bir enstrümanı
 klavyesiyle açar; klavye blokları birbirinin yanına dizilir.
 
-**ARRANGE:** üst çubuktaki ARRANGE açıkken her blok her yerinden tutulur: başka bir bloğun kenarına
+**Düzenleme:** **LAYOUT → Arrange the blocks** açıkken (üst çubukta **✓ DONE** görünür) her blok her yerinden tutulur: başka bir bloğun kenarına
 bırakınca oraya yerleşir, ortasına bırakınca ikisi yer değiştirir, pencerenin kenarına bırakınca boydan
 boya olur. Bloğa tıklamak menüsünü açar (büyüt, kapat). Bitince DONE.
 
@@ -462,7 +462,7 @@ seçtiğin gamı tırmanır (Chromatic, Major, Minor, iki pentatonik, Dorian, Ha
 tondadır; kök notalar beyazdır. LEARN ile bağlanmış donanım pad'leri de aynı notaları çalar. DRUMS yüzü davul
 kitini çalar.
 
-**+ BLOCK → New keypad** ana pad'lerin yanına ayrı bir keypad bloğu ekler (en çok 4): on altı pad, kendi
+**LAYOUT → New keypad** ana pad'lerin yanına ayrı bir keypad bloğu ekler (en çok 4): on altı pad, kendi
 enstrümanı, kökü ve gamıyla. Biri basta, biri akorlarda durabilir. Pad'e basılı tutunca nota sürer,
 kaydırınca öbür pad'e geçer.
 
@@ -481,7 +481,7 @@ Böylece dizi bir synth'te bas çalarken sen başka birini elle çalarsın.
 olduğu gibi çalışır. Claude'a enstrümanlar, out'lar ve dizinin şeritleri de bildirilir.
 
 Öğreticiler için: `desk.keys(inst('LEAD'))` o enstrümanın klavye bloğunu yüzeye koyar, `desk.keypad()` bir
-keypad ekler, `desk.arrange(true)` ARRANGE'i açar (bunlar EXPLAIN açıkken çalışır); `desk.undo()` dosyanın o
+keypad ekler, `desk.arrange(true)` blok düzenlemeyi açar (bunlar EXPLAIN açıkken çalışır); `desk.undo()` dosyanın o
 çalışmada eklediği enstrümanları, out'ları ve blokları geri alır.
 
 ## Görünümler

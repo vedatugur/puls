@@ -341,6 +341,16 @@ struct Session: Codable {
     }
 }
 
+/// Whether the app is running as a test: its own self-test or screen test, a sandbox copy, or inside
+/// `swift test`. Every one of these keeps its data in a folder of its own and never touches the performer's.
+enum Host {
+    static let underXCTest = NSClassFromString("XCTestCase") != nil || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+    static let testing: Bool = {
+        let args = CommandLine.arguments
+        return underXCTest || args.contains("--sandbox") || args.contains("--uitest") || args.contains("--selftest") || args.contains("--smoke")
+    }()
+}
+
 final class Store {
     var tracks: [String: TrackMeta] = [:]
     var tracksDirty = false
@@ -350,7 +360,8 @@ final class Store {
         // Test runs and screenshots keep their own data: they must never write over the performer's
         // session, patterns or files. `--uitest` and `--sandbox` use a folder beside the real one.
         let args = CommandLine.arguments
-        let name = args.contains("--sandbox") || args.contains("--uitest") || args.contains("--selftest") ? "Puls-Deneme" : "Puls"
+        let name = Host.testing ? "Puls-Deneme" : "Puls"
+        _ = args
         dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent(name, isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         if let data = try? Data(contentsOf: dir.appendingPathComponent("tracks.json")),
@@ -370,7 +381,7 @@ final class Store {
 
     /// The tests start from an untouched desk every time and leave nothing behind: what one run
     /// added (an out, an instrument) must not be there for the next.
-    private let blank = CommandLine.arguments.contains("--uitest") || CommandLine.arguments.contains("--selftest")
+    private let blank = Host.underXCTest || CommandLine.arguments.contains("--uitest") || CommandLine.arguments.contains("--selftest")
 
     func loadSession() -> Session? {
         if blank { return nil }

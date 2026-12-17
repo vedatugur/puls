@@ -276,6 +276,29 @@ standart davul notalarına dizilidir; fabrika kütüphanesinin Epic Drums kitler
 Eklentiyle çalan her enstrümanın panelinde **LEVEL − +** vardır; eklenti çalarken synth'in kendi ses düğmeleri
 soluk ve kapalıdır (arpejör, LATCH ve OCTAVE çalışır). Pad'de **KEY** ve **SCALE** kendi düğmeleridir.
 
+## Testler
+
+Tek komut hepsini çalıştırır; hiçbiri performansçının verisine dokunmaz (hepsi `Puls-Deneme` klasörünü kullanır)
+ve dışarı ses vermez:
+
+```bash
+scripts/test.sh
+```
+
+```bash
+scripts/test.sh quick
+```
+
+| Takım | Ne dener | Nasıl çalışır |
+|---|---|---|
+| Kendi testi | Ses motoru, analiz, senkron, synth, efektler, betikler; yürüyüş kütüphanesi ve tablolar, kit dengesi, oturum dosyası uyumu, örnekleyicilerin birlikte açılması | `Puls --selftest` |
+| Duman testi | Uygulamanın tamamı açılır, bir setin ilk hareketleri yapılır (ses yükle, pad'i çevir, yürüyüş seç, çekmece, sequencer) ve hâlâ ayakta mı diye bakılır | `Puls --smoke --mute` |
+| Ekran testi | Gerçek pencere: yerleşim, taşma, pad'ler, davul, kayıt, hedef geçişleri, eklenti penceresi | `Puls --mute --uitest` |
+| swift test | Kendi testinin XCTest içinde, hata ayıklama derlemesiyle çalışması | `swift test` |
+
+`quick` ekran testini ve `swift test`i atlar (yaklaşık bir dakika). Ekran testinde ses motorunu Mac'in ses
+sistemi üzerinden dinleyen birkaç kontrol arada bir kalır; betik tek bir başarısızlıkta bir kez daha dener.
+
 **Çekmece.** Üst çubuktaki **☰** sekmeleri (LIBRARY, STAGE, CODE, ROUTING, MIDI, SETTINGS) yüzeyden alıp
 sağ kenarda bir çekmeceye koyar. Kapalıyken bütün yüzey deck'lere, enstrümanlara ve pad'lere kalır;
 açıkken bloklar soluna sığar. Bir sekme istendiğinde (ör. LEARN) kendiliğinden açılır; **DOCK** sekmeleri

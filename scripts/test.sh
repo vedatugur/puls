@@ -1,0 +1,56 @@
+#!/bin/bash
+# Runs every test Puls has, in the order that fails fastest:
+#   1. build        the release build
+#   2. self-test    the engine and the tables, offline (Puls --selftest)
+#   3. smoke        the whole app starts, is put through a set's first moves and must still be standing
+#   4. screen test  the real window, driven the way a hand and a MIDI pad drive it (Puls --uitest)
+#   5. swift test   the self-test again inside XCTest, in a debug build
+# None of them touches the performer's data (they use the Puls-Deneme folder) or sends sound out.
+# Leaves with 0 when all pass.   scripts/test.sh          everything
+#                                 scripts/test.sh quick    without the screen test (about a minute)
+set -uo pipefail
+cd "$(dirname "$0")/.."
+failed=0
+step() { printf '\n== %s\n' "$1"; }
+
+step "build"
+if ! swift build -c release 2>&1 | grep -E "error|Build complete"; then echo "BUILD FAILED"; exit 1; fi
+swift build -c release >/dev/null 2>&1 || { echo "BUILD FAILED"; exit 1; }
+BIN=.build/release/Puls
+
+step "self-test"
+out=$("$BIN" --selftest 2>&1); code=$?
+echo "$out" | grep -E "^FAIL|ALL PASS|FAILED" || true
+echo "$(echo "$out" | grep -c '^PASS') checks passed"
+[ $code -eq 0 ] || failed=1
+
+step "smoke"
+out=$(perl -e 'alarm 90; exec @ARGV' "$BIN" --smoke --mute 2>&1); code=$?
+echo "$out" | grep -E "^SMOKE" || echo "SMOKE FAILED: the app did not stay up (no SMOKE line; look in ~/Library/Logs/DiagnosticReports)"
+[ $code -eq 0 ] || failed=1
+
+if [ "${1:-}" != "quick" ]; then
+    step "screen test"
+    # A few checks listen to the sound engine through the Mac's audio and fail now and then when it is
+    # busy: one failure gets one more run before it counts.
+    for attempt in 1 2; do
+        out=$(perl -e 'alarm 480; exec @ARGV' "$BIN" --mute --uitest 2>&1); code=$?
+        echo "$out" | grep -E "^FAIL|ALL PASS|FAILED" || true
+        echo "$(echo "$out" | grep -c '^PASS') checks passed"
+        [ $code -eq 0 ] && echo "$out" | grep -q "ALL PASS" && break
+        [ $attempt -eq 1 ] && echo "(running it once more)"
+        [ $attempt -eq 2 ] && failed=1
+    done
+fi
+
+if [ "${1:-}" != "quick" ]; then
+    step "swift test"
+    # The same self-test inside XCTest, in a debug build: what an IDE or a CI runs.
+    out=$(perl -e 'alarm 600; exec @ARGV' swift test 2>&1); code=$?
+    echo "$out" | grep -E "^FAIL|Executed [0-9]+ test" | tail -3
+    echo "$out" | grep -q "with 0 failures" || failed=1
+fi
+
+printf '\n'
+if [ $failed -eq 0 ]; then echo "ALL TESTS PASS"; else echo "SOME TESTS FAILED"; fi
+exit $failed

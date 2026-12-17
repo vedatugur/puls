@@ -101,7 +101,8 @@ enum PluginCatalog {
     /// remembered until the bundle changes. Call off the main thread.
     static func scanVST3(fresh: Bool = false) -> (found: [PluginInfo], failed: [String]) {
         let args = CommandLine.arguments
-        let keep = !(args.contains("--sandbox") || args.contains("--uitest") || args.contains("--selftest"))
+        let keep = !Host.testing
+        _ = args
         let key = "vst3.catalog"
         var cache: [String: Cached] = [:]
         if keep, !fresh, let data = UserDefaults.standard.data(forKey: key), let c = try? JSONDecoder().decode([String: Cached].self, from: data) { cache = c }
@@ -246,14 +247,12 @@ enum ReadySounds {
 
     /// Apple's sampler with a sound in it, ready to play. Opened at once, on the thread that asks.
     static func unit(_ id: String, sampleRate: Double) -> PluginUnit? {
-        // One sampler is started at a time: the session putting a sound back on the main thread while
-        // `warm` tries the GarageBand ones in the background made CoreAudio abort the app at launch.
-        opening.lock(); defer { opening.unlock() }
+        // One sampler is made at a time, start to finish (see `PluginUnit.lifecycle`).
+        PluginUnit.lifecycle.lock(); defer { PluginUnit.lifecycle.unlock() }
         guard let info = samplerInfo, let unit = try? PluginUnit(av: AVAudioUnitSampler(), info: info, sampleRate: sampleRate) else { return nil }
         unit.gain = 6
         return unit.setSound(id) ? unit : nil
     }
-    private static let opening = NSLock()
 }
 
 final class PluginUnit {
@@ -264,7 +263,8 @@ final class PluginUnit {
     let info: PluginInfo
     // An Audio Unit, driven through the plain Audio Unit calls: they work the same for every
     // unit, old or new, and need nothing connected around it.
-    private let av: AVAudioUnit?
+    /// Let go inside `deinit`, under the lifecycle lock: its own teardown disposes the Audio Unit.
+    private var av: AVAudioUnit?
     private let au: AudioUnit?
     // A VST3, behind the C face in CVST3.
     private let vst: OpaquePointer?
@@ -307,9 +307,17 @@ final class PluginUnit {
         ready = true
     }
 
+    /// Audio Units are started and shut down one at a time. CoreAudio aborts the process when one is
+    /// initialised on a thread while another is being torn down on a different one, which is what happens
+    /// when the session puts a sampled sound back while the GarageBand sounds are tried and let go in
+    /// the background.
+    static let lifecycle = NSRecursiveLock()
+
     deinit {
         window?.close()
+        PluginUnit.lifecycle.lock(); defer { PluginUnit.lifecycle.unlock() }
         if let au, ready { AudioUnitUninitialize(au) }
+        av = nil
         if let vst { vst3_close(vst) }
         free(out.unsafeMutablePointer)
         scratchL.deallocate(); scratchR.deallocate()
@@ -327,6 +335,7 @@ final class PluginUnit {
             return
         }
         guard let au else { return }
+        PluginUnit.lifecycle.lock(); defer { PluginUnit.lifecycle.unlock() }
         if ready { AudioUnitUninitialize(au); ready = false }
         guard let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 2) else { throw NSError(domain: "Puls", code: 1) }
         var asbd = format.streamDescription.pointee

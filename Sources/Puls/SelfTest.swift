@@ -11,6 +11,95 @@ enum SelfTest {
         if !ok { failures += 1 }
     }
 
+    /// The tables the pads, the drums and the arpeggiator are built on, and what a session keeps of them.
+    /// These are plain data: a slip here (a row of fifteen steps, a list one shorter than its names, a
+    /// session field an older file lacks) shows on stage as a wrong beat or a lost setting.
+    private static func tables() {
+        // 1. The groove library: every folder and groove named once, every row sixteen steps of x, o or a dot on a real pad.
+        var bad: [String] = []
+        var total = 0
+        if Set(PadsModel.library.map(\.folder)).count != PadsModel.library.count { bad.append("klasör adı yineleniyor") }
+        for folder in PadsModel.library {
+            if folder.folder.contains("/") || folder.grooves.isEmpty { bad.append(folder.folder) }
+            if Set(folder.grooves.map(\.name)).count != folder.grooves.count { bad.append(folder.folder + ": ad yineleniyor") }
+            for g in folder.grooves {
+                total += 1
+                if g.name.contains("/") || g.rows.isEmpty { bad.append(g.name) }
+                if Set(g.rows.map(\.pad)).count != g.rows.count { bad.append(g.name + ": aynı ses iki satırda") }
+                for row in g.rows where row.pad < 0 || row.pad >= DrumMachine.padCount || row.steps.count != 16 || row.steps.contains(where: { !"xo.".contains($0) }) || !row.steps.contains(where: { $0 != "." }) {
+                    bad.append("\(g.name) / \(DrumKit.names[min(15, max(0, row.pad))])")
+                }
+            }
+        }
+        check("groove library", bad.isEmpty && total >= 25, "\(PadsModel.library.count) klasör, \(total) yürüyüş; bozuk: \(bad.isEmpty ? "yok" : bad.joined(separator: ", "))")
+
+        // 2. Lists that are read by one another's index.
+        let fills = PadsModel.fills.allSatisfy { $0.every > 0 && 16 % $0.every == 0 && $0.at >= 0 && $0.at < $0.every }
+        let patterns = PadsModel.patterns.allSatisfy { $0.steps.count == 16 && $0.steps.contains { $0 != nil } && $0.steps.allSatisfy { ($0 ?? 0) >= 0 && ($0 ?? 0) <= 24 } }
+        let scales = PadsModel.scales.allSatisfy { !$0.steps.isEmpty && $0.steps.first == 0 && $0.steps == $0.steps.sorted() && Set($0.steps).count == $0.steps.count && ($0.steps.last ?? 12) < 12 }
+        let chords = PadsModel.chords.allSatisfy { $0.steps.first == 0 && $0.steps == $0.steps.sorted() }
+        let repeats = PadsModel.repeatBeats.count == PadsModel.repeatNames.count && PadsModel.repeatBeats == PadsModel.repeatBeats.sorted(by: >) && PadsModel.repeatBeats.allSatisfy { $0 >= 0.0625 }
+        let arp = Synth.arpBeats.count == Synth.arpNames.count && Synth.arpOrder.sorted() == Array(Synth.arpBeats.indices)
+            && Synth.arpOrder.map { Synth.arpBeats[$0] } == Synth.arpBeats.sorted(by: >)
+        let kitMaps = Mixer.kitNotes.count == 16 && ["Acoustic Kit", "Epic Drums Low", "Epic Drums High", "anything"].allSatisfy { PadsModel.kitNotes(for: $0).count == 16 && PadsModel.kitNotes(for: $0).allSatisfy { $0 > 0 && $0 < 128 } }
+        let kits = DrumKit.kits.allSatisfy { $0.pads.count == DrumMachine.padCount && $0.pads.allSatisfy { $0 >= 0 && $0 < DrumKit.variants.count } } && DrumKit.names.count == DrumMachine.padCount
+        check("pad and drum tables", fills && patterns && scales && chords && repeats && arp && kitMaps && kits,
+              "ritimler \(fills), diziler \(patterns), gamlar \(scales), akorlar \(chords), tekrar \(repeats), arp \(arp), kit notaları \(kitMaps), kitler \(kits)")
+
+        // 3. The balance of every kit: the kick leads, the snare follows, the hats are behind; no drum goes
+        // past full scale; and a pad keeps its place whichever kit it is in (the hand drums have their own).
+        var order: [String] = [], clipped: [String] = [], drift = 0.0
+        var plain = [Double](repeating: 0, count: 16)
+        for pad in 0..<16 { plain[pad] = DrumKit.loudness(DrumKit.render(pad, variant: 0, sampleRate: 48_000)) }
+        for kit in DrumKit.kits {
+            var loud = [Double](repeating: 0, count: 16)
+            for pad in 0..<16 {
+                let t = DrumKit.render(pad, variant: kit.pads[pad], sampleRate: 48_000)
+                loud[pad] = DrumKit.loudness(t)
+                if DrumKit.peakDB(t) > 0 { clipped.append("\(kit.name) \(DrumKit.names[pad])") }
+                // Hard sits 1.5 dB forward and Short 1 dB back by design; a short sound may fall a little further behind.
+                if kit.pads[pad] != 6 { drift = max(drift, abs(loud[pad] - plain[pad]) ) }
+            }
+            if !(loud[0] > loud[4] && loud[4] > loud[15] && loud[0] > loud[14] && loud[14] > loud[15] - 0.01 && loud[0] > loud[5]) { order.append(kit.name) }
+        }
+        check("kit balance", order.isEmpty && clipped.isEmpty && drift < 3.5,
+              "sıra bozuk: \(order.isEmpty ? "yok" : order.joined(separator: ", ")); tam ölçeği aşan: \(clipped.isEmpty ? "yok" : clipped.joined(separator: ", ")); kitler arası en büyük fark " + String(format: "%.1f dB", drift))
+
+        // 4. What a session keeps of the pads: a file from before a field existed still reads, with that
+        // field at its default; and everything written comes back as it was.
+        let empty = try? JSONDecoder().decode(PadsModel.Setup.self, from: Data("{}".utf8))
+        let old = try? JSONDecoder().decode(PadsModel.Setup.self, from: Data(#"{"latch":true,"splitFX":false,"follow":false,"notes":[],"chords":[],"noteLevels":[],"drumLevels":[],"tints":[],"memory":{"drums":{"latch":false,"repeatOn":true,"rate":1,"gate":0.5,"root":48,"scale":2}}}"#.utf8))
+        var full = PadsModel.Setup()
+        full.latch = true; full.gate = 0.75; full.pattern = 3; full.off = [Bool](repeating: false, count: 15) + [true]
+        full.grooves = [PadsModel.Groove(name: "a", bars: 2, cells: [[1, 0], [0, 127]], folder: "mine")]
+        full.grooveNames = ["House/House 1*", "", "", ""]
+        full.snaps = ["inst0": [nil, PadsModel.Snap(latch: true, repeatOn: true, rate: 4, pattern: 2, gate: 0.25, root: 50, scale: 1, pads: [0, 5]), nil, nil]]
+        full.memory = ["drums": PadsModel.Memory(latch: false, repeatOn: true, rate: 4, gate: 0.5, root: 48, scale: 2, pattern: 0, v: 2)]
+        full.kitInstrument = 3; full.kitSound = "Acoustic Kit"; full.drumForce = 0.6; full.noteForce = 0.7
+        let back = (try? JSONEncoder().encode(full)).flatMap { try? JSONDecoder().decode(PadsModel.Setup.self, from: $0) }
+        let roundTrip = back?.latch == true && back?.gate == 0.75 && back?.pattern == 3 && back?.off.last == true && back?.grooves.first?.folder == "mine"
+            && back?.grooveNames.first == "House/House 1*" && back?.snaps["inst0"]?[1]?.pads == [0, 5] && back?.snaps["inst0"]?[0] == nil
+            && back?.memory["drums"]?.v == 2 && back?.kitInstrument == 3 && back?.kitSound == "Acoustic Kit" && back?.drumForce == 0.6
+        check("pad setup in a session", empty != nil && empty?.gate == 0.5 && empty?.drumForce == 1 && empty?.kitInstrument == nil
+              && old?.latch == true && old?.memory["drums"]?.rate == 1 && old?.memory["drums"]?.v == nil && old?.pattern == 0 && roundTrip,
+              "boş dosya okunur: \(empty != nil), eski dosya okunur: \(old?.latch == true), gidiş dönüş: \(roundTrip)")
+
+        // 5. The sampled sounds of this Mac are opened one at a time: several asked for at once, from
+        // several threads, all open and none brings the process down (a launch once crashed here).
+        let group = DispatchGroup()
+        let lock = NSLock()
+        var opened = 0
+        for sound in ["gm:0", "gm:48", "gm:40", "gm:52"] {
+            group.enter()
+            DispatchQueue.global().async {
+                if ReadySounds.unit(sound, sampleRate: 48_000) != nil { lock.lock(); opened += 1; lock.unlock() }
+                group.leave()
+            }
+        }
+        let finished = group.wait(timeout: .now() + 60) == .success
+        check("samplers opened together", finished && opened == 4, "\(opened)/4 açıldı\(finished ? "" : ", süre doldu")")
+    }
+
     private static func sineTrack(_ hz: Double, seconds: Double, sr: Double) -> TrackBuffer {
         let t = TrackBuffer(frames: Int(seconds * sr), sampleRate: sr)
         for i in 0..<t.frames {
@@ -265,7 +354,9 @@ enum SelfTest {
         }
 
         // Pre-listen: a second copy of the app, given the state and a file, hands back the sound.
-        if let exe = Bundle.main.executablePath {
+        // Under `swift test` this process is the test runner, not Puls: the copy built beside it stands in.
+        let debugCopy = FileManager.default.currentDirectoryPath + "/.build/debug/Puls"
+        if let exe = Host.underXCTest ? (FileManager.default.fileExists(atPath: debugCopy) ? debugCopy : nil) : Bundle.main.executablePath {
             var state = PreviewState()
             state.snapshot = app.snapshots.capture()
             state.bpm = 120
@@ -845,7 +936,9 @@ enum SelfTest {
                 // The same through the helper process the app uses, with the fixture's folder as an extra place to look.
                 setenv("PULS_VST3", FileManager.default.currentDirectoryPath + "/build/vst3", 1)
                 let viaHelper = PluginCatalog.scanVST3().found.filter { $0.path == fixture }
-                check("vst3 scan in a helper process", viaHelper.count == 2, "yardımcı süreç \(viaHelper.count) eklenti buldu")
+                // The helper is this very executable started again: under `swift test` that is the test runner, which cannot scan.
+                if Host.underXCTest { print("SKIP  vst3 scan in a helper process: swift test altında yardımcı süreç yok") }
+                else { check("vst3 scan in a helper process", viaHelper.count == 2, "yardımcı süreç \(viaHelper.count) eklenti buldu") }
 
                 func level(_ unit: PluginUnit, insert rack: PluginRack) -> Float {
                     var peak: Float = 0
@@ -1300,6 +1393,7 @@ enum SelfTest {
         #endif
 
         scripting(l, r)
+        tables()
 
         print(failures == 0 ? "ALL PASS" : "\(failures) FAILED")
         return failures == 0 ? 0 : 1

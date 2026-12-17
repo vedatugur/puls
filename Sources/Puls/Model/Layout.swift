@@ -258,7 +258,7 @@ final class Arrangement {
     @ObservationIgnored private var resizeAxis: Pane.Axis = .row
 
     /// Test runs keep to themselves: they start from the standard arrangement and store nothing.
-    @ObservationIgnored private let stored = !["--sandbox", "--uitest", "--selftest"].contains(where: CommandLine.arguments.contains)
+    @ObservationIgnored private let stored = !Host.testing
 
     private struct Saved: Codable { var tree: Pane; var stash: Pane? }
 

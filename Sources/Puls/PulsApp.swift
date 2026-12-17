@@ -398,6 +398,53 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 app.padsWent(to: app.pads.target)
             }
         }
+        if args.contains("--smoke") {
+            // The smoke test: the whole app starts as it does for the performer (its own data folder, no
+            // sound out), is put through the things a set begins with, and says so if it is still standing.
+            //   Puls --smoke --mute        prints "SMOKE OK ..." and leaves with 0; a crash leaves no such line
+            let app = AppModel.shared
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                // A sampled sound goes on an instrument while the GarageBand sounds are still being tried in
+                // the background: the two together once brought the app down at launch.
+                if let added = app.addInstrument(name: "SMOKE") {
+                    _ = app.plugins.loadSound(added.pluginSlot, "gm:48")
+                    _ = app.plugins.loadSound(added.pluginSlot, "gm:0")
+                    app.pads.go(to: .instrument(added.index))
+                    app.pads.latch = true
+                    app.pads.triggers[0].press(); app.pads.triggers[0].release()
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+                app.pads.go(to: .drums)
+                app.pads.applyGroove(folder: 0, 0)
+                app.pads.setRunning(true)
+                app.toggleDrawer()
+                app.layout.open(.drums)
+                app.seq.open = true
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4.0) {
+                app.seq.open = false
+                app.toggleDrawer()
+                app.dockTabs()
+                app.pads.stepGroove(1)
+                app.pads.go(to: .fx)
+                app.pads.go(to: .stage)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 6.5) {
+                let blocks = app.layout.frames.count, problems = app.plugins.slots.filter { !$0.problem.isEmpty }.map { $0.id + ": " + $0.problem }
+                // It leaves the sandbox as it found it.
+                app.pads.setRunning(false)
+                app.pads.stopEverything()
+                app.seq.undo()
+                for i in app.instruments where i.name == "SMOKE" { app.removeInstrument(i.index) }
+                app.layout.reset()
+                app.saveNow()
+                let ok = blocks >= 5 && app.audioError.isEmpty
+                print("\(ok ? "SMOKE OK" : "SMOKE FAILED"): \(blocks) blok, \(app.instruments.count) enstrüman, ses motoru \(app.audioRunning ? "çalışıyor" : "duruyor")\(app.audioError.isEmpty ? "" : " (" + app.audioError + ")"), eklenti sorunları: \(problems.isEmpty ? "yok" : problems.joined(separator: "; "))")
+                fflush(stdout)
+                _exit(ok ? 0 : 1)
+            }
+        }
         if let name = value("--balance"), let block = Block(rawValue: name) {
             // Shares out the row a block sits in by what each block needs: --balance=pads
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { AppModel.shared.layout.balanceRow(of: block) }

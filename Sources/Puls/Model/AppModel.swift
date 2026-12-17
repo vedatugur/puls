@@ -436,7 +436,7 @@ final class AppModel {
         guard Skin.all.indices.contains(index) else { return }
         Theme.skin = Skin.all[index]
         skin = index
-        if remember, !CommandLine.arguments.contains("--sandbox"), !CommandLine.arguments.contains("--uitest") { UserDefaults.standard.set(Skin.all[index].name, forKey: "puls.skin") }
+        if remember, !Host.testing { UserDefaults.standard.set(Skin.all[index].name, forKey: "puls.skin") }
     }
 
     /// The instrument the keyboard (computer and MIDI) plays.
@@ -499,7 +499,7 @@ final class AppModel {
     /// to the drums, it shows the drums in the same place. One block for whatever the hand is on.
     var drumsInFront = false
     /// Off while the app tests itself, so a test that turns the pads does not take the synth panel away.
-    var blockFollowsPads = !CommandLine.arguments.contains("--uitest") && !CommandLine.arguments.contains("--selftest")
+    var blockFollowsPads = !Host.underXCTest && !CommandLine.arguments.contains("--uitest") && !CommandLine.arguments.contains("--selftest")
 
     func padsWent(to target: PadsModel.Target) {
         guard blockFollowsPads, layout.shown.contains(.synth) else { return }
@@ -607,7 +607,7 @@ final class AppModel {
         midi.onChange = { [unowned self] in self.saveSoon() }
         plugins.outsChanged()
         if let name = UserDefaults.standard.string(forKey: "puls.skin"), let index = Skin.all.firstIndex(where: { $0.name == name }),
-           !CommandLine.arguments.contains("--sandbox"), !CommandLine.arguments.contains("--uitest") { setSkin(index, remember: false) }
+           !Host.testing { setSkin(index, remember: false) }
         restore()
         midi.start()
         link.start()

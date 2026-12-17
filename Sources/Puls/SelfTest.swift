@@ -279,6 +279,164 @@ enum SelfTest {
         check("script error", !engine.isRunning("bozuk") && (engine.console.last ?? "").contains("line 3"), engine.console.last ?? "")
         engine.stopAll()
 
+        // The sequencer's channels: the drums and each note lane have their own length and their own
+        // switch; what is played is written to the lane of the instrument played; and all of it is saved.
+        do {
+            let seq = app.seq
+            engine.stopAll()
+            app.pads.setRunning(false)
+            seq.state = SeqState()
+            mixer.transportReset = true
+            advance(beats: 0.5)
+            seq.select(0)
+            seq.setDrum(0, 0, 100)                                        // one kick
+            seq.addNote(note: 45, step: 0, length: 2)                     // one note, in a lane of one bar
+            seq.setDrumBars(2)                                            // the drums alone go to two bars
+            seq.setDrum(0, 16, 0)                                         // and keep one kick in the two
+            let lengths = seq.steps(0) == 32 && seq.noteSteps(0) == 16 && seq.gridSteps(0) == 32
+            let toBar = 8 - mixer.transport.truncatingRemainder(dividingBy: 8)
+            advance(beats: toBar - 0.02)
+            var kick = drums.hits[0], note = mixer.synth.flashCount
+            app.pads.setRunning(true)
+            advance(beats: 8.0)
+            let bothK = drums.hits[0] - kick, bothN = mixer.synth.flashCount - note
+            seq.setDrumsOn(false)
+            kick = drums.hits[0]; note = mixer.synth.flashCount
+            advance(beats: 8.0)
+            let quietK = drums.hits[0] - kick, aloneN = mixer.synth.flashCount - note
+            seq.setDrumsOn(true); seq.setLaneOn(0, false)
+            kick = drums.hits[0]; note = mixer.synth.flashCount
+            advance(beats: 8.0)
+            let aloneK = drums.hits[0] - kick, quietN = mixer.synth.flashCount - note
+            seq.setLaneOn(0, true)
+            check("sequencer channels: own length", lengths && bothK == 1 && bothN == 2, "davul 2 bar \(bothK) kick (beklenen 1), şerit 1 bar \(bothN) nota (beklenen 2)")
+            check("sequencer channels: own switch", quietK == 0 && aloneN == 2 && aloneK == 1 && quietN == 0,
+                  "davul kapalı: \(quietK) kick, \(aloneN) nota; şerit kapalı: \(aloneK) kick, \(quietN) nota")
+            // Played on another instrument while the roll shows the first: a lane is made for it.
+            if let other = app.addInstrument(name: "CHAN") {
+                seq.recording = true
+                let bar = mixer.transport - mixer.transport.truncatingRemainder(dividingBy: 4)
+                advance(beats: (bar + 4 + 0.5 + 0.04) - mixer.transport)
+                seq.noteDown(60, velocity: 0.8, instrument: other.index)
+                advance(beats: 0.5)
+                seq.noteUp(60)
+                seq.recording = false
+                let made = seq.lane(for: other.index)
+                let onScreen = seq.notes[0].contains { $0.note == 60 }
+                seq.selectLane(made ?? 0)
+                let written = seq.notes[0].first { $0.note == 60 }
+                check("sequencer records to the played instrument's lane", made != nil && made != 0 && !onScreen && written?.step == 2,
+                      "şerit: \(made ?? -1), ekrandaki şeride yazıldı: \(onScreen), adım \(written?.step ?? -1)")
+                seq.setLaneBars(4)
+                let saved = try? JSONEncoder().encode(seq.state)
+                seq.setDrumsOn(false)
+                seq.state = SeqState()
+                if let saved, let back = try? JSONDecoder().decode(SeqState.self, from: saved) { seq.state = back }
+                let kept = seq.steps(0) == 32 && seq.steps(lane: 0, 0) == 16 && seq.steps(lane: made ?? 0, 0) == 64 && seq.drumsOn && seq.laneOn.allSatisfy { $0 }
+                // An older session has no lane lengths: every lane takes the pattern's.
+                var old = SeqState(); old.bars = [2, 1, 1, 1]; old.lanes = [SeqLane(instrument: 0)]
+                seq.state = old
+                check("sequencer channels are saved", kept && seq.noteSteps(0) == 32, "uzunluklar ve anahtarlar döndü: \(kept); eski oturumda şerit \(seq.noteSteps(0)) adım")
+                app.pads.setRunning(false)
+                seq.state = SeqState()
+                app.removeInstrument(other.index)
+            }
+            app.pads.setRunning(false)
+            seq.state = SeqState()
+        }
+
+        // The loop recorder of an input: it waits for the bar line, records its bars, plays them back
+        // sample for sample, follows the tempo, takes more on top, and is emptied.
+        do {
+            let looper = Looper(), rate = 48_000.0, bps = 120.0 / 60.0 / rate, n = 128
+            let a = UnsafeMutablePointer<Float>.allocate(capacity: n), b = UnsafeMutablePointer<Float>.allocate(capacity: n)
+            defer { a.deallocate(); b.deallocate() }
+            var sample = 0
+            func tone(_ i: Int) -> Float { 0.5 * sinf(2 * .pi * 220 * Float(i) / Float(rate)) }
+            /// Runs to a beat; `input` gives the input's sound, `heard` gets what came out.
+            func run(to beat: Double, bps step: Double = bps, start: inout Double, input: (Int) -> Float, heard: (Int, Float, Float) -> Void) {
+                while start < beat {
+                    for i in 0..<n { a[i] = input(sample + i); b[i] = a[i] }
+                    looper.process(a, b, n, transport: start, beatsPerSample: step)
+                    for i in 0..<n { heard(sample + i, a[i], b[i]) }
+                    sample += n
+                    start += Double(n) * step
+                }
+            }
+            looper.run = true; looper.pattern = 0
+            var t = 0.5
+            looper.arm(slot: 0, bars: 1, transport: t, beatsPerSample: bps)
+            let waiting = looper.status(transport: t)
+            var leaked: Float = 0
+            let end = Int((7.5 / bps).rounded())                                                     // the sample the recording ends on
+            run(to: 8, start: &t, input: tone) { i, l, _ in if i < end - 2 { leaked = max(leaked, abs(l - tone(i))) } }   // while recording only the input sounds
+            let recorded = looper.status(transport: t)
+            let bar = Int((4 / bps).rounded())
+            var worst: Float = 0
+            run(to: 12, start: &t, input: { _ in 0 }) { i, l, r in worst = max(worst, abs(l - tone(i - bar)), abs(r - tone(i - bar))) }
+            check("loop recorder: records a bar and plays it back", waiting.phase == .armed && abs(waiting.beatsLeft - 3.5) < 0.01 && leaked < 1e-6 && recorded.phase == .idle && recorded.has[0] && recorded.bars[0] == 1 && worst < 0.01 && looper.takeFinished() == 0,
+                  String(format: "bekleme %.1f vuruş, kayıtta sızma %.4f, geri çalmada en büyük fark %.4f", waiting.beatsLeft, leaked, worst))
+            // Twice the tempo: the same bar goes by in half the time, still on the bar.
+            var crossings = 0, last: Float = 0, count = 0
+            run(to: 16, bps: bps * 2, start: &t, input: { _ in 0 }) { _, l, _ in if (l >= 0) != (last >= 0) { crossings += 1 }; last = l; count += 1 }
+            let heardHz = Double(crossings) / 2 / (Double(count) / rate)
+            check("loop recorder: follows the tempo", abs(heardHz - 440) < 8 && abs(Double(count) - Double(bar) / 2) < Double(n) * 2, String(format: "iki kat tempoda %.0f Hz (beklenen 440), bar %d örnek sürdü", heardHz, count))
+            // More on top, then on its own: both layers are there.
+            looper.setOverdub(true)
+            run(to: 20, start: &t, input: { _ in 0.25 }) { _, _, _ in }
+            looper.setOverdub(false)
+            var off: Float = 0
+            run(to: 24, start: &t, input: { _ in 0 }) { i, l, _ in off = max(off, abs(l - (tone(i) + 0.25))) }
+            // The tone is whole cycles per bar only roughly, so compare the level, not the phase.
+            var sum = 0.0, mean = 0.0, frames = 0
+            run(to: 28, start: &t, input: { _ in 0 }) { _, l, _ in mean += Double(l); sum += Double(l * l); frames += 1 }
+            mean /= Double(frames)
+            let layered = abs(mean - 0.25) < 0.02 && abs(sqrt(sum / Double(frames) - mean * mean) - 0.3536) < 0.02
+            _ = off
+            // Another pattern has no loop; switched off it is silent; stopped it is silent; emptied it is gone.
+            var other: Float = 0, muted: Float = 0, stopped: Float = 0
+            looper.pattern = 1
+            run(to: 29, start: &t, input: { _ in 0 }) { _, l, _ in other = max(other, abs(l)) }
+            looper.pattern = 0; looper.setPlaying(false, slot: 0)
+            run(to: 30, start: &t, input: { _ in 0 }) { _, l, _ in muted = max(muted, abs(l)) }
+            looper.setPlaying(true, slot: 0); looper.run = false
+            run(to: 31, start: &t, input: { _ in 0 }) { _, l, _ in stopped = max(stopped, abs(l)) }
+            looper.run = true
+            let copy = looper.copy(slot: 0)
+            looper.clear(slot: 0)
+            check("loop recorder: layers, patterns, switch, stop and clear", layered && other == 0 && muted == 0 && stopped == 0 && copy?.bars == 1 && copy?.left.count == bar && !looper.busy && !looper.status(transport: t).has[0],
+                  String(format: "üst üste: ortalama %.2f (beklenen 0.25); başka pattern %.3f, kapalı %.3f, durmuş %.3f", mean, other, muted, stopped))
+            // A recording the sequencer stops half way is thrown away, and a saved loop comes back.
+            looper.arm(slot: 2, bars: 2, transport: t, beatsPerSample: bps)
+            run(to: 34, start: &t, input: tone) { _, _, _ in }
+            looper.run = false
+            run(to: 34.5, start: &t, input: tone) { _, _, _ in }
+            let thrown = !looper.status(transport: t).has[2] && looper.status(transport: t).phase == .idle
+            looper.run = true
+            if let copy { looper.load(slot: 3, left: copy.left, right: copy.right, bars: copy.bars, playing: true) }
+            looper.pattern = 3
+            var back: Float = 0
+            run(to: 36, start: &t, input: { _ in 0 }) { _, l, _ in back = max(back, abs(l)) }
+            check("loop recorder: a cut recording is dropped, a saved loop returns", thrown && back > 0.5, "atıldı: \(thrown), geri gelen döngünün tepesi \(String(format: "%.2f", back))")
+        }
+
+        // An input's loop goes through the mixer: it sounds with the sound card's input closed, on the
+        // input's out, while the sequencer runs.
+        do {
+            let frames = Int((4 / mixer.clock.beatsPerSample).rounded())
+            let wave = (0..<max(64, frames)).map { 0.4 * sinf(2 * .pi * 330 * Float($0) / Float(mixer.sr)) }
+            mixer.loopers[0].load(slot: mixer.drums.pattern, left: wave, right: wave, bars: 1, playing: true)
+            app.pads.setRunning(true)
+            var playing: Float = 0
+            for _ in 0..<60 { mixer.render(block, l, r, cueL: nil, cueR: nil); for i in 0..<block { playing = max(playing, abs(l[i])) } }
+            app.pads.setRunning(false)
+            var still: Float = 0
+            for _ in 0..<40 { mixer.render(block, l, r, cueL: nil, cueR: nil) }
+            for _ in 0..<20 { mixer.render(block, l, r, cueL: nil, cueR: nil); for i in 0..<block { still = max(still, abs(l[i])) } }
+            mixer.loopers[0].clear(slot: mixer.drums.pattern)
+            check("loop in the mixer", playing > 0.05 && still < playing * 0.05, String(format: "çalarken %.3f, durunca %.3f", playing, still))
+        }
+
         // The pattern sequencer: a two-bar pattern plays its drums and its synth notes on the grid,
         // B takes over exactly at the end of A, and what is played by hand is written to the nearest step.
         do {
@@ -1383,7 +1541,7 @@ enum SelfTest {
                 if app.mixer.instrument(1)?.engine.isNoteActive(64) == true { other = true }
                 if app.mixer.synth.isNoteActive(64) || app.mixer.instrument(1)?.engine.isNoteActive(45) == true { crossed = true }
             }
-            // Recording: the lane on screen plays the second instrument, so only that one's playing is written.
+            // Recording: the lane on screen plays the second instrument; what the first plays goes to the first's lane, not to this one.
             seq.recording = true
             let had = seq.notes[0].count
             seq.noteDown(72, velocity: 0.8, instrument: 0); seq.noteUp(72)
@@ -1396,7 +1554,7 @@ enum SelfTest {
             let saved = seq.state
             seq.state = SeqState()
             seq.state = saved
-            let kept = seq.laneInstruments == [0, 1] && seq.others(0).map(\.note) == [45]
+            let kept = seq.laneInstruments == [0, 1] && seq.others(0).map(\.note).sorted() == [45, 72]      // 72 went to its own instrument's lane
             var old = SeqState()
             old.notes[0] = [SeqNote(step: 2, length: 2, note: 50, vel: 0.8)]
             seq.state = old

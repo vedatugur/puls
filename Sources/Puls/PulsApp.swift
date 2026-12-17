@@ -493,6 +493,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 for (step, note, length) in [(0, 45, 3), (3, 45, 1), (6, 43, 2), (8, 45, 3), (12, 40, 2), (14, 43, 2), (16, 45, 3), (19, 45, 1), (22, 48, 2), (24, 45, 4), (28, 40, 4)] {
                     seq.addNote(note: note, step: step, length: length)
                 }
+                if args.contains("--channels") {
+                    // Channels of different lengths, to look at them: one bar of drums under two bars of
+                    // notes, a second lane, and a loop on the input.
+                    seq.setDrumBars(1)
+                    if let other = app.addInstrument(name: "PAD") {
+                        seq.addLane(instrument: other.index)
+                        seq.setLaneBars(4)
+                        seq.addNote(note: 52, step: 0, length: 16); seq.addNote(note: 55, step: 32, length: 16)
+                        seq.selectLane(0)
+                    }
+                    let frames = Int((8 / app.mixer.clock.beatsPerSample).rounded())
+                    let wave = (0..<frames).map { 0.2 * sinf(2 * .pi * 196 * Float($0) / Float(app.mixer.sr)) }
+                    app.mixer.loopers[0].load(slot: 0, left: wave, right: wave, bars: 2, playing: true)
+                }
                 seq.open = !args.contains("--closed")
                 if args.contains("--closed") { app.pads.mode = .steps; app.tab = .code }
                 if args.contains("--play") { app.pads.setRunning(true) }

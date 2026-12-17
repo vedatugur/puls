@@ -882,7 +882,7 @@ final class PadsModel {
     func applyMyGroove(_ name: String, folder: String = PadsModel.myFolder) {
         guard let g = grooves(in: folder).first(where: { $0.name == name }), g.cells.count == DrumMachine.padCount else { return }
         app.seq.pushUndo()
-        if app.seq.steps(app.seq.edit) != g.bars * DrumMachine.stepCount, [1, 2, 4].contains(g.bars) { app.seq.setBars(g.bars) }
+        if app.seq.steps(app.seq.edit) != g.bars * DrumMachine.stepCount, [1, 2, 4].contains(g.bars) { app.seq.setDrumBars(g.bars) }
         let length = drums.length(drums.editPattern)
         for pad in 0..<DrumMachine.padCount {
             for s in 0..<length { drums.setStep(pad, s, UInt8(max(0, min(127, g.cells[pad].isEmpty ? 0 : g.cells[pad][s % g.cells[pad].count])))) }
@@ -910,7 +910,7 @@ final class PadsModel {
         let old = (0..<DrumMachine.padCount).map { pad in (0..<length).map { drums.step(pad, $0) } }
         if !faster {
             let bars = max(1, length / DrumMachine.stepCount)
-            if bars * 2 <= 4 { app.seq.setBars(bars * 2) }
+            if bars * 2 <= 4 { app.seq.setDrumBars(bars * 2) }
         }
         let now = drums.length(drums.editPattern)
         for pad in 0..<DrumMachine.padCount {
@@ -987,7 +987,9 @@ final class PadsModel {
 
     func setRunning(_ on: Bool) {
         running = on
-        drums.running = on
+        // The sequencer runs; the drums follow it unless their own channel is switched off.
+        app.mixer.seqRunning = on
+        drums.running = on && app.seq.drumsOn
         run.isOn = on
     }
 

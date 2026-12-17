@@ -252,6 +252,11 @@ final class Mixer {
     /// The input strips: the first is always there (`input`), the others are brought into use as
     /// inputs are added. Each listens to one input of the sound card and goes to an out.
     let inputStrips: [InputStrip]
+    /// A loop recorder for each input, playing and recording on the transport's bars.
+    let loopers: [Looper] = (0..<Mixer.maxInputs).map { _ in Looper() }
+    /// The sequencer runs: its channels (the drums, the note lanes, the loops) play. The drums
+    /// have their own switch on top of it (`drums.running`).
+    var seqRunning = false
     let inputActive: UnsafeMutablePointer<Bool>
     let inputOut: UnsafeMutablePointer<Int>
 
@@ -535,12 +540,22 @@ final class Mixer {
             }
             os_unfair_lock_unlock(&instrumentLock)
         }
-        if inputLive {
-            for k in 0..<Mixer.maxInputs where inputActive[k] {
+        for k in 0..<Mixer.maxInputs {
+            let live = inputLive && inputActive[k], looper = loopers[k]
+            // An input with a loop goes on playing it when the sound card's input is off.
+            guard live || looper.busy else { continue }
+            if live {
                 let strip = inputStrips[k]
                 strip.process(input(channel: strip.channel), input(channel: strip.channel + 1), chL, chR, n)
-                deliver(inputOut[k], n, fallback: Mixer.inputCh)
+            } else {
+                memset(chL, 0, n * 4); memset(chR, 0, n * 4)
             }
+            if looper.busy {
+                looper.run = seqRunning
+                looper.pattern = drums.pattern
+                looper.process(chL, chR, n, transport: clock.transport, beatsPerSample: clock.beatsPerSample)
+            }
+            deliver(inputOut[k], n, fallback: Mixer.inputCh)
         }
 
         // 2. Every out in use: its insert, its strip, the effect units it is sent to, its fader.

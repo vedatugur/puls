@@ -255,6 +255,9 @@ struct SavedInstrument: Codable {
 
 /// An input that was added, as the session remembers it. Its knobs are with all the others, by id.
 struct SavedInput: Codable { var index: Int; var name: String; var kind: Int; var source: Int; var out: Int }
+/// A loop an input recorded: which input, which pattern, how many bars, and whether it plays.
+/// The sound itself is a file beside the session (Donguler/input<n>-<pattern>.wav).
+struct SavedLoop: Codable { var input: Int; var slot: Int; var bars: Int; var on: Bool }
 
 struct Session: Codable {
     var params: [String: Float] = [:]
@@ -290,6 +293,7 @@ struct Session: Codable {
     var routes: [Int] = [0, 1, 3, 4]
     var keys = 0
     var inputs: [SavedInput] = []
+    var loops: [SavedLoop] = []
     var keyMap: [MIDIManager.KeyBinding] = []
     var pages: [Int] = []
     /// Whether the synth panel shows its piano keyboard (nil in older sessions: shown).
@@ -307,6 +311,7 @@ struct Session: Codable {
         routes = get(.routes, routes)
         keys = get(.keys, keys)
         inputs = get(.inputs, inputs)
+        loops = get(.loops, loops)
         keyMap = get(.keyMap, keyMap)
         pages = get(.pages, pages)
         keyboardShown = try? c.decodeIfPresent(Bool.self, forKey: .keyboardShown)

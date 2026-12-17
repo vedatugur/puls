@@ -107,9 +107,30 @@ Dosyanın ilk on iki satırından birine, tek başına bir yorum satırı olarak
 synth'in nota ızgarası, ikisi aynı ölçü cetvelinde.
 
 - Bir hücreye tıkla: vuruş ya da nota koyar; yine tıkla: kaldırır. Notayı sağa sürükle: uzar.
-- **KAYIT** açıkken dizi dönerken pad'lerden, klavyeden ya da MIDI'den çaldığın en yakın 1/16'ya yazılır.
-- Dört desen (A, B, C, D), her biri 1, 2 ya da 4 ölçü. Çalarken başka bir desene basarsan, çalan
-  desenin sonunda ona geçer.
+- Dört desen (A, B, C, D). Çalarken başka bir desene basarsan, çalan desenin sonunda ona geçer.
+- **Kanallar.** Bir desenin içinde yan yana yürüyen her şey bir kanaldır: **DRUMS**, şeridi olan her
+  enstrüman ve her girişin döngüsü. Kanal satırı ızgaranın hemen üstündedir.
+  - Her kanalın kendi anahtarı vardır (▶ / ■): davulu susturup bası yürütebilirsin.
+  - Her kanalın kendi boyu vardır (1, 2 ya da 4 ölçü). Kısa olan, uzun olanın yanında baştan döner;
+    ızgarada dönen kısım soluk çizilir ("↻ repeats") ve oraya tıklamak tekrar ettiği adıma yazar.
+  - Pad'den yürüyüş (groove) seçmek yalnızca davulun boyunu değiştirir; nota şeritleri kendi boyunda kalır.
+- **REC** açıkken çaldığın, çaldığın kanala en yakın 1/16'ya yazılır: davul DRUMS'a, notalar pad'in ya da
+  klavyenin o an çaldığı enstrümanın şeridine. O enstrümanın şeridi yoksa kayıt anında açılır. REC düğmesi
+  kaydın nereye gideceğini yazar ("● REC → BASS").
+
+### Giriş döngüsü (looper)
+
+Gitar ya da vokal için: girişin kartındaki ve sequencer'daki kanalındaki **● LOOP**.
+
+- Basınca bir sonraki ölçü çizgisini bekler ("● IN 3"), seçili ölçü kadar (1, 2, 4) kaydeder ("● REC 5"),
+  sonra döngüye alır. Dizi duruyorsa kendisi başlatır: döngü dizinin ölçülerine göre kaydedilir.
+- Döngü çalarken aynı düğme **+ OVERDUB** olur: yeniden basana kadar çaldığın üstüne eklenir.
+- **NEW** döngüyü bir sonraki ölçü çizgisinden baştan kaydeder, **✕** boşaltır, baştaki anahtar susturur.
+- Her desenin kendi döngüsü vardır: A'da kıta, B'de nakarat. Desen değişince döngü de değişir.
+- Tempo değişirse döngü onunla hızlanır ya da yavaşlar ve ölçüde kalır (perdesi de değişir).
+- Kaydedilen, girişin kendi işlemlerinden (gate, kompresör, drive, ton) sonraki sestir. Döngüler oturumla
+  saklanır (`Donguler` klasöründe WAV).
+- Girişin `input.loop` düğmesi MIDI'ye öğretilebilir (pedal için).
 - **GERİ AL** son değişikliği ya da son kayıt turunu geri alır (⌘Z).
 - **ÇİZ** aracında bir notayı gövdesinden tutup taşır, sağ ucundan tutup uzatır ya da kısaltırsın.
 - **SEÇ** aracında sürükleyerek çerçeve içine alır ya da tek tek tıklarsın (Shift ekler; ⌘A hepsi).
@@ -291,7 +312,7 @@ scripts/test.sh quick
 
 | Takım | Ne dener | Nasıl çalışır |
 |---|---|---|
-| Kendi testi | Ses motoru, analiz, senkron, synth, efektler, betikler; yürüyüş kütüphanesi ve tablolar, kit dengesi, her sesin adına benzemesi (parlaklık ve uzunluk), her yürüyüşün ölçülen sesi, oturum dosyası uyumu, anahtar çarkı, Claude yanıtlarının okunması, farenin aritmetiği, örnekleyicilerin birlikte açılması | `Puls --selftest` |
+| Kendi testi | Ses motoru, analiz, senkron, synth, efektler, betikler; sequencer kanalları (kendi boyu, kendi anahtarı, çalınan enstrümanın şeridine kayıt), giriş döngüsü (örneği örneğine geri çalma, tempo, bindirme); yürüyüş kütüphanesi ve tablolar, kit dengesi, her sesin adına benzemesi (parlaklık ve uzunluk), her yürüyüşün ölçülen sesi, oturum dosyası uyumu, anahtar çarkı, Claude yanıtlarının okunması, farenin aritmetiği, örnekleyicilerin birlikte açılması | `Puls --selftest` |
 | Duman testi | Uygulamanın tamamı açılır, bir setin ilk hareketleri yapılır (ses yükle, pad'i çevir, yürüyüş seç, çekmece, sequencer) ve hâlâ ayakta mı diye bakılır | `Puls --smoke --mute` |
 | Kayıtlar | Yerleşik gösteri ve öğretici çevrimdışı çalınır; ses, son kabul edilenle örnek örnek aynı olmalıdır (`Tests/renders.sha256`) | `Puls --render-show` |
 | Sahne | Üç sahne ekran dışında çizilir; her biri çıkmalı ve birbirinden farklı olmalıdır | `Puls --shots` |

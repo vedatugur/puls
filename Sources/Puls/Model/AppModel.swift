@@ -346,6 +346,97 @@ final class InputModel: Identifiable {
     @ObservationIgnored let drive: Param
     @ObservationIgnored let tone: Param
     @ObservationIgnored private(set) var monitor: Trigger!
+    @ObservationIgnored private(set) var loopKey: Trigger!
+
+    // MARK: The loop
+    // What the input plays is recorded for a few bars and goes round on the sequencer's bars: a
+    // channel of the sequencer like the drums and the note lanes. Each pattern has its own loop.
+
+    /// What the loop recorder is doing, for the screen. Kept current by the app's tick.
+    var loop = Looper.Status()
+    /// How many bars the next recording takes.
+    var loopBars = 2
+    @ObservationIgnored var looper: Looper { AppModel.shared.mixer.loopers[index] }
+    /// The pattern whose loop sounds and is recorded: the one that is playing.
+    private var loopSlot: Int { AppModel.shared.mixer.drums.pattern }
+    var hasLoop: Bool { loop.has[loopSlot] }
+
+    /// The one key of the looper. Nothing recorded: waits for the bar line and records. Waiting or
+    /// recording: calls it off. A loop playing: lays more on top until pressed again.
+    func loopPress() {
+        let app = AppModel.shared
+        switch looper.status(transport: app.mixer.transport).phase {
+        case .armed, .recording: looper.cancel()
+        case .overdub: looper.setOverdub(false)
+        case .idle:
+            if hasLoop, looper.status(transport: app.mixer.transport).has[loopSlot] { looper.setOverdub(true) } else { loopRecord() }
+        }
+        refreshLoop()
+    }
+
+    /// Records a new loop into the playing pattern, replacing the one there. The sequencer is
+    /// started if it stands still: a loop is recorded against its bars.
+    func loopRecord() {
+        let app = AppModel.shared
+        looper.arm(slot: loopSlot, bars: loopBars, transport: app.mixer.transport, beatsPerSample: app.mixer.clock.beatsPerSample)
+        if !app.pads.running { app.pads.setRunning(true) }
+        refreshLoop()
+    }
+
+    func setLoopPlaying(_ on: Bool, slot: Int? = nil) {
+        looper.setPlaying(on, slot: slot ?? loopSlot)
+        refreshLoop()
+        AppModel.shared.saveSoon()
+    }
+
+    func clearLoop(slot: Int? = nil) {
+        let s = slot ?? loopSlot
+        looper.clear(slot: s)
+        try? FileManager.default.removeItem(at: InputModel.loopFile(index, s))
+        refreshLoop()
+        AppModel.shared.saveSoon()
+    }
+
+    func refreshLoop() {
+        let now = looper.status(transport: AppModel.shared.mixer.transport)
+        if now != loop { loop = now }
+        loopKey?.isOn = now.phase != .idle
+    }
+
+    static func loopFile(_ input: Int, _ slot: Int) -> URL {
+        AppModel.shared.store.folder("Donguler").appendingPathComponent("input\(input + 1)-\(Sequencer.patternNames[min(3, max(0, slot))]).wav")
+    }
+
+    /// Writes a pattern's loop to its file, off the main thread.
+    func saveLoop(slot: Int) {
+        guard let copy = looper.copy(slot: slot) else { return }
+        let url = InputModel.loopFile(index, slot), rate = AppModel.shared.mixer.sr
+        DispatchQueue.global(qos: .utility).async {
+            let settings: [String: Any] = [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: rate, AVNumberOfChannelsKey: 2,
+                                           AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true, AVLinearPCMIsBigEndianKey: false]
+            try? FileManager.default.removeItem(at: url)
+            guard let file = try? AVAudioFile(forWriting: url, settings: settings),
+                  let buf = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(copy.left.count)),
+                  let ch = buf.floatChannelData else { return }
+            copy.left.withUnsafeBufferPointer { memcpy(ch[0], $0.baseAddress!, copy.left.count * 4) }
+            copy.right.withUnsafeBufferPointer { memcpy(ch[1], $0.baseAddress!, copy.right.count * 4) }
+            buf.frameLength = AVAudioFrameCount(copy.left.count)
+            try? file.write(from: buf)
+        }
+    }
+
+    /// Brings a saved loop back from its file.
+    func restoreLoop(_ saved: SavedLoop) {
+        guard saved.slot >= 0, saved.slot < Looper.slots,
+              let file = try? AVAudioFile(forReading: InputModel.loopFile(index, saved.slot)), file.length >= 64, file.length < 48_000 * 120,
+              let buf = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)),
+              (try? file.read(into: buf)) != nil, let ch = buf.floatChannelData else { return }
+        let count = Int(buf.frameLength)
+        let left = Array(UnsafeBufferPointer(start: ch[0], count: count))
+        let right = file.processingFormat.channelCount > 1 ? Array(UnsafeBufferPointer(start: ch[1], count: count)) : left
+        looper.load(slot: saved.slot, left: left, right: right, bars: saved.bars, playing: saved.on)
+        refreshLoop()
+    }
 
     static func prefix(_ index: Int) -> String { index == 0 ? "input" : "input\(index + 1)" }
 
@@ -364,6 +455,7 @@ final class InputModel: Identifiable {
             self.strip.monitor.toggle()
             self.monitor.isOn = self.strip.monitor
         }
+        loopKey = Trigger("\(p).loop", "LOOP", .input) { [unowned self] in self.loopPress() }
     }
 
     func setKind(_ k: InputKind) {
@@ -631,6 +723,10 @@ final class AppModel {
         tutor.tick()
         preview.tick()
         seq.tick()
+        for input in inputs {
+            input.refreshLoop()
+            if let done = input.looper.takeFinished() { input.saveLoop(slot: done); saveSoon() }
+        }
         link.tick()
         IslandPump.shared.run()
         snapshots.tick(transport: mixer.transport)
@@ -824,6 +920,10 @@ final class AppModel {
         }
         s.routes = routes
         s.inputs = inputs.filter(\.removable).map { SavedInput(index: $0.index, name: $0.name, kind: $0.kind.rawValue, source: $0.source, out: $0.out) }
+        s.loops = inputs.flatMap { input -> [SavedLoop] in
+            let status = input.looper.status(transport: 0)
+            return (0..<Looper.slots).filter { status.has[$0] }.map { SavedLoop(input: input.index, slot: $0, bars: status.bars[$0], on: status.playing[$0]) }
+        }
         s.keys = keys
         s.keyMap = midi.keyBindings
         s.pages = [synthPage, inputPage]
@@ -868,6 +968,7 @@ final class AppModel {
             model.setSource(saved.source)
             setOut(ofInput: saved.index, to: saved.out)
         }
+        for saved in s.loops { input(at: saved.input)?.restoreLoop(saved) }
         setKeys(s.keys)
         for saved in s.keypads where saved.count == 3 {
             guard let pad = addKeypad() else { break }
@@ -1016,6 +1117,7 @@ final class AppModel {
         guard index > 0, input(at: index) != nil else { return }
         if inputPage == index { inputPage = 0 }
         mixer.inputActive[index] = false
+        for slot in 0..<Looper.slots { input(at: index)?.clearLoop(slot: slot) }
         inputs.removeAll { $0.index == index }
         Registry.shared.remove(prefix: InputModel.prefix(index) + ".")
         layout.forget(.input(of: index))

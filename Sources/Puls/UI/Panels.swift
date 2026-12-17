@@ -675,6 +675,9 @@ struct InputView: View {
                     Knob(param: input.tone, size: 28)
                 }
                 levelRow.frame(height: 10)
+                // The loop: what this input plays, recorded for a few bars and going round on the sequencer's bars.
+                ScrollView(.horizontal, showsIndicators: false) { LoopChannel(input: input) }
+                    .frame(height: 20).spot("input.loop")
                 tuner.frame(maxHeight: .infinity)
                 if !input.message.isEmpty {
                     Text(input.message).font(Theme.label(9)).foregroundStyle(Theme.dim).lineLimit(2).multilineTextAlignment(.center)

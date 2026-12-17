@@ -1798,14 +1798,15 @@ enum UITest {
         }
         steps.append { check("dizi: notaya tıkla, kalkar", seq.notes[0].isEmpty, "\(seq.notes[0].count) nota") }
         steps.append { seq.undo(); check("dizi: geri al", seq.notes[0].count == 1, "\(seq.notes[0].count) nota") }
-        // Carrying one note by its body: three steps later and two rows up.
+        // Carrying one note by its body: three steps later and one row up. (One row, not more: in the
+        // small place the sequencer has here the roll shows six notes, and the target has to be on screen.)
         steps.append {
-            guard let from = grid.noteRect(SeqNote(step: 3, length: 1, note: 40)), let to = grid.noteRect(SeqNote(step: 6, length: 1, note: 42)) else { return }
+            guard let from = grid.noteRect(SeqNote(step: 3, length: 1, note: 40)), let to = grid.noteRect(SeqNote(step: 6, length: 1, note: 41)) else { check("dizi: notayı gövdesinden taşı", false, "hedef nota ekranda değil"); return }
             send(.leftMouseDown, at(from)); send(.leftMouseDragged, at(to)); send(.leftMouseUp, at(to))
         }
         steps.append {
             let n = seq.notes[0].first
-            check("dizi: notayı gövdesinden taşı", seq.notes[0].count == 1 && n?.note == 42 && n?.step == 5 && n?.length == 4, "nota \(n?.note ?? -1) adım \(n?.step ?? -1) uzunluk \(n?.length ?? -1)")
+            check("dizi: notayı gövdesinden taşı", seq.notes[0].count == 1 && n?.note == 41 && n?.step == 5 && n?.length == 4, "nota \(n?.note ?? -1) adım \(n?.step ?? -1) uzunluk \(n?.length ?? -1)")
         }
         // The select tool: a rubber band over two kicks and the note picks all three; dragging one of them carries them all.
         steps.append {
@@ -1813,7 +1814,7 @@ enum UITest {
             seq.tool = .select
             let row = grid.pads.firstIndex(of: 0) ?? 0
             // From an empty cell in the lane above the kicks down to the row under the note.
-            let a = grid.drumRect(row: max(0, row - 1), step: 0), b = grid.noteRect(SeqNote(step: 8, length: 1, note: 41)) ?? .zero
+            let a = grid.drumRect(row: max(0, row - 1), step: 0), b = grid.noteRect(SeqNote(step: 8, length: 1, note: 40)) ?? .zero
             let from = CGPoint(x: seq.canvasFrame.minX + (a.minX + 1) * scale, y: seq.canvasFrame.minY + (a.minY + 1) * scale)
             send(.leftMouseDown, from); send(.leftMouseDragged, at(b)); send(.leftMouseUp, at(b))
         }
@@ -1829,7 +1830,63 @@ enum UITest {
                   "kick 2 ve 10: \(seq.drum(0, 2) > 0 && seq.drum(0, 10) > 0), nota adım \(n?.step ?? -1)")
             seq.tool = .draw
         }
+        // The channels of the sequencer on screen: the row of channels is inside the sequencer, the drums
+        // and the lane each show their own length, and a longer drum part widens the grid.
+        steps.append {
+            seq.tool = .draw
+            seq.state = SeqState()
+            seq.addNote(note: 40, step: 0, length: 2)
+            seq.setDrumBars(2)
+        }
+        for _ in 0..<4 { steps.append {} }
+        steps.append {
+            let row = Spots.shared.frames["seq.channels"] ?? .zero, drumsKey = Spots.shared.frames["seq.channel.drums"] ?? .zero
+            // Both are measured in the window: the row sits right above the grid and no wider than it.
+            let canvas = seq.canvasFrame
+            let above = row.maxY <= canvas.minY + 1 && row.minY > canvas.minY - 80 && row.minX >= canvas.minX - 2 && row.maxX <= canvas.maxX + 2
+            let wide = SequencerView.layout(seq, size: CGSize(width: 800, height: 300))
+            check("dizi: kanal satırı ekranda, davul ve şerit kendi uzunluğunda", row.width > 200 && above && drumsKey.width > 30
+                  && wide.steps == 32 && wide.drumSteps == 32 && wide.noteSteps == 16 && wide.place(CGPoint(x: SeqLayout.labelW + wide.cellW * 20.5, y: wide.rollTop + 2)) == .key(note: wide.base + wide.rollRows - 1, step: 4),
+                  "satır \(Int(row.width)) pt, ızgaranın üstünde: \(above), davul düğmesi \(Int(drumsKey.width)) pt, ızgara \(wide.steps) adım, davul \(wide.drumSteps), şerit \(wide.noteSteps)")
+        }
+        // An input's loop, with the real engine: the key waits for the bar line, records one bar, the
+        // loop is written to its file, more can be laid on top, and emptying it removes the file.
+        do {
+            let input = app.inputs[0]
+            var file = URL(fileURLWithPath: "/"), slot = 0, armed = false, recorded = false, saved = false, over = false, done = false
+            steps.append {
+                slot = app.mixer.drums.pattern
+                file = InputModel.loopFile(0, slot)
+                input.clearLoop()
+                input.loopBars = 1
+                input.loopPress()
+                armed = input.loop.phase == .armed && app.pads.running
+            }
+            waitUntil(seconds: 12) { input.loop.has[slot] && input.loop.phase == .idle }
+            steps.append { recorded = input.loop.has[slot] && input.loop.bars[slot] == 1 && input.loop.playing[slot] }
+            waitUntil(seconds: 4) { FileManager.default.fileExists(atPath: file.path) }
+            steps.append {
+                saved = FileManager.default.fileExists(atPath: file.path) && app.sessionNow().loops.contains { $0.input == 0 && $0.slot == slot && $0.bars == 1 }
+                input.loopPress()
+            }
+            for _ in 0..<3 { steps.append {} }
+            steps.append { over = input.loop.phase == .overdub; input.loopPress() }
+            for _ in 0..<3 { steps.append {} }
+            steps.append {
+                done = input.loop.phase == .idle && input.loop.has[slot]
+                input.clearLoop()
+                app.pads.setRunning(false)
+                check("giriş döngüsü: bar çizgisini bekler, kaydeder, dosyaya yazılır, üstüne bindirilir, boşaltılınca dosyası da gider",
+                      armed && recorded && saved && over && done && !input.looper.status(transport: 0).has[slot] && !FileManager.default.fileExists(atPath: file.path),
+                      "bekledi: \(armed), kaydetti: \(recorded), dosya ve oturum: \(saved), bindirme: \(over), bitti: \(done)")
+            }
+        }
         steps.append { seq.state = SeqState(); seq.open = false }
+        for _ in 0..<6 { steps.append {} }
+        steps.append {
+            let key = Spots.shared.frames["input.loop"] ?? .zero
+            check("giriş kartında döngü satırı durur", key.width > 40 && key.height > 10, "\(Int(key.width))×\(Int(key.height)) pt")
+        }
 
         // The second show adds instruments and outs of its own. While it plays they are not saved with
         // the session, and when it stops they are gone: the mixer is as the performer left it.

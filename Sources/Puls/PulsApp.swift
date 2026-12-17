@@ -84,6 +84,18 @@ struct PulsApp: App {
             // second as the ear weighs it (K-weighted, LKFS) and the peak, for one full-strength hit.
             // --drum-levels            every kit;   --drum-levels --variants    every character of every pad
             func measure(_ t: TrackBuffer) -> (loud: Double, peak: Double) { (DrumKit.loudness(t), DrumKit.peakDB(t)) }
+            if args.contains("--timbre") {
+                // How bright (zero crossings a second) and how long (seconds) each drum of each kit is.
+                print("kit," + DrumKit.names.joined(separator: ","))
+                for kit in DrumKit.kits {
+                    let row = (0..<16).map { pad -> String in
+                        let t = DrumKit.render(pad, variant: kit.pads[pad], sampleRate: 48_000)
+                        return String(format: "%.0f/%.2f", DrumKit.brightness(t), DrumKit.length(t))
+                    }
+                    print(kit.name + "," + row.joined(separator: ","))
+                }
+                exit(0)
+            }
             if args.contains("--variants") {
                 print("pad,name," + DrumKit.variants.joined(separator: ","))
                 for pad in 0..<16 {

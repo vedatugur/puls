@@ -1276,6 +1276,215 @@ enum UITest {
             steps.append { check("deck: eject parçayı çıkarır", !d.loaded && d.title.isEmpty && !d.playing && d.bpm == 0, "yüklü: \(d.loaded)") }
         }
 
+        // Asking Claude, with a stand-in for Claude Code: a small program that writes down what it was
+        // called with and answers from a file. What is checked: Claude is given no tools and no session,
+        // its code becomes a file in the editor, its options become cards, and a failure says so plainly.
+        do {
+            let ai = app.assistant
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("puls-claude-\(getpid())")
+            let tool = dir.appendingPathComponent("claude")
+            let filesBefore = Set(app.scripts.list(.show) + app.scripts.groups.flatMap(\.files))
+            var tabWas = AppModel.Tab.library, modelWas = ""
+            func answer(_ text: String, code: Int = 0, error: Bool = false) {
+                let json = try? JSONSerialization.data(withJSONObject: ["result": text, "is_error": error])
+                try? json?.write(to: dir.appendingPathComponent("answer.json"))
+                try? String(code).write(to: dir.appendingPathComponent("code"), atomically: true, encoding: .utf8)
+            }
+            var asked = false, noTools = false, cards = false, failures = false
+            steps.append {
+                tabWas = app.tab; modelWas = ai.model
+                try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                let script = "#!/bin/sh\nD=\"$(dirname \"$0\")\"\nfor a in \"$@\"; do printf '%s\\n' \"$a\"; done > \"$D/args.txt\"\ncat \"$D/answer.json\"\nexit $(cat \"$D/code\")\n"
+                try? script.write(to: tool, atomically: true, encoding: .utf8)
+                try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tool.path)
+                Assistant.toolOverride = tool
+                answer("```js\nsynth.arp(true)\n```")
+                ai.prompt = "arpeji aç"
+                ai.ask()
+            }
+            waitUntil(seconds: 10) { !ai.busy }
+            steps.append {
+                let args = ((try? String(contentsOf: dir.appendingPathComponent("args.txt"), encoding: .utf8)) ?? "").components(separatedBy: "\n")
+                let made = app.scripts.groups.flatMap(\.files).first { $0.hasPrefix("ai/arpeji-ac") }
+                asked = !ai.failed && made != nil && (made.flatMap { app.scripts.source(of: $0) } ?? "").contains("synth.arp(true)") && ai.prompt.isEmpty && app.tab == .code
+                // No tools, no session kept, no other servers: Claude only writes text.
+                let toolsAt = args.firstIndex(of: "--tools")
+                noTools = toolsAt != nil && args[(toolsAt ?? 0) + 1].isEmpty && args.contains("--no-session-persistence") && args.contains("--strict-mcp-config")
+                    && args.contains("arpeji aç") && args.contains("--system-prompt") && !args.contains { $0.lowercased().contains("api_key") || $0.hasPrefix("sk-") }
+                if let made { app.scripts.delete(made) }
+                answer("{\"options\":[{\"title\":\"Darker\",\"what\":\"closes the filter\",\"touches\":\"synth\",\"code\":\"set('synth.cutoff', 0.2)\"},{\"title\":\"Faster\",\"code\":\"synth.arp(true)\"}]}")
+                ai.prompt = ""
+                ai.suggest()
+            }
+            waitUntil(seconds: 10) { !ai.busy }
+            steps.append {
+                cards = !ai.failed && ai.options.count == 2 && ai.options[0].title == "Darker" && ai.options[0].problem == nil
+                ai.dismiss()
+                cards = cards && ai.options.isEmpty
+                answer("nope", code: 1)                                       // the program fails
+                ai.prompt = "bir şey"
+                ai.ask()
+            }
+            waitUntil(seconds: 10) { !ai.busy }
+            var crashed = false
+            steps.append {
+                crashed = ai.failed && ai.status.hasPrefix("Claude did not answer")
+                answer("quota", error: true)                                  // it answers, but with an error
+                ai.prompt = "bir şey"
+                ai.ask()
+            }
+            waitUntil(seconds: 10) { !ai.busy }
+            var refused = false
+            steps.append {
+                refused = ai.failed && ai.status.hasPrefix("Claude did not answer")
+                answer("```\n```")                                           // it answers with nothing
+                ai.prompt = "bir şey"
+                ai.ask()
+            }
+            waitUntil(seconds: 10) { !ai.busy }
+            steps.append {
+                let empty = ai.failed && ai.status.contains("empty")
+                Assistant.toolOverride = dir.appendingPathComponent("not-there")
+                ai.prompt = "bir şey"
+                ai.ask()
+                let missing = ai.failed && ai.status.contains("not found") && !ai.busy
+                failures = crashed && refused && empty && missing
+                check("Claude'a sorma: kod dosya olur ve editörde açılır; seçenekler kart olur", asked && cards, "soru: \(asked), kartlar: \(cards)")
+                check("Claude'a araç verilmez, oturum tutulmaz, anahtar gönderilmez", noTools, "\(noTools)")
+                check("Claude hata verirse ya da yoksa açıkça söylenir", failures, "çöktü: \(crashed), hata döndü: \(refused), boş: \(empty), yok: \(missing)")
+                Assistant.toolOverride = nil
+                ai.prompt = ""; ai.model = modelWas
+                for name in app.scripts.groups.flatMap(\.files) where !filesBefore.contains(name) && name.hasPrefix("ai/") { app.scripts.delete(name) }
+                try? FileManager.default.removeItem(at: dir)
+                app.tab = tabWas
+            }
+            for _ in 0..<4 { steps.append {} }
+        }
+
+        // Sounds on an instrument, the way the ROUTING tab and the sound pickers use them: a sampled sound of
+        // this Mac is put on, turned up, kept under a name, found again, switched off and on, survives a
+        // change of sample rate and a session, and is taken away. An effect's place refuses an instrument's sound.
+        do {
+            let plugins = app.plugins
+            var index = -1, slot = "", ok: [String: Bool] = [:]
+            var kept: [SavedPlugin] = []
+            steps.append {
+                index = app.addInstrument(name: "PLUG")?.index ?? -1
+                slot = app.instrument(index)?.pluginSlot ?? ""
+                ok["loads"] = plugins.loadSound(slot, "gm:48")
+            }
+            waitUntil(seconds: 5) { plugins.slot(slot)?.loaded == true }
+            steps.append {
+                ok["named"] = plugins.slot(slot)?.name == ReadySounds.title("gm:48") && plugins.sound(of: slot) == "gm:48" && plugins.gain(slot) == PluginsModel.soundGain
+                plugins.setGain(slot, 3)
+                plugins.setGain(slot, 100)                                    // past the top: held at it
+                ok["level"] = plugins.gain(slot) == 8
+                plugins.setGain(slot, 3)
+                kept = plugins.saved.filter { $0.slot == slot }
+                ok["in session"] = kept.count == 1 && kept[0].gain == 3 && kept[0].sound == "gm:48"
+                ok["kept by name"] = plugins.saveSound(slot, as: "uitest sound") && plugins.savedSounds.contains("uitest sound") && plugins.savedSound(named: " UITEST SOUND ") == "uitest sound"
+                ok["not across"] = !plugins.loadSavedSound("master", "uitest sound")
+                ok["another sound"] = plugins.loadSound(slot, "gm:0") && plugins.sound(of: slot) == "gm:0"
+                ok["found again"] = plugins.loadSavedSound(slot, "uitest sound")
+            }
+            waitUntil(seconds: 5) { plugins.sound(of: slot) == "gm:48" }
+            steps.append {
+                ok["found again"] = ok["found again"] == true && plugins.sound(of: slot) == "gm:48"
+                plugins.toggle(slot); let off = plugins.slot(slot)?.enabled == false
+                plugins.toggle(slot); ok["off and on"] = off && plugins.slot(slot)?.enabled == true
+                plugins.resample(44_100); plugins.resample(app.mixer.sr)
+                ok["new rate"] = plugins.slot(slot)?.loaded == true
+                ok["unknown"] = !plugins.loadSound(slot, "file:/nowhere/at-all.exs") && plugins.sound(of: slot) == "gm:48"
+                plugins.remove(slot)
+                ok["removed"] = plugins.slot(slot)?.loaded == false && plugins.sound(of: slot) == nil
+                plugins.restore(kept)
+            }
+            waitUntil(seconds: 5) { plugins.slot(slot)?.loaded == true }
+            steps.append {
+                ok["restored"] = plugins.sound(of: slot) == "gm:48" && plugins.gain(slot) == 3
+                plugins.deleteSound("uitest sound")
+                ok["forgotten"] = !plugins.savedSounds.contains("uitest sound")
+                plugins.remove(slot)
+                if index > 0 { app.removeInstrument(index) }
+                let missed = ok.filter { !$0.value }.keys.sorted()
+                check("enstrümandaki ses: yüklenir, seviyesi ayarlanır, adla saklanır ve bulunur, oturumla döner, kaldırılır", missed.isEmpty && ok.count == 14,
+                      missed.isEmpty ? "\(ok.count) adımın hepsi" : "kalan: " + missed.joined(separator: ", "))
+            }
+            for _ in 0..<6 { steps.append {} }
+        }
+
+        // The pointer on the pads, by what the gesture calls: a press high on a drum pad lands softer than
+        // one low on it; on an effect pad the effect is on while held, a slide up gives more of it, and
+        // letting go puts everything back; on a note pad the note sounds while held.
+        do {
+            let pads = app.pads, drums = pads.drums
+            var was = PadsModel.Mode.drum, latch = false, soft: Float = 0, hard: Float = 0, hits = 0
+            var amount: Float = 0, wasOn = false, held: Float = 0, on = false, note = false
+            steps.append {
+                was = pads.mode; latch = pads.latch
+                pads.mode = .drum; pads.latch = false; pads.drumForce = 1
+                hits = drums.hits[0]
+                pads.pointerDown(0, y: 2, height: 60); soft = pads.lastHit[0]; pads.pointerUp(0)
+                pads.pointerDown(0, y: 58, height: 60); hard = pads.lastHit[0]; pads.pointerUp(0)
+            }
+            waitUntil(seconds: 2) { drums.hits[0] >= hits + 2 }
+            steps.append {
+                pads.mode = .fx
+                amount = app.fx[0].slots[0].amount.value
+                wasOn = app.fx[0].unit.slots[0].on
+                if wasOn { app.setSlot(0, 0, on: false) }
+                pads.pointerDown(0, y: 30, height: 60)
+                pads.pointerMove(0, by: -44)
+                held = app.fx[0].slots[0].amount.value; on = app.fx[0].unit.slots[0].on
+                pads.pointerUp(0)
+            }
+            for _ in 0..<3 { steps.append {} }
+            steps.append {
+                let back = abs(app.fx[0].slots[0].amount.value - amount) < 0.001 && !app.fx[0].unit.slots[0].on
+                if wasOn { app.setSlot(0, 0, on: true) }
+                pads.noteTarget = 0; pads.noteRoot = 48; pads.noteScale = 2; pads.setRepeat(on: false)
+                pads.mode = .notes
+                pads.pointerDown(0, y: 40, height: 60)
+                note = pads.holding(0)
+                pads.pointerUp(0)
+                let let_go = !pads.holding(0)
+                check("pad'de fare: üstten yumuşak alttan sert; efektte tutarken açık, yukarı kaydırınca artar, bırakınca geri döner; notada tutarken çalar",
+                      soft > 0 && hard > soft * 1.5 && drums.hits[0] >= hits + 2 && on && held > amount + 0.2 && back && note && let_go,
+                      String(format: "yumuşak %.2f, sert %.2f; efekt %.2f → %.2f, geri döndü: \(back); nota: \(note), bırakıldı: \(let_go)", soft, hard, amount, held))
+                pads.latch = latch
+                pads.mode = was
+            }
+            for _ in 0..<4 { steps.append {} }
+        }
+
+        // Pre-listening (the headphones key): a silent copy of the app performs a piece of code from where
+        // the desk stands and hands back the sound, which then plays as the pre-listen; asking for the same
+        // one again stops it; a piece that cannot run says so instead of playing.
+        do {
+            let preview = app.preview
+            var began = false, played = false, stopped = false
+            steps.append {
+                preview.toggle(script: "synth.arp(false); synth.seq('a3 c4 e4', { cycle: 2 });", name: "uitest dinleme")
+                began = preview.busy && preview.subject == "uitest dinleme"
+            }
+            waitUntil(seconds: 40) { !preview.busy }
+            steps.append {
+                played = preview.playing && app.mixer.previewPlaying && !preview.status.isEmpty
+                preview.toggle(script: "", name: "uitest dinleme")           // the same one again: stop
+                stopped = !preview.playing && preview.subject.isEmpty
+                // Whatever the piece is, the helper must come back: it never leaves the key stuck on "busy".
+                preview.toggle(script: "this is ( not code", name: "uitest bozuk")
+            }
+            waitUntil(seconds: 40) { !preview.busy }
+            steps.append {
+                let settled = !preview.busy
+                if preview.playing { preview.toggle(script: "", name: "uitest bozuk") }
+                check("ön dinleme: sessiz kopya parçayı çalar, ses kulaklığa gelir, ikinci basış durdurur; bozuk parça tuşu takılı bırakmaz",
+                      began && played && stopped && settled && !preview.playing, "başladı: \(began), çaldı: \(played), durdu: \(stopped), bozukta takılmadı: \(settled)")
+            }
+            for _ in 0..<4 { steps.append {} }
+        }
+
         // MIDI, as a controller sends it: a knob is taught to a control and then moves it; a pad of the
         // device is taught to a pad of the screen; a note nothing is taught to plays the synth; a relative
         // encoder steps instead of jumping; and what was taught is part of the session.

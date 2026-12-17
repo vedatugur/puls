@@ -291,11 +291,12 @@ scripts/test.sh quick
 
 | Takım | Ne dener | Nasıl çalışır |
 |---|---|---|
-| Kendi testi | Ses motoru, analiz, senkron, synth, efektler, betikler; yürüyüş kütüphanesi ve tablolar, kit dengesi, her yürüyüşün ölçülen sesi, oturum dosyası uyumu, anahtar çarkı, örnekleyicilerin birlikte açılması | `Puls --selftest` |
+| Kendi testi | Ses motoru, analiz, senkron, synth, efektler, betikler; yürüyüş kütüphanesi ve tablolar, kit dengesi, her sesin adına benzemesi (parlaklık ve uzunluk), her yürüyüşün ölçülen sesi, oturum dosyası uyumu, anahtar çarkı, Claude yanıtlarının okunması, farenin aritmetiği, örnekleyicilerin birlikte açılması | `Puls --selftest` |
 | Duman testi | Uygulamanın tamamı açılır, bir setin ilk hareketleri yapılır (ses yükle, pad'i çevir, yürüyüş seç, çekmece, sequencer) ve hâlâ ayakta mı diye bakılır | `Puls --smoke --mute` |
 | Kayıtlar | Yerleşik gösteri ve öğretici çevrimdışı çalınır; ses, son kabul edilenle örnek örnek aynı olmalıdır (`Tests/renders.sha256`) | `Puls --render-show` |
 | Sahne | Üç sahne ekran dışında çizilir; her biri çıkmalı ve birbirinden farklı olmalıdır | `Puls --shots` |
-| Ekran testi | Gerçek pencere: yerleşim, taşma, düğme ve faderler, deck (cue, loop, ızgara), pad'ler, davul, kayıt, hedef geçişleri, MIDI öğrenme, altı sekme, kod dosyaları, oturumun gidiş dönüşü, gerçek fare tıklamaları | `Puls --mute --uitest` |
+| Araçlar | Komut satırı araçlarının her biri küçük bir işte bir kez: demo parça yazma ve analiz, atak bulma, kit ölçümü, eklenti paketi okuma, kod dosyası çalma, Link, ve Claude'a sahte bir programla sorma | `Puls --analyze` vb. |
+| Ekran testi | Gerçek pencere: yerleşim, taşma, düğme ve faderler, deck (cue, loop, ızgara), pad'ler ve pad'de farenin anlamı, davul, kayıt, hedef geçişleri, MIDI öğrenme, altı sekme, kod dosyaları, oturumun gidiş dönüşü, enstrümandaki sesin ömrü, ön dinleme, Claude'a sorma (sahte programla), gerçek fare tıklamaları | `Puls --mute --uitest` |
 | swift test | Kendi testinin XCTest içinde, hata ayıklama derlemesiyle çalışması | `swift test` |
 
 Sesi bilerek değiştiren bir işten sonra kayıtların parmak izi şu komutla yenilenir:

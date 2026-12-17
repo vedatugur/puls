@@ -294,6 +294,31 @@ enum DrumKit {
         return -0.691 + 10 * log10(max(1e-12, best))
     }
 
+    /// How bright a sound is, as a number: how many times a second it crosses zero while it is still
+    /// loud (within 30 dB of its peak). A kick crosses a few hundred times, a hat many thousand.
+    static func brightness(_ t: TrackBuffer) -> Double {
+        let floor = peak(t) * 0.0316
+        var crossings = 0, loud = 0, last: Float = 0, level: Float = 0
+        let fall = Float(exp(-1 / (t.sampleRate * 0.01)))
+        for i in 0..<t.frames {
+            let x = t.l[i] + t.r[i]
+            level = max(abs(x) * 0.5, level * fall)
+            guard level > floor else { last = x; continue }
+            loud += 1
+            if (x >= 0) != (last >= 0) { crossings += 1 }
+            last = x
+        }
+        return loud > 0 ? Double(crossings) / (Double(loud) / t.sampleRate) : 0
+    }
+
+    /// How long a sound lasts: the seconds until it has fallen 30 dB under its peak for good.
+    static func length(_ t: TrackBuffer) -> Double {
+        let floor = peak(t) * 0.0316
+        var end = 0
+        for i in 0..<t.frames where abs(t.l[i]) > floor || abs(t.r[i]) > floor { end = i }
+        return Double(end) / t.sampleRate
+    }
+
     static func peakDB(_ t: TrackBuffer) -> Double { 20 * log10(Double(max(1e-9, peak(t)))) }
 
     private static var plainLouds: [Int: Double] = [:]

@@ -191,7 +191,10 @@ final class PluginsModel {
     }
 
     func deleteSound(_ name: String) {
-        try? FileManager.default.trashItem(at: soundFile(name), resultingItemURL: nil)
+        // The performer's sound goes to the Trash, where it can be found again; a test's goes for good,
+        // so a test run leaves nothing in the performer's Trash.
+        if Host.testing { try? FileManager.default.removeItem(at: soundFile(name)) }
+        else { try? FileManager.default.trashItem(at: soundFile(name), resultingItemURL: nil) }
         refreshSounds()
     }
 

@@ -5,8 +5,9 @@
 #   3. smoke        the whole app starts, is put through a set's first moves and must still be standing
 #   4. renders      the built-in show and tutorial still sound, sample for sample, as last accepted
 #   5. stage        the three scenes are drawn, each its own picture
-#   6. screen test  the real window, driven the way a hand and a MIDI pad drive it (Puls --uitest)
-#   7. swift test   the self-test again inside XCTest, in a debug build
+#   6. tools        the command-line tools, each once on something small
+#   7. screen test  the real window, driven the way a hand and a MIDI pad drive it (Puls --uitest)
+#   8. swift test   the self-test again inside XCTest, in a debug build
 # None of them touches the performer's data (they use the Puls-Deneme folder) or sends sound out.
 # Leaves with 0 when all pass.   scripts/test.sh          everything
 #                                 scripts/test.sh quick    without the screen test and swift test (about a minute)
@@ -56,6 +57,31 @@ small=$(find "$T/shots" -name '*.png' -size -200k 2>/dev/null | wc -l | tr -d ' 
 unique=$(shasum -a 256 "$T/shots"/*.png 2>/dev/null | cut -d' ' -f1 | sort -u | wc -l | tr -d ' ')
 if [ "$count" = 3 ] && [ "$small" = 0 ] && [ "$unique" = 3 ]; then echo "3 scenes drawn, each its own picture"; else echo "STAGE FAILED: $count pictures, $small nearly empty, $unique different"; failed=1; fi
 rm -rf "$T"
+
+step "tools"
+# The command-line tools, each run once on something small: the demo tracks written and analysed, the
+# attacks found, the kits measured, a plug-in bundle read, a file of code performed, Link reached, and
+# Claude asked through a stand-in program (no network, no account). (grep reads to the end: a tool that
+# is still running when its line is found must not be cut off.)
+T=$(mktemp -d); bad=""
+"$BIN" --write-demo "$T" >/dev/null 2>&1; [ -s "$T/Puls - Demo A.wav" ] && [ -s "$T/Puls - Demo B.wav" ] || bad="$bad write-demo"
+"$BIN" --analyze "$T/Puls - Demo A.wav" 2>&1 | grep "124.00 BPM" >/dev/null || bad="$bad analyze"
+"$BIN" --onsets "$T/Puls - Demo A.wav" 2>&1 | grep "attacks" >/dev/null || bad="$bad onsets"
+[ "$("$BIN" --drum-levels 2>/dev/null | wc -l | tr -d ' ')" = 8 ] || bad="$bad drum-levels"
+[ "$("$BIN" --drum-levels --variants 2>/dev/null | wc -l | tr -d ' ')" = 17 ] || bad="$bad drum-variants"
+if [ -d build/vst3/PulsTest.vst3 ]; then [ "$("$BIN" --vst3-scan build/vst3/PulsTest.vst3 2>/dev/null | wc -l | tr -d ' ')" = 2 ] || bad="$bad vst3-scan"; fi
+printf "synth.arp(false); synth.seq('a3 c4 e4', { cycle: 2 });\n" > "$T/piece.js"
+perl -e 'alarm 120; exec @ARGV' "$BIN" --render-file "$T/piece.js" "$T/piece.wav" >/dev/null 2>&1; [ -s "$T/piece.wav" ] || bad="$bad render-file"
+# Alone on the network the probe leaves with 1 (no other Link app answered): what counts is that Link came up and told its tempo.
+link=$(perl -e 'alarm 30; exec @ARGV' "$BIN" --link-probe 2>&1 || true); case "$link" in *tempo*) ;; *) bad="$bad link-probe" ;; esac
+mkdir -p "$T/c"
+printf '#!/bin/sh\nprintf %%s '"'"'{"result":"{\\"options\\":[{\\"title\\":\\"Darker\\",\\"code\\":\\"synth.arp(true)\\"}]}","is_error":false}'"'"'\n' > "$T/c/claude"; chmod +x "$T/c/claude"
+PULS_CLAUDE="$T/c/claude" perl -e 'alarm 60; exec @ARGV' "$BIN" --sandbox --suggest "x" 2>&1 | grep "1 suggestions" >/dev/null || bad="$bad suggest"
+printf '#!/bin/sh\nprintf %%s '"'"'{"result":"synth.arp(true)","is_error":false}'"'"'\n' > "$T/c/claude"
+PULS_CLAUDE="$T/c/claude" perl -e 'alarm 60; exec @ARGV' "$BIN" --sandbox --ask "smoke test request" 2>&1 | grep "is ready" >/dev/null || bad="$bad ask"
+rm -f "$HOME/Library/Application Support/Puls-Deneme/Performanslar/ai/smoke-test-request"*.js
+rm -rf "$T"
+if [ -z "$bad" ]; then echo "11 tools ran and gave what they should"; else echo "TOOLS FAILED:$bad"; failed=1; fi
 
 if [ "${1:-}" != "quick" ] && [ "${1:-}" != "accept" ]; then
     step "screen test"

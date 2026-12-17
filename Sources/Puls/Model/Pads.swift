@@ -615,6 +615,29 @@ final class PadsModel {
         for pad in Array(punched.keys) + Array(slid.keys) { release(pad) }
     }
 
+    // MARK: The pointer on a pad
+    // What the pad's gesture on screen calls. Kept here, apart from the gesture, so it can be tested:
+    // an event made inside the process does not reach a SwiftUI gesture, but it can call these.
+
+    /// How hard a press lands by where on the pad it falls: soft at the top, hard at the bottom.
+    static func pressure(y: CGFloat, height: CGFloat) -> Float { Float(min(1, max(0.35, 0.4 + y / max(1, height) * 0.65))) }
+
+    /// The pointer comes down on a pad, `y` points from its top.
+    func pointerDown(_ pad: Int, y: CGFloat, height: CGFloat) {
+        guard pad >= 0, pad < triggers.count else { return }
+        triggers[pad].velocity = PadsModel.pressure(y: y, height: height)
+        triggers[pad].press()
+    }
+
+    /// The pointer moves while the pad is held: on an effect pad it turns the effect up and down.
+    func pointerMove(_ pad: Int, by points: CGFloat) { slide(pad, by: points) }
+
+    /// The pointer lets the pad go.
+    func pointerUp(_ pad: Int) {
+        guard pad >= 0, pad < triggers.count else { return }
+        triggers[pad].release()
+    }
+
     /// The hand slides on a held effect pad: up for more of the effect, down for less. Letting go
     /// puts the amount back where it was.
     func slide(_ physical: Int, by points: CGFloat) {

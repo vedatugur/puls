@@ -21,7 +21,14 @@ final class Assistant {
     @ObservationIgnored private var process: Process?
     @ObservationIgnored private var app: AppModel { AppModel.shared }
 
+    /// For the tests: a program to run in Claude Code's place, so the whole path (what is sent, how the
+    /// answer is read, what an error does) can be checked without the network or an account.
+    static var toolOverride: URL?
+
     static func locate() -> URL? {
+        // The command-line tools are tested the same way: PULS_CLAUDE names the stand-in. Only in a test run.
+        let named = Host.testing ? ProcessInfo.processInfo.environment["PULS_CLAUDE"].map { URL(fileURLWithPath: $0) } : nil
+        if let override = toolOverride ?? named { return FileManager.default.isExecutableFile(atPath: override.path) ? override : nil }
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         for path in ["\(home)/.local/bin/claude", "/opt/homebrew/bin/claude", "/usr/local/bin/claude", "\(home)/.claude/local/claude"] {
             if FileManager.default.isExecutableFile(atPath: path) { return URL(fileURLWithPath: path) }
@@ -166,7 +173,9 @@ final class Assistant {
                 guard self.process === p else { return }
                 self.process = nil
                 self.busy = false
-                guard let json = try? JSONSerialization.jsonObject(with: output) as? [String: Any],
+                // An answer counts only when the program ended well and said it was not an error: output
+                // that happens to parse after a failure is not taken for Claude's answer.
+                guard problem.isEmpty, p.terminationStatus == 0, let json = try? JSONSerialization.jsonObject(with: output) as? [String: Any],
                       let text = json["result"] as? String, (json["is_error"] as? Bool) != true else {
                     self.failed = true
                     let detail = problem.isEmpty ? (String(data: output, encoding: .utf8) ?? "") : problem

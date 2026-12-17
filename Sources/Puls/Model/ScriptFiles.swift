@@ -192,7 +192,9 @@ final class ScriptFiles {
 
     func delete(_ name: String) {
         app.engine.stop(name)
-        try? FileManager.default.trashItem(at: url(name), resultingItemURL: nil)
+        // To the Trash for the performer; for good in a test run, which must leave nothing in the performer's Trash.
+        if Host.testing { try? FileManager.default.removeItem(at: url(name)) }
+        else { try? FileManager.default.trashItem(at: url(name), resultingItemURL: nil) }
         refresh()
         if current == name {
             current = ""; text = ""; savedText = ""

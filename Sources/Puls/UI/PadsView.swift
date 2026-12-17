@@ -355,6 +355,10 @@ struct PadsView: View {
 /// A big key of the pads' play row: what it is and what it is set to. A press switches it; a press
 /// that slides up or down goes through its values instead.
 struct PlayKey: View {
+    /// The value a slide lands on: every twelve points is one value, up for the next and down for the
+    /// one before, never past either end.
+    static func slide(from: Int, by points: CGFloat, count: Int) -> Int { min(max(0, count - 1), max(0, from + Int((-points / 12).rounded()))) }
+
     let title: String
     let value: String
     var on = false
@@ -411,7 +415,7 @@ struct PlayKey: View {
                     if start == nil { start = index; sent = index }
                     guard count > 1, let from = start else { return }
                     // Every twelve points of the slide is one value: up for the next, down for the one before.
-                    let to = min(count - 1, max(0, from + Int((-g.translation.height / 12).rounded())))
+                    let to = PlayKey.slide(from: from, by: g.translation.height, count: count)
                     if to != sent { sent = to; slid = true; pick(to) }
                 }
                 .onEnded { _ in
@@ -605,6 +609,9 @@ struct PadStrip: View {
 /// A tall strip that fills from the bottom to where the hand is. It reads its value again a few
 /// times a second, so a knob turned elsewhere moves it too.
 struct TouchStrip: View {
+    /// The value a press at `y` points from the top stands for: full at the top, `least` at the bottom.
+    static func value(y: CGFloat, height: CGFloat, least: Float) -> Float { min(1, max(least, Float(1 - y / max(1, height)))) }
+
     let label: String
     var tint: Color = .white
     var least: Float = 0
@@ -624,11 +631,11 @@ struct TouchStrip: View {
             }
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 2).onChanged { g in
-                set(min(1, max(least, Float(1 - g.location.y / max(1, geo.size.height)))))
+                set(TouchStrip.value(y: g.location.y, height: geo.size.height, least: least))
             })
             // A plain click sets it too: the strip jumps to where it was pressed.
             .simultaneousGesture(SpatialTapGesture().onEnded { tap in
-                set(min(1, max(least, Float(1 - tap.location.y / max(1, geo.size.height)))))
+                set(TouchStrip.value(y: tap.location.y, height: geo.size.height, least: least))
             })
         }
     }
@@ -1196,16 +1203,14 @@ struct PadCell: View {
                 DragGesture(minimumDistance: 0)
                     .onChanged { g in
                         // A hand that slides on a held effect pad turns the effect up and down.
-                        guard !down else { pads.slide(pad, by: g.translation.height); return }
+                        guard !down else { pads.pointerMove(pad, by: g.translation.height); return }
                         down = true
                         // Hit lower on the pad to play harder.
-                        let t = pads.triggers[pad]
-                        t.velocity = Float(min(1, max(0.35, 0.4 + g.location.y / max(1, t.frame.height) * 0.65)))
-                        t.press()
+                        pads.pointerDown(pad, y: g.location.y, height: pads.triggers[pad].frame.height)
                     }
                     .onEnded { _ in
                         down = false
-                        pads.triggers[pad].release()
+                        pads.pointerUp(pad)
                     }
             )
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { pads.triggers[pad].frame = $0 }

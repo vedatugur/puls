@@ -65,6 +65,37 @@ enum SelfTest {
         check("kit balance", order.isEmpty && clipped.isEmpty && drift < 3.5,
               "sıra bozuk: \(order.isEmpty ? "yok" : order.joined(separator: ", ")); tam ölçeği aşan: \(clipped.isEmpty ? "yok" : clipped.joined(separator: ", ")); kitler arası en büyük fark " + String(format: "%.1f dB", drift))
 
+        // 3b. Every drum sounds like what it is called, in every kit: the kicks and basses dark, the toms
+        // low, the snare noisy, the cymbals bright; a hat short and its open sister longer, a crash long,
+        // a rim a click. And the characters do what their names say: Deep rings longer, Minimal shorter,
+        // Bright brighter; the hand drums are skins, the doum darker than the tek.
+        var wrong: [String] = []
+        var measured: [String: [(bright: Double, length: Double)]] = [:]
+        for kit in DrumKit.kits {
+            let m = (0..<16).map { pad -> (bright: Double, length: Double) in
+                let t = DrumKit.render(pad, variant: kit.pads[pad], sampleRate: 48_000)
+                return (DrumKit.brightness(t), DrumKit.length(t))
+            }
+            measured[kit.name] = m
+            func say(_ ok: Bool, _ what: String) { if !ok { wrong.append(kit.name + ": " + what) } }
+            for pad in 0..<4 { say(m[pad].bright < 400, DrumKit.names[pad] + " koyu değil") }
+            for pad in [8, 9] { say(m[pad].bright < 700, DrumKit.names[pad] + " alçak değil") }
+            for pad in [11, 12, 13, 14, 15] { say(m[pad].bright > 15_000, DrumKit.names[pad] + " parlak değil") }
+            let hand = kit.pads[4] == 6
+            say(hand ? m[4].bright < 1000 : m[4].bright > 10_000, "SNARE " + (hand ? "deri gibi değil" : "telli değil"))
+            say(m[15].length < 0.08 && m[14].length > m[15].length * 3, "hi-hat kısa, açık olanı uzun değil")
+            say(m[12].length > 0.6 && m[12].length > m[13].length, "CRASH uzun değil")
+            say(m[10].length < 0.07, "RIM tık değil")
+            say(m[0].length > 0.15 && m[0].length < 0.8 && m[3].length > m[0].length, "KICK ve SUB uzunluğu")
+        }
+        if let classic = measured["Classic"], let deep = measured["Deep"], let minimal = measured["Minimal"], let bright = measured["Bright"], let ethnic = measured["Ethnic"] {
+            if !(deep[0].length > classic[0].length && deep[2].length > classic[2].length) { wrong.append("Deep daha uzun çınlamıyor") }
+            if !(0..<16).allSatisfy({ minimal[$0].length <= classic[$0].length + 0.001 }) { wrong.append("Minimal daha kısa değil") }
+            if !(bright[4].bright >= classic[4].bright && bright[5].bright > classic[5].bright && bright[10].bright > classic[10].bright) { wrong.append("Bright daha parlak değil") }
+            if !(ethnic[8].bright < ethnic[7].bright && ethnic[6].bright < 1000 && ethnic[4].length > 0.3 && ethnic[10].bright > 3000 && ethnic[10].length < 0.1) { wrong.append("el davulları: düm, tek, ka") }
+        }
+        check("every drum sounds like its name", wrong.isEmpty, wrong.isEmpty ? "\(DrumKit.kits.count) kit, 16 ses: koyu, alçak, telli, parlak, kısa, uzun yerli yerinde" : wrong.joined(separator: "; "))
+
         // 4. What a session keeps of the pads: a file from before a field existed still reads, with that
         // field at its default; and everything written comes back as it was.
         let empty = try? JSONDecoder().decode(PadsModel.Setup.self, from: Data("{}".utf8))
@@ -102,6 +133,26 @@ enum SelfTest {
             && ScriptKind.of(name: "x", source: "play() // @show") == nil && ScriptKind.of(name: "x", source: String(repeating: "\n", count: 20) + "// @show") == nil
             && ScriptKind.of(name: DefaultScripts.showName, source: "") == .show && ScriptKind.of(name: "folder/" + DefaultScripts.tutorialName, source: "") == .tutorial
         check("script kinds", kinds, "etiket ve ad kuralları: \(kinds)")
+
+        // 8. Reading Claude's answers: code out of its fence, a file name out of a request, options out of
+        // JSON (with one that would not even start marked as such), and nothing out of what is not an answer.
+        let fenced = Assistant.strip("```js\nsynth.arp(true)\n```") == "synth.arp(true)" && Assistant.strip("  plain()  ") == "plain()" && Assistant.strip("```\n```") == ""
+        let slugs = Assistant.slug("Daha koyu bir bas yürüyüşü yaz, lütfen!") == "daha-koyu-bir-bas" && Assistant.slug("!!!") == "istek" && Assistant.slug("Şöyle Güzel Çıkış") == "soyle-guzel-cikis"
+        let answer = "Here you go:\n```json\n{\"options\":[{\"title\":\"Darker\",\"what\":\"closes the filter\",\"touches\":\"synth\",\"code\":\"set('synth.cutoff', 0.2)\"},{\"title\":\"Broken\",\"code\":\"this is not (\"},{\"title\":\"No code\"}]}\n```"
+        let read = Assistant.options(in: answer)
+        let options = read.count == 2 && read[0].title == "Darker" && read[0].what == "closes the filter" && read[0].problem == nil && read[1].problem != nil
+            && Assistant.options(in: "sorry, no").isEmpty && Assistant.options(in: "{\"options\": 3}").isEmpty
+            && Assistant.syntaxProblem("let a = 1; a + 1") == nil && Assistant.syntaxProblem("let = ;") != nil
+        check("reading Claude's answers", fenced && slugs && options, "çit: \(fenced), dosya adı: \(slugs), seçenekler: \(options)")
+
+        // 9. What the pointer means on the pads, the strip and a play key: the arithmetic behind the gestures.
+        let press = PadsModel.pressure(y: 0, height: 60) == 0.4 && abs(PadsModel.pressure(y: 30, height: 60) - 0.725) < 0.001 && PadsModel.pressure(y: 60, height: 60) == 1
+            && PadsModel.pressure(y: -40, height: 60) == 0.35 && PadsModel.pressure(y: 500, height: 60) == 1 && PadsModel.pressure(y: 10, height: 0) == 1
+        let strip = TouchStrip.value(y: 0, height: 200, least: 0) == 1 && TouchStrip.value(y: 200, height: 200, least: 0) == 0 && abs(TouchStrip.value(y: 50, height: 200, least: 0) - 0.75) < 0.001
+            && TouchStrip.value(y: 190, height: 200, least: 0.2) == 0.2 && TouchStrip.value(y: -30, height: 200, least: 0.2) == 1 && TouchStrip.value(y: 400, height: 200, least: 0) == 0
+        let key = PlayKey.slide(from: 2, by: -12, count: 6) == 3 && PlayKey.slide(from: 2, by: 12, count: 6) == 1 && PlayKey.slide(from: 2, by: -5, count: 6) == 2
+            && PlayKey.slide(from: 2, by: -500, count: 6) == 5 && PlayKey.slide(from: 2, by: 500, count: 6) == 0 && PlayKey.slide(from: 0, by: -24, count: 1) == 0
+        check("pointer arithmetic", press && strip && key, "pad basıncı: \(press), şerit: \(strip), düğme kaydırma: \(key)")
 
         // 5. The sampled sounds of this Mac are opened one at a time: several asked for at once, from
         // several threads, all open and none brings the process down (a launch once crashed here).

@@ -222,32 +222,43 @@ enum DrumKit {
         // peak: a driven snare at the same peak is far louder than a clean one. Changing a kit so never
         // changes the balance of the drums against each other or against the rest.
         if variant == 0 {
-            let gain = powf(10, padTrim[pad] / 20)
-            if gain != 1 { for i in 0..<t.frames { t.l[i] *= gain; t.r[i] *= gain } }
+            bring(t, by: powf(10, padTrim[pad] / 20))
         } else {
             let mine = loudness(t)
             // A hand drum is another instrument: it has a level of its own. The rest follow the plain sound.
             let target = hand ? (handLoudness[pad] ?? -9) : plainLoudness(pad, sampleRate: sampleRate) + variantLift[min(variant, variantLift.count - 1)]
-            var gain = powf(10, Float(min(26, max(-26, target - mine))) / 20)
-            // Never past full scale: a short sound cannot be made as loud as a long one without clipping.
-            let top = peak(t) * gain
-            if top > 0.98 { gain *= 0.98 / top }
-            for i in 0..<t.frames { t.l[i] *= gain; t.r[i] *= gain }
+            bring(t, by: powf(10, Float(min(26, max(-26, target - mine))) / 20))
         }
         return t
+    }
+
+    /// Turns a sound up or down. Where that would take it past full scale it is pressed instead of
+    /// clipped: a short, peaky sound (a hat, a rim, a tek) gains body and comes forward while its peak
+    /// stays under the ceiling, the way a hard hit sounds fuller, not just taller.
+    private static func bring(_ t: TrackBuffer, by gain: Float) {
+        let ceiling: Float = 0.98
+        if peak(t) * gain <= ceiling {
+            if gain != 1 { for i in 0..<t.frames { t.l[i] *= gain; t.r[i] *= gain } }
+        } else {
+            for i in 0..<t.frames {
+                t.l[i] = ceiling * fastTanh(t.l[i] * gain / ceiling)
+                t.r[i] = ceiling * fastTanh(t.r[i] * gain / ceiling)
+            }
+        }
     }
 
     /// How much each pad's plain sound is turned up or down (dB) to sit in the kit: the kick and the
     /// basses stay; the snares and the clap come under full scale (the clap's own tail gives it its
     /// level); the rim, the shaker and the closed hat come up; the toms, the crash and the open hat
-    /// come down a little.
-    private static let padTrim: [Float] = [0, 0, 0, 0, -1.4, -1.2, -1.4, 0, -1.5, -1.5, 2.2, 3, -2, 0, -1.5, 3]
+    /// come down a little. The hats, the shaker and the ride are pressed forward: measured in the
+    /// grooves, the top of the kit carried only one to three per cent of the energy.
+    private static let padTrim: [Float] = [0, 0, 0, 0, -1.4, -1.2, -1.4, 0, -1.5, -1.5, 3.5, 7, -1, 3, 1.5, 7]
     /// How much louder or quieter than the plain sound a character sits (dB): Hard a little forward,
     /// Short and Hand a little back.
     private static let variantLift: [Double] = [0, 0, 0, 1.5, -1, 0, -1.5]
     /// The level of each hand drum (LKFS for a full hit): the doum and the frame drums under the kick,
     /// the tek clear above the ka and the jingles.
-    private static let handLoudness: [Int: Double] = [4: -9, 6: -8.5, 7: -8, 8: -6.5, 9: -8, 10: -15, 11: -16]
+    private static let handLoudness: [Int: Double] = [4: -7, 6: -6.5, 7: -6.5, 8: -4.5, 9: -6, 10: -12.5, 11: -12.5]
 
     private static func peak(_ t: TrackBuffer) -> Float {
         var p: Float = 0

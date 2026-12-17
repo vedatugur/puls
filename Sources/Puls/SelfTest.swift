@@ -26,7 +26,7 @@ enum SelfTest {
                 total += 1
                 if g.name.contains("/") || g.rows.isEmpty { bad.append(g.name) }
                 if Set(g.rows.map(\.pad)).count != g.rows.count { bad.append(g.name + ": aynı ses iki satırda") }
-                for row in g.rows where row.pad < 0 || row.pad >= DrumMachine.padCount || row.steps.count != 16 || row.steps.contains(where: { !"xo.".contains($0) }) || !row.steps.contains(where: { $0 != "." }) {
+                for row in g.rows where row.pad < 0 || row.pad >= DrumMachine.padCount || row.steps.count != 16 || row.steps.contains(where: { !"xog.".contains($0) }) || !row.steps.contains(where: { $0 != "." }) {
                     bad.append("\(g.name) / \(DrumKit.names[min(15, max(0, row.pad))])")
                 }
             }
@@ -307,7 +307,8 @@ enum SelfTest {
                     let t = DrumKit.render(pad, variant: v, sampleRate: 48_000)
                     defer {
                         let d = DrumKit.loudness(t) - plainLoud
-                        quietest = min(quietest, d); loudest = max(loudest, d)
+                        // The hand drums are other instruments with levels of their own (checked with the kits' balance).
+                        if v != 6 || !(DrumKit.handPads.contains(pad) || pad == 4) { quietest = min(quietest, d); loudest = max(loudest, d) }
                         if ProcessInfo.processInfo.environment["PULS_KITS"] != nil { print(String(format: "%@ %@ %+.1f dB", DrumKit.names[pad], DrumKit.variants[v], d)) }
                     }
                     var peak: Float = 0, differs = false
@@ -397,6 +398,86 @@ enum SelfTest {
         filter.set(0.5)
         Registry.shared.params["mixer.b.filter"]?.set(0.5)
         mixer.synth.allNotesOff()
+
+        // The grooves as they sound. Every groove of the library is written to the pattern and played
+        // for two bars through the whole mixer, offline, and the sound that comes out is measured: its
+        // peak, its loudness as the ear weighs it (K-weighted, like a loudness meter), and how the
+        // energy is shared between the low end, the middle and the top. What is asserted:
+        //   - nothing clips, and every groove is clearly there;
+        //   - going from one groove to another never jumps: they sit within a few dB of each other;
+        //   - a groove with a kick has its weight in the low end, and none is all hiss or all boom.
+        do {
+            let pads = app.pads
+            let kitBefore = pads.variants, patternBefore = (0..<DrumMachine.padCount).map { p in (0..<16).map { pads.drums.step(p, $0) } }
+            app.setManualBPM(124)
+            struct Sound { var name: String; var peak: Float; var loud: Double; var low: Double; var mid: Double; var high: Double; var kick: Bool }
+            var sounds: [Sound] = []
+            let sr = mixer.sr
+            for (f, folder) in PadsModel.library.enumerated() {
+                for (g, groove) in folder.grooves.enumerated() {
+                    pads.applyGroove(folder: f, g)
+                    pads.setRunning(true)
+                    // K-weighting (the two filters of ITU-R BS.1770) and two one-pole splits, kept across blocks.
+                    var z = [[Double]](repeating: [0, 0, 0, 0], count: 2)
+                    func weigh(_ x: Double, _ c: Int) -> Double {
+                        let s1 = x + 1.69065929318241 * z[c][0] - 0.73248077421585 * z[c][1]
+                        let y1 = 1.53512485958697 * s1 - 2.69169618940638 * z[c][0] + 1.19839281085285 * z[c][1]
+                        z[c][1] = z[c][0]; z[c][0] = s1
+                        let s2 = y1 + 1.99004745483398 * z[c][2] - 0.99007225036621 * z[c][3]
+                        let y2 = s2 - 2 * z[c][2] + z[c][3]
+                        z[c][3] = z[c][2]; z[c][2] = s2
+                        return y2
+                    }
+                    let aLow = 1 - exp(-2 * Double.pi * 200 / sr), aHigh = 1 - exp(-2 * Double.pi * 4000 / sr)
+                    var lpLow = 0.0, lpHigh = 0.0
+                    var peak: Float = 0, weighed = 0.0, eLow = 0.0, eMid = 0.0, eHigh = 0.0, frames = 0
+                    let blocks = Int(8 * 60 / mixer.manualBPM * sr) / block
+                    // A bar to settle (tails of the groove before), then two bars measured.
+                    for b in 0..<(blocks + blocks / 2) {
+                        engine.tick(); app.seq.tick()
+                        mixer.render(block, l, r, cueL: nil, cueR: nil)
+                        guard b >= blocks / 2 else { continue }
+                        for i in 0..<block {
+                            peak = max(peak, abs(l[i]), abs(r[i]))
+                            let a = weigh(Double(l[i]), 0), c = weigh(Double(r[i]), 1)
+                            weighed += a * a + c * c
+                            let m = Double(l[i] + r[i]) * 0.5
+                            lpLow += aLow * (m - lpLow); lpHigh += aHigh * (m - lpHigh)
+                            let low = lpLow, high = m - lpHigh, mid = m - low - high
+                            eLow += low * low; eMid += mid * mid; eHigh += high * high
+                            frames += 1
+                        }
+                    }
+                    pads.setRunning(false)
+                    let total = max(1e-12, eLow + eMid + eHigh)
+                    sounds.append(Sound(name: groove.name, peak: peak, loud: -0.691 + 10 * log10(max(1e-12, weighed / Double(max(1, frames)))),
+                                        low: eLow / total, mid: eMid / total, high: eHigh / total, kick: groove.rows.contains { $0.pad == 0 }))
+                    if ProcessInfo.processInfo.environment["PULS_GROOVES"] != nil {
+                        let s = sounds[sounds.count - 1]
+                        print(String(format: "  %-26@ %6.1f LKFS  tepe %5.2f  bas %2.0f%%  orta %2.0f%%  tiz %2.0f%%", s.name as NSString, s.loud, s.peak, s.low * 100, s.mid * 100, s.high * 100))
+                    }
+                }
+            }
+            let clipped = sounds.filter { $0.peak >= 1 }.map(\.name)
+            let faint = sounds.filter { $0.loud < -30 }.map(\.name)
+            let louds = sounds.map(\.loud)
+            let spread = (louds.max() ?? 0) - (louds.min() ?? 0)
+            // The top of the kit is heard: over the grooves that have hats, a shaker or a ride, a fair share of the energy is above 4 kHz.
+            let withTop = zip(sounds, PadsModel.library.flatMap(\.grooves)).filter { $0.1.rows.contains { [11, 13, 14, 15].contains($0.pad) } }.map(\.0)
+            let top = withTop.isEmpty ? 0 : withTop.map(\.high).reduce(0, +) / Double(withTop.count)
+            let thin = sounds.filter { $0.kick && $0.low < 0.35 }.map(\.name)
+            let lopsided = sounds.filter { $0.high > 0.5 || $0.low > 0.98 }.map(\.name)
+            check("grooves: none clips, all are there", clipped.isEmpty && faint.isEmpty,
+                  "\(sounds.count) yürüyüş; kırpılan: \(clipped.isEmpty ? "yok" : clipped.joined(separator: ", ")); çok kısık: \(faint.isEmpty ? "yok" : faint.joined(separator: ", "))")
+            check("grooves: one level", spread < 6.5, String(format: "en kısık %.1f, en yüksek %.1f LKFS: aralarında %.1f dB", louds.min() ?? 0, louds.max() ?? 0, spread))
+            check("grooves: the top of the kit is heard", top > 0.023, String(format: "zilli %d yürüyüşte 4 kHz üstünün payı ortalama %%%.1f", withTop.count, top * 100))
+            check("grooves: weight where it belongs", thin.isEmpty && lopsided.isEmpty,
+                  "kick'i olup bası zayıf: \(thin.isEmpty ? "yok" : thin.joined(separator: ", ")); tek yana yatık: \(lopsided.isEmpty ? "yok" : lopsided.joined(separator: ", "))")
+            // The pattern and the kit go back to what they were.
+            for p in 0..<DrumMachine.padCount { for s in 0..<16 { pads.drums.setStep(p, s, patternBefore[p][s]) } }
+            pads.variants = kitBefore
+            pads.gridVersion += 1
+        }
     }
 
     /// Performs the built-in show offline, writes it to a WAV and prints the level of each two-bar stretch.

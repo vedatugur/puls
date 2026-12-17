@@ -296,8 +296,17 @@ scripts/test.sh quick
 | Ekran testi | Gerçek pencere: yerleşim, taşma, pad'ler, davul, kayıt, hedef geçişleri, eklenti penceresi | `Puls --mute --uitest` |
 | swift test | Kendi testinin XCTest içinde, hata ayıklama derlemesiyle çalışması | `swift test` |
 
-`quick` ekran testini ve `swift test`i atlar (yaklaşık bir dakika). Ekran testinde ses motorunu Mac'in ses
-sistemi üzerinden dinleyen birkaç kontrol arada bir kalır; betik tek bir başarısızlıkta bir kez daha dener.
+`quick` ekran testini ve `swift test`i atlar (yaklaşık bir dakika).
+
+Sesin kendisi de ölçülür: kendi testi kütüphanedeki her yürüyüşü mikserin tamamından iki bar çevrimdışı çalar ve
+çıkan sesin tepesine, kulağın tarttığı yüksekliğe (LKFS) ve enerjinin bas, orta ve tiz arasındaki paylaşımına
+bakar: hiçbiri kırpılmamalı, yürüyüşler birbirinden 6,5 dB'den fazla ayrılmamalı, zillerin payı duyulur olmalı.
+`PULS_GROOVES=1 Puls --selftest` tabloyu yazar; `Puls --drum-levels` her kitin on altı sesini ölçer.
+
+Ekran testinin her adımı, ses motorunun bir önceki adımdan beri ilerlemiş olmasını bekler ve sonunda kaç adımda
+ne kadar beklediğini yazar. Çalma düğmeleri, hedef sırası ve oktav gerçek fare olayıyla tıklanır; pad ve şerit
+SwiftUI hareketiyle çalıştığı için süreç içinden üretilen fare olayına yanıt vermez, onlar tetikleyicileri
+üzerinden basılır ve sonuç ayrı bir satırda bildirilir.
 
 **Çekmece.** Üst çubuktaki **☰** sekmeleri (LIBRARY, STAGE, CODE, ROUTING, MIDI, SETTINGS) yüzeyden alıp
 sağ kenarda bir çekmeceye koyar. Kapalıyken bütün yüzey deck'lere, enstrümanlara ve pad'lere kalır;

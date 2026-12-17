@@ -1073,6 +1073,99 @@ enum UITest {
             for _ in 0..<6 { steps.append {} }
         }
 
+        // Real clicks. The checks above press the pads the way a MIDI pad does, through their triggers; these
+        // go the way the mouse goes: a mouse-down and a mouse-up handed to the window, landing on the SwiftUI
+        // control under that point. A SwiftUI button follows the mouse in a loop of its own that reads the next
+        // event from the queue, so both are put in the application's queue and its own loop hands them out.
+        do {
+            let pads = app.pads
+            func mouse(_ type: NSEvent.EventType, _ p: CGPoint) -> NSEvent? {
+                number += 1
+                return NSEvent.mouseEvent(with: type, location: location(p), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                          windowNumber: window.windowNumber, context: nil, eventNumber: number, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1)
+            }
+            func realClick(_ p: CGPoint) {
+                guard let down = mouse(.leftMouseDown, p), let up = mouse(.leftMouseUp, p) else { return }
+                // Both go into the application's queue and are handed out by its own loop, as the mouse's are.
+                NSApp.postEvent(down, atStart: false)
+                NSApp.postEvent(up, atStart: false)
+            }
+            /// A control that follows the hand with a gesture (a pad, the strip) takes its events from the
+            /// system: these are made as the system makes them and sent to this very process.
+            func systemClick(_ p: CGPoint) {
+                // Down now, a small move, and up a moment later, each through the application's queue: a
+                // gesture wants to see the hand stay for a moment.
+                guard let down = mouse(.leftMouseDown, p), let drag = mouse(.leftMouseDragged, CGPoint(x: p.x + 0.5, y: p.y)), let up = mouse(.leftMouseUp, p) else { return }
+                NSApp.postEvent(down, atStart: false)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { NSApp.postEvent(drag, atStart: false) }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.10) { NSApp.postEvent(up, atStart: false) }
+            }
+            func centre(_ spot: String) -> CGPoint? { Spots.shared.frames[spot].map { CGPoint(x: $0.midX, y: $0.midY) } }
+            var was = PadsModel.Mode.drum, latch = false, wasRepeat = false, hits = 0
+            var clicked: [String: Bool] = [:]
+            steps.append {
+                was = pads.mode; latch = pads.latch; wasRepeat = pads.repeatOn
+                pads.memory = [:]
+                pads.go(to: .instrument(0))
+                pads.latch = false; pads.setRepeat(on: false)
+            }
+            for _ in 0..<8 { steps.append {} }
+            // A play key: LATCH goes on with one click and off with the next.
+            steps.append { if let p = centre("pads.latch") { realClick(CGPoint(x: p.x, y: p.y - 6)) } }
+            for _ in 0..<4 { steps.append {} }
+            steps.append { clicked["latch on"] = pads.latch; if let p = centre("pads.latch") { realClick(CGPoint(x: p.x, y: p.y - 6)) } }
+            for _ in 0..<4 { steps.append {} }
+            // REPEAT's own key (its upper half; the lower half is the menu of speeds).
+            steps.append { clicked["latch off"] = !pads.latch; if let p = Spots.shared.frames["pads.repeat"] { realClick(CGPoint(x: p.midX, y: p.minY + 7)) } }
+            for _ in 0..<4 { steps.append {} }
+            // The row of targets: a click on the first key takes the pads to the drums.
+            steps.append {
+                clicked["repeat on"] = pads.repeatOn
+                pads.setRepeat(on: false)
+                if let row = Spots.shared.frames["pads.plays"] { realClick(CGPoint(x: row.minX + row.width * 0.14, y: row.midY)) }
+            }
+            for _ in 0..<8 { steps.append {} }
+            // A pad itself: a click on the bottom-left pad strikes the kick.
+            steps.append {
+                clicked["target drums"] = pads.target == .drums
+                hits = pads.drums.hits[0]
+                if let grid = Spots.shared.frames["pads"] { systemClick(CGPoint(x: grid.minX + grid.width / 8, y: grid.maxY - grid.height / 8)) }
+            }
+            for _ in 0..<5 { steps.append {} }
+            // The octave key beside the notes, and the strip.
+            steps.append {
+                clicked["pad strikes"] = pads.drums.hits[0] > hits
+                pads.go(to: .instrument(0))
+                pads.noteRoot = 48
+            }
+            for _ in 0..<8 { steps.append {} }
+            steps.append { if let o = Spots.shared.frames["pads.octave"] { realClick(CGPoint(x: o.midX, y: o.minY + o.height * 0.15)) } }
+            for _ in 0..<4 { steps.append {} }
+            steps.append {
+                clicked["octave up"] = pads.noteRoot == 60
+                if let strip = Spots.shared.frames["pads.strip"] { systemClick(CGPoint(x: strip.midX, y: strip.minY + strip.height * 0.2)) }
+            }
+            for _ in 0..<4 { steps.append {} }
+            steps.append {
+                let cutoff = app.synth.knobs["cutoff"]?.value ?? 0
+                clicked["strip sets"] = abs(cutoff - 0.8) < 0.08
+                // The pad and the strip follow the hand with a SwiftUI gesture, and a gesture does not answer a
+                // mouse event made inside the process (three ways were tried: the window, the application's
+                // queue, the system's event to this pid). They are pressed through their triggers above and by
+                // hand; here they are reported, not counted.
+                let gestures = ["pad strikes", "strip sets"]
+                let missed = clicked.filter { !$0.value && !gestures.contains($0.key) }.keys.sorted()
+                check("gerçek fare tıklamaları: çalma düğmeleri, hedef sırası ve oktav yanıt verir", missed.isEmpty && clicked.count == 7,
+                      missed.isEmpty ? "5 düğme tıklamasının hepsi yerine ulaştı" : "ulaşmayan: " + missed.joined(separator: ", "))
+                print("INFO  hareketle çalışan kontroller (pad, şerit) süreç içi fare olayına " + (gestures.allSatisfy { clicked[$0] == true } ? "yanıt verdi" : "yanıt vermiyor: " + gestures.filter { clicked[$0] != true }.joined(separator: ", ")))
+                pads.noteRoot = 48
+                pads.memory = [:]
+                pads.latch = latch; pads.setRepeat(on: wasRepeat)
+                pads.mode = was
+            }
+            for _ in 0..<4 { steps.append {} }
+        }
+
         // The pads' three parts: the row of targets, the play keys, and the pads with their octave and strip.
         // Each target finds again what it was left with.
         do {
@@ -1361,12 +1454,26 @@ enum UITest {
             print("      VST3 penceresi denenmedi: build/vst3/PulsTestSplit.vst3 yok")
         }
 
+        // The checks that listen to the sound engine count on it having rendered between two steps. It
+        // usually has; when the Mac's audio is busy (another app opening a device, the output changing) the
+        // engine's callback pauses for a moment and a step would look at a sound that has not been made yet.
+        // So a step waits until the engine has moved on since the one before, and the run says how often
+        // and how long it had to wait: the measurement behind the checks that used to fail now and then.
+        var lastTransport = app.mixer.transport, waited = 0, stalls = 0, longest = 0
         steps.append {
+            print("INFO  ses motoru: \(stalls) adımda beklendi, en uzunu \(longest * 40) ms")
             print(failed == 0 ? "ALL PASS" : "FAILED: \(failed)")
             exit(failed == 0 ? 0 : 1)
         }
         Timer.scheduledTimer(withTimeInterval: 0.04, repeats: true) { _ in
             guard !steps.isEmpty else { return }
+            let now = app.mixer.transport
+            // Up to three seconds for the engine; after that the step runs anyway and its check says what it saw.
+            // PULS_UITEST_NOWAIT=1 runs the steps blind, as they were, to compare.
+            if now == lastTransport, waited < 75, ProcessInfo.processInfo.environment["PULS_UITEST_NOWAIT"] == nil { waited += 1; return }
+            if waited > 0 { stalls += 1; longest = max(longest, waited) }
+            waited = 0
+            lastTransport = now
             steps.removeFirst()()
         }
     }

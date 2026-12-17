@@ -716,7 +716,7 @@ final class PadsModel {
     // MARK: Grooves: whole drum patterns in folders by style, ready-made and the performer's own
 
     typealias Rows = [(pad: Int, steps: String)]
-    /// The ready-made grooves, a folder to a style. In a row x strikes and o strikes softly.
+    /// The ready-made grooves, a folder to a style. In a row x strikes, o strikes softly and g is a ghost.
     /// Pads: 0 kick, 1 kick 2, 2 bass, 4 snare, 5 clap, 6 snare 2, 7 perc, 8 tom 1, 9 tom 2, 10 rim,
     /// 11 shaker, 13 ride, 14 open hat, 15 hat.
     static let library: [(folder: String, grooves: [(name: String, rows: Rows)])] = [
@@ -733,9 +733,9 @@ final class PadsModel {
             ("Techno 4 · minimal", [(0, "x...x...x...x..."), (10, "....o.......o..o"), (11, "..o...o...o...o.")]),
         ]),
         ("Psy", [
-            ("Psy 1", [(0, "x...x...x...x..."), (2, ".ooo.ooo.ooo.ooo"), (15, "..x...x...x...x."), (4, "....x.......x...")]),
-            ("Psy 2 · open", [(0, "x...x...x...x..."), (2, ".ooo.ooo.ooo.ooo"), (14, "..x...x...x...x."), (5, "....x.......x..."), (15, "oooooooooooooooo")]),
-            ("Psy 3 · roll", [(0, "x...x...x...x..."), (2, ".ooo.ooo.ooo.ooo"), (4, "....x.......xxxx"), (15, "..x...x...x...x.")]),
+            ("Psy 1", [(0, "x...x...x...x..."), (2, ".ggg.ggg.ggg.ggg"), (15, "..x...x...x...x."), (4, "....x.......x...")]),
+            ("Psy 2 · open", [(0, "x...x...x...x..."), (2, ".ggg.ggg.ggg.ggg"), (14, "..x...x...x...x."), (5, "....x.......x..."), (15, "oooooooooooooooo")]),
+            ("Psy 3 · roll", [(0, "x...x...x...x..."), (2, ".ggg.ggg.ggg.ggg"), (4, "....x.......xxxx"), (15, "..x...x...x...x.")]),
         ]),
         ("Breaks", [
             ("Breakbeat 1", [(0, "x......x..x....."), (4, "....x.......x..."), (15, "x.o.x.o.x.o.x.o."), (14, "..............x.")]),
@@ -822,7 +822,8 @@ final class PadsModel {
             let steps = Array(row.steps)
             for s in 0..<length {
                 let c = steps[s % steps.count]
-                if c != "." { drums.setStep(row.pad, s, c == "o" ? 70 : 105) }
+                // x a full strike, o a softer one, g a ghost under the others.
+                if c != "." { drums.setStep(row.pad, s, c == "o" ? 70 : (c == "g" ? 46 : 105)) }
             }
         }
         nameGroove(PadsModel.library[folder].folder + "/" + groove.name)

@@ -19,6 +19,7 @@ visuals behind the controls.
 - [Plug-ins (Audio Unit and VST3)](#plug-ins-audio-unit-and-vst3)
 - [Tests](#tests)
 - [How moving parts are drawn](#how-moving-parts-are-drawn)
+- [License](#license)
 
 ## Running it
 
@@ -489,3 +490,12 @@ keyboard, pads) are also gathered onto three shared surfaces (`Drawn`, `DrawingB
 second), because one SwiftUI world each cost more than the drawing. `PULS_FPS=1` prints waveform draws and island
 moves per second. Every timed `Canvas` must read `timeline.date` inside its drawing closure, or the system takes the
 drawing for unchanged and the picture freezes; `--uitest` checks this with its "waveform is moving" line.
+
+## License
+
+Puls is free software: you can redistribute it and/or modify it under the terms of the GNU General Public
+License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any
+later version. See [LICENSE](LICENSE).
+
+What is in `Vendor/` keeps its own license: Ableton Link is GPL v2 or later (`Vendor/link`), asio is under the
+Boost Software License (in its source files), Steinberg's VST3 SDK is MIT (`Vendor/vst3/LICENSE.txt`).

@@ -120,7 +120,7 @@ final class FXSlotModel {
         // A filter and an EQ do nothing in the middle: they start there. A limiter starts with no gain and its
         // ceiling at the top, so choosing it changes nothing until it is turned. The others start a little in.
         if !keepAmount {
-            amount.set(t == .filter || t == .eq ? 0.5 : (t == .limiter ? 0 : 0.35), quiet: true)
+            amount.set(t == .filter || t == .eq || t == .duck ? 0.5 : (t == .limiter ? 0 : 0.35), quiet: true)
             if t == .limiter { param.set(1, quiet: true) }
         }
         AppModel.shared.saveSoon()

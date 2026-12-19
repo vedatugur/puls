@@ -628,6 +628,40 @@ enum SelfTest {
                 seq.state = SeqState()
                 app.removeInstrument(other.index)
             }
+            // The drums do not push the rest of the mix down. A chord held on the first synth and a house
+            // groove from the sequencer at the desk's own levels: the master limiter, which turns the whole
+            // mix down when it goes past its ceiling, must hardly move, or the synth ducks on every kick.
+            do {
+                seq.state = SeqState()
+                app.pads.setRunning(false)
+                let house = PadsModel.library.firstIndex { $0.folder == "House" } ?? 0
+                app.pads.applyGroove(folder: house, 0)
+                for n in [57, 60, 64] { mixer.synth.noteOn(n, velocity: 0.85) }
+                advance(beats: 2)
+                func worst(_ beats: Double) -> (cut: Float, peak: Float, rms: Float) {
+                    var cut: Float = 0, peak: Float = 0, sum: Double = 0, count = 0
+                    let blocks = Int(beats * 60 / mixer.manualBPM * mixer.sr) / block
+                    for _ in 0..<blocks {
+                        engine.tick(); app.seq.tick()
+                        mixer.render(block, l, r, cueL: nil, cueR: nil)
+                        cut = max(cut, mixer.limiting)
+                        for i in 0..<block { peak = max(peak, abs(l[i])); sum += Double(l[i] * l[i]); count += 1 }
+                    }
+                    return (-20 * log10(max(1e-6, 1 - cut)), peak, Float((sum / Double(max(1, count))).squareRoot()))
+                }
+                let alone = worst(4)
+                app.pads.setRunning(true)
+                let together = worst(8)
+                mixer.synth.allNotesOff(); advance(beats: 2)
+                let drumsAlone = worst(8)
+                let gap = 20 * log10(drumsAlone.rms / max(1e-6, alone.rms))
+                app.pads.setRunning(false)
+                mixer.synth.allNotesOff()
+                seq.state = SeqState()
+                // And at the desk's own levels a plain chord is not buried: within 14 dB of the drums (it was 22).
+                check("the drums do not push the rest of the mix down, and a chord is heard beside them", together.cut < 1.5 && gap < 14,
+                      String(format: "limiter davulla %.1f dB kısıyor; akor %.1f dBFS, davul %.1f dBFS, fark %.1f dB", together.cut, 20 * log10(max(1e-6, alone.rms)), 20 * log10(max(1e-6, drumsAlone.rms)), gap))
+            }
             // What the pads hold goes into the sequencer. A note latched on an instrument, with the sequencer
             // stopped: after a whole bar the instrument's track shows it as a live note while the pads go on
             // playing it; when the pad lets go, the note stays in the track and the sequencer plays it from
@@ -1320,6 +1354,31 @@ enum SelfTest {
             let names = FXType.eq.paramText(at1k) == "1.0 kHz" && FXType.eq.amountText(0.5) == "FLAT" && FXType.eq.amountText(1) == "+12.0 dB"
             check("fx eq", abs(up - 12) < 1 && abs(down + 24) < 1.5 && abs(beside) < 2 && abs(flat) < 0.05 && names,
                   String(format: "1 kHz: en sağda %+.1f dB, en solda %+.1f dB, 100 Hz %+.1f dB, ortada %+.2f dB", up, down, beside, flat))
+        }
+
+        // DUCK: a steady level dips by AMOUNT right after a kick (−12 dB at the middle) and is back a second
+        // later; with no kick it never moves. (A constant level, so the gain is read sample by sample.)
+        do {
+            let fx = FXProcessor(sr: Float(sr))
+            var clock = BeatClock()
+            clock.sr = Float(sr); clock.bpm = 120; clock.beatsPerSample = 120.0 / 60 / sr
+            func lowest(_ blocks: Int, kick: Bool) -> (low: Float, last: Float) {
+                var low: Float = 1, last: Float = 0
+                for b in 0..<blocks {
+                    clock.kicks = kick && b == 0 ? (0, -1, -1, -1) : (-1, -1, -1, -1)
+                    for i in 0..<block { l[i] = 0.5; r[i] = 0.5 }
+                    fx.process(.duck, l, r, block, amount: 0.5, param: 0.5, clock: clock)
+                    for i in 0..<block { low = min(low, l[i]) }
+                    last = l[block - 1]
+                }
+                return (low, last)
+            }
+            let steady = lowest(40, kick: false)
+            let dipped = lowest(Int(0.1 * sr) / block + 1, kick: true)
+            let back = lowest(Int(1.5 * sr) / block, kick: false)
+            let dipDB = 20 * log10(dipped.low / 0.5), backDB = 20 * log10(back.last / 0.5)
+            check("fx duck", abs(dipDB + 12) < 0.5 && abs(backDB) < 0.1 && abs(steady.low - 0.5) < 0.001 && FXType.duck.amountText(0.5) == "-12 dB",
+                  String(format: "vuruştan sonra en derin %+.1f dB, bir buçuk saniye sonra %+.2f dB, vuruşsuz %.3f", dipDB, backDB, steady.low))
         }
 
         // The compressor and the limiter. A loud tone and a quiet one through the compressor at full: the

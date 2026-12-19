@@ -395,6 +395,9 @@ final class DrumMachine {
     var external = false
     let hitsOut = UnsafeMutablePointer<UInt32>.allocate(capacity: 256)
     private(set) var hitsOutCount = 0
+    /// Where in this block the kicks (KICK and KICK 2) struck, for the DUCK effect: up to four, -1 for none.
+    private(set) var kicks: (Int, Int, Int, Int) = (-1, -1, -1, -1)
+    private var kickCount = 0
     /// Per pad: switched off. A drum that is off makes no sound, whoever strikes it.
     let muted: UnsafeMutablePointer<Bool>
     var running = false
@@ -519,6 +522,11 @@ final class DrumMachine {
 
     private func start(_ pad: Int, _ velocity: Float, delay: Int, byHand: Bool = false) {
         guard pad >= 0, pad < DrumMachine.padCount, !muted[pad] else { return }
+        if pad <= 1, kickCount < 4 {
+            let at = max(0, delay)
+            switch kickCount { case 0: kicks.0 = at; case 1: kicks.1 = at; case 2: kicks.2 = at; default: kicks.3 = at }
+            kickCount += 1
+        }
         if external {
             // The kit is elsewhere: the strike goes out as (offset, pad, velocity) and lights the pad as usual.
             if hitsOutCount < 256 {
@@ -547,6 +555,7 @@ final class DrumMachine {
     func render(_ outL: UnsafeMutablePointer<Float>, _ outR: UnsafeMutablePointer<Float>, _ n: Int, clock: BeatClock) {
         memset(outL, 0, n * 4); memset(outR, 0, n * 4)
         hitsOutCount = 0
+        kicks = (-1, -1, -1, -1); kickCount = 0
         guard os_unfair_lock_trylock(&lock) else { return }
         defer { os_unfair_lock_unlock(&lock) }
 

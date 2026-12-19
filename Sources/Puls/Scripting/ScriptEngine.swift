@@ -204,6 +204,14 @@ final class ScriptEngine {
 
     // MARK: What scripts can reach
 
+    /// Performance files speak of a synth's VOLUME on the scale it had before the synth got its makeup
+    /// gain: what a file sets is turned down by as much, what it reads turned up, so files sound as written.
+    static func scriptScale(_ id: String) -> Float {
+        guard id.hasSuffix(".volume"), id.hasPrefix("synth") else { return 1 }
+        let head = id.dropLast(".volume".count).dropFirst("synth".count)
+        return head.allSatisfy(\.isNumber) ? 1 / Synth.makeup : 1
+    }
+
     private func stem(_ kind: Int) -> TrackBuffer {
         if let t = stems[kind], t.sampleRate == app.mixer.sr { return t }
         let t = kind == 1 ? ShowStems.melody(sampleRate: app.mixer.sr) : ShowStems.drums(sampleRate: app.mixer.sr)
@@ -222,10 +230,10 @@ final class ScriptEngine {
             guard let p = params()[id] else { self?.say("? \(layer): unknown control \(id)"); return true }
             // The performer's hand is on it: leave it alone and say so, so a ramp can let go.
             if p.inHand { return false }
-            p.set(Float(v))
+            p.set(Float(v) * ScriptEngine.scriptScale(id))
             return true
         } as @convention(block) (String, Double) -> Bool)
-        put("_get", { (id: String) in Double(params()[id]?.value ?? 0) } as @convention(block) (String) -> Double)
+        put("_get", { (id: String) in Double((params()[id]?.value ?? 0) / ScriptEngine.scriptScale(id)) } as @convention(block) (String) -> Double)
         put("_reset", { (id: String) in params()[id]?.reset() } as @convention(block) (String) -> Void)
         put("_press", { [weak self] (id: String) in
             if let t = triggers()[id] { t.press() } else { self?.say("? \(layer): unknown control \(id)") }
@@ -295,6 +303,8 @@ final class ScriptEngine {
             let name = (which.toString() ?? "").uppercased()
             if let found = self.app.instruments.first(where: { $0.name == name }) { return Double(found.index) }
             guard make, let added = self.app.addInstrument(name: name) else { return -1 }
+            // A file that never sets its new instrument's VOLUME gets the loudness it was written for.
+            added.synth.knobs["volume"].map { $0.set($0.def * ScriptEngine.scriptScale("synth.volume"), quiet: true) }
             run?.madeInstruments.append(added.index)
             return Double(added.index)
         } as @convention(block) (JSValue, Bool) -> Double)

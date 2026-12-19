@@ -505,6 +505,8 @@ final class Mixer {
         // The drums come before the instruments: when a real kit in a plug-in plays them, this block's
         // strikes have to be known by the time that instrument is rendered.
         drums.render(chL, chR, n, clock: clock)
+        // The kicks of this block, for every DUCK that follows them.
+        clock.kicks = drums.kicks
         deliver(routes[Mixer.routeDrums], n, fallback: Mixer.padCh)
         if os_unfair_lock_trylock(&instrumentLock) {
             // The drum machine is silent itself only while the kit it is sent to is really there.

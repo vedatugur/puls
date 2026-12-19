@@ -45,6 +45,10 @@ final class Synth {
     static let arpBeats: [Double] = [1, 0.5, 0.25, 0.125, 2, 4]
     static let arpNames = ["1/4", "1/8", "1/16", "1/32", "1/2", "1/1"]
     static let arpOrder = [5, 4, 0, 1, 2, 3]
+    /// How much louder the synth comes out than it did before 2026-12-20 (+9.5 dB): at the desk's own levels
+    /// a chord sat about 22 dB under the drums and disappeared when they came in. Performance files keep
+    /// the old scale for VOLUME (see `ScriptEngine.scriptScale`), so every file sounds as it did.
+    static let makeup: Float = 3
     /// The lengths a synced LFO can take, slow to fast, in beats: bars, straight, dotted (.) and triplet (T).
     static let lfoDivisions: [(beats: Double, name: String)] = [
         (16, "4 BARS"), (8, "2 BARS"), (4, "1 BAR"), (3, "1/2."), (2, "1/2"), (1.5, "1/4."), (4.0 / 3, "1/2T"), (1, "1/4"),
@@ -489,7 +493,7 @@ final class Synth {
                 outR[i] = xr * dry + bodyTopR.lowpass(sr2) * wet * 1.5
             }
         }
-        let vol = p.volume * 0.8
+        let vol = p.volume * 0.8 * Synth.makeup
         for i in 0..<n {
             outL[i] = fastTanh(outL[i] * vol)
             outR[i] = fastTanh(outR[i] * vol)

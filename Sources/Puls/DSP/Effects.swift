@@ -3,7 +3,7 @@ import Accelerate
 
 /// The effects an FX slot can hold. Each has one main AMOUNT knob and one secondary knob.
 enum FXType: Int, CaseIterable, Codable {
-    case filter, delay, reverb, flanger, phaser, chorus, gater, crush, beatRepeat, drive, pitch, eq, compressor, limiter
+    case filter, delay, reverb, flanger, phaser, chorus, gater, crush, beatRepeat, drive, pitch, eq, compressor, limiter, duck
 
     var name: String {
         switch self {
@@ -21,6 +21,7 @@ enum FXType: Int, CaseIterable, Codable {
         case .eq: "EQ"
         case .compressor: "COMP"
         case .limiter: "LIMIT"
+        case .duck: "DUCK"
         }
     }
 
@@ -42,6 +43,7 @@ enum FXType: Int, CaseIterable, Codable {
         case .eq: "EQ: makes one band of the sound louder or quieter. AMOUNT is flat in the middle; left cuts the band (down to −24 dB), right lifts it (up to +12 dB). FREQ is where the band is, from 40 Hz (the deep low end) to 16 kHz (the air). Three EQs in one unit make a three-band equalizer."
         case .compressor: "COMP (compressor): evens out the loud and the quiet, so the sound sits steady and fuller. AMOUNT is how much (it squeezes harder and makes up the level it took); SPEED is how fast it grabs and lets go: slow glues the sound together, fast catches every hit."
         case .limiter: "LIMIT (limiter): nothing gets past the ceiling. GAIN makes the sound louder going in (up to +18 dB) while the peaks are held down; CEILING is the highest it may go (−12 dB to 0 dB)."
+        case .duck: "DUCK (sidechain): dips this channel on every kick of the drums, so a bass or a pad makes room for the kick, or pumps with it. AMOUNT is how deep the dip is (up to −24 dB); RELEASE how long it takes to come back (40 ms to 600 ms)."
         }
     }
 
@@ -57,6 +59,7 @@ enum FXType: Int, CaseIterable, Codable {
         case .eq: "FREQ"
         case .compressor: "SPEED"
         case .limiter: "CEILING"
+        case .duck: "RELEASE"
         }
     }
 
@@ -76,6 +79,7 @@ enum FXType: Int, CaseIterable, Codable {
             let ms = FXTables.compAttack(p) * 1000
             return ms < 10 ? String(format: "%.1f ms", ms) : "\(Int(ms.rounded())) ms"
         case .limiter: return String(format: "%.1f dB", FXTables.limitCeilingDB(p))
+        case .duck: return "\(Int((FXTables.duckRelease(p) * 1000).rounded())) ms"
         default: return "\(Int(p * 100))"
         }
     }
@@ -88,6 +92,7 @@ enum FXType: Int, CaseIterable, Codable {
             return db == 0 ? "FLAT" : String(format: "%+.1f dB", db)
         case .compressor: return a < 0.01 ? "OFF" : String(format: "%.0f dB", FXTables.compThresholdDB(a))
         case .limiter: return String(format: "+%.1f dB", FXTables.limitGainDB(a))
+        case .duck: return a < 0.01 ? "OFF" : String(format: "%.0f dB", FXTables.duckDB(a))
         default: return "\(Int((a * 100).rounded()))"
         }
     }
@@ -112,6 +117,9 @@ enum FXTables {
     /// The limiter's GAIN going in (0 to +18 dB) and its CEILING (−12 dB to 0 dB).
     static func limitGainDB(_ a: Float) -> Float { 18 * min(1, max(0, a)) }
     static func limitCeilingDB(_ p: Float) -> Float { -12 + 12 * min(1, max(0, p)) }
+    /// The duck's dip (0 to −24 dB) and how long it takes to come back (40 ms to 600 ms).
+    static func duckDB(_ a: Float) -> Float { -24 * min(1, max(0, a)) }
+    static func duckRelease(_ p: Float) -> Float { 0.04 * powf(0.6 / 0.04, min(1, max(0, p))) }
     /// The EQ's FREQ knob: 40 Hz to 16 kHz, evenly by octaves.
     static func eqHz(_ p: Float) -> Float { 40 * powf(16000 / 40, min(1, max(0, p))) }
     static let delayBeats: [Float] = [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4]
@@ -136,6 +144,9 @@ struct BeatClock {
     /// Beats since the transport was last reset. Unlike `beat` it never jumps when a deck
     /// loops or seeks, so anything scheduled ahead of time is timed against this.
     var transport: Double = 0
+    /// Where in this block the drum machine's kicks strike (samples from its start), -1 for none: the
+    /// DUCK effect dips on them.
+    var kicks: (Int, Int, Int, Int) = (-1, -1, -1, -1)
 }
 
 private final class Freeverb {
@@ -250,6 +261,10 @@ final class FXProcessor {
     private var eqOctave: Float = -1
     /// The compressor's and the limiter's level followers.
     private var compEnv: Float = 0, limitEnv: Float = 0
+    /// Where the chunk being worked on starts in the block, in samples.
+    private var offset = 0
+    /// How far the duck is dipped now (0 open, 1 fully down), and the samples left of its fall.
+    private var duckDip: Float = 0, duckFalling = 0
 
     init(sr: Float) {
         self.sr = sr
@@ -269,7 +284,7 @@ final class FXProcessor {
         repOn = false; holdCount = 0; toneL = 0; toneR = 0; gate = 1; heard = 0
         pitchPhase = 0
         eqL.reset(); eqR.reset(); eqDB = 0; eqHz = 0; eqOctave = -1
-        compEnv = 0; limitEnv = 0
+        compEnv = 0; limitEnv = 0; duckDip = 0; duckFalling = 0
     }
 
     /// A repeat that is switched off still takes in what passes, so that pressing ON repeats the
@@ -300,6 +315,7 @@ final class FXProcessor {
         while done < n {
             let m = min(64, n - done)
             let beat = clock.beat + Double(done) * clock.beatsPerSample
+            offset = done
             chunk(l + done, r + done, m, amount: amount, param: param, clock: clock, beat: beat)
             done += m
         }
@@ -309,6 +325,20 @@ final class FXProcessor {
                        amount: Float, param: Float, clock: BeatClock, beat: Double) {
         let mask = FXProcessor.mask
         switch current {
+        case .duck:
+            // On a kick the level falls to the dip in 3 ms (no click), then comes back exponentially.
+            let k = clock.kicks
+            let fall = max(1, Int(0.003 * sr))
+            let back = 1 - expf(-1 / (FXTables.duckRelease(param) * sr))
+            for i in 0..<n {
+                let at = offset + i
+                if at == k.0 || at == k.1 || at == k.2 || at == k.3 { duckFalling = fall }
+                if duckFalling > 0 { duckDip += (1 - duckDip) / Float(duckFalling); duckFalling -= 1 } else { duckDip -= duckDip * back }
+                let depth = 1 - dbToLin(FXTables.duckDB(amt.next(amount)))
+                let g = 1 - depth * duckDip
+                l[i] *= g; r[i] *= g
+            }
+
         case .compressor:
             // A level follower on the louder side; above the threshold the level is turned down at 4:1,
             // and half of what the loudest sound loses is given back to all of it.

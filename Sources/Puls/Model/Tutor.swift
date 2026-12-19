@@ -71,15 +71,10 @@ final class Tutor {
     var frame: CGRect? {
         guard !target.isEmpty else { return nil }
         if target == "seq.drums" || target == "seq.roll" || target == "seq.grid" {
-            // Parts of the sequencer's grid, worked out from where the grid is.
+            // The sequencer's grid: a page shows one track, so the drums and the roll are each the whole grid.
             let seq = AppModel.shared.seq, f = seq.canvasFrame
-            guard seq.open, f.width > 0 else { return nil }
-            // The same split the grid itself uses (worked out at its own size; the proportions hold when scaled).
-            let l = SequencerView.layout(seq, size: f.size)
-            let split = f.minY + (l.rollTop - SeqLayout.gap)
-            if target == "seq.grid" { return f }
-            return target == "seq.drums" ? CGRect(x: f.minX, y: f.minY, width: f.width, height: split - f.minY)
-                                         : CGRect(x: f.minX, y: split + 2, width: f.width, height: f.maxY - split - 2)
+            guard seq.open, seq.page != .all, f.width > 0 else { return nil }
+            return f
         }
         let r = Registry.shared.params[target]?.frame ?? Registry.shared.triggers[target]?.frame ?? Spots.shared.frames[target] ?? .zero
         return r.width > 0 ? r : nil

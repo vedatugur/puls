@@ -10,21 +10,26 @@ struct SeqLayout {
     /// How many rows the piano roll shows, and its lowest note.
     let rollRows: Int
     let base: Int
-    /// How many steps the grid is wide: the longer of the drums and the lane on screen.
+    /// How many steps the grid is wide: the length of the track the page shows.
     let steps: Int
-    /// The drums' own length and the lane's. The shorter one is drawn again across the grid, and a
-    /// press on a repeat lands on the step it repeats.
+    /// The drums' own length and the lane's (on a page both are the track's length).
     var drumSteps = 16
     var noteSteps = 16
+    /// The tallest a row is drawn: a page with few drum rows does not blow them up to fill the height.
+    var maxRowH: CGFloat = .infinity
 
     static let labelW: CGFloat = 62
     static let rulerH: CGFloat = 15
     static let gap: CGFloat = 7
 
-    var rowH: CGFloat { max(6, (size.height - SeqLayout.rulerH - SeqLayout.gap) / CGFloat(pads.count + rollRows)) }
+    /// The room between the drum rows and the roll, when a grid has both.
+    private var middle: CGFloat { !pads.isEmpty && rollRows > 0 ? SeqLayout.gap : 0 }
+    var rowH: CGFloat { min(maxRowH, max(6, (size.height - SeqLayout.rulerH - middle) / CGFloat(max(1, pads.count + rollRows)))) }
     var cellW: CGFloat { max(1, (size.width - SeqLayout.labelW) / CGFloat(steps)) }
     var drumsTop: CGFloat { SeqLayout.rulerH }
-    var rollTop: CGFloat { SeqLayout.rulerH + CGFloat(pads.count) * rowH + SeqLayout.gap }
+    var rollTop: CGFloat { SeqLayout.rulerH + CGFloat(pads.count) * rowH + middle }
+    /// Where the rows end: below it the page is empty.
+    var bottom: CGFloat { rollTop + CGFloat(rollRows) * rowH }
 
     enum Place: Equatable {
         case drumLabel(pad: Int)
@@ -61,9 +66,11 @@ struct SeqLayout {
     }
 }
 
-/// The big sequencer: drum lanes above, the synth's notes below, on one ruler of bars.
-/// Click to put a hit or a note, click again to take it away, drag a note to make it longer;
-/// with KAYIT on, what is played on the pads and the keyboard is written as it loops.
+/// The big sequencer. A row of pages on top: ALL, where every track is a row of its own, and a page
+/// for each track (the drums, every instrument), where that track alone fills the grid. The page and
+/// the pads go together: turning the page sends the pads there, and the pads turn the page.
+/// Click to put a hit or a note, click again to take it away, drag a note to make it longer; with
+/// REC on, what is played on the pads and the keyboard is written as it loops.
 struct SequencerView: View {
     @Environment(AppModel.self) private var app
     @State private var gesture = Gesture.none
@@ -83,7 +90,7 @@ struct SequencerView: View {
     private static let noteNames = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
     private static var families: [Color] { Theme.families }
     /// The lanes shown when not all sixteen are: hat, open hat, rim, perc, clap, snare, bass, kick.
-    private static let usual = [15, 14, 10, 7, 5, 4, 2, 0]
+    static let usual = [15, 14, 10, 7, 5, 4, 2, 0]
 
     static func name(of note: Int) -> String { noteNames[note % 12] + "\(note / 12 - 1)" }
 
@@ -97,93 +104,70 @@ struct SequencerView: View {
         return (usual + used).sorted(by: >)
     }
 
+    /// The grid of the page: the drum rows on the DRUMS page, a piano roll of about twelve points a
+    /// row on an instrument's page (OCTAVE moves it).
     static func layout(_ seq: Sequencer, size: CGSize) -> SeqLayout {
-        // Rows are kept about 12 points tall: the drum lanes take what they need, the piano roll
-        // takes the rest, never fewer than six notes (scroll or OKTAV moves it).
-        let pads = lanes(seq)
-        let fit = Int((size.height - SeqLayout.rulerH - SeqLayout.gap) / 11.8)
-        return SeqLayout(size: size, pads: pads, rollRows: max(6, min(25, fit - pads.count)), base: seq.base, steps: seq.gridSteps(seq.edit),
-                         drumSteps: seq.steps(seq.edit), noteSteps: seq.noteSteps(seq.edit))
+        if case .instrument = seq.page {
+            let fit = Int((size.height - SeqLayout.rulerH) / 12)
+            let steps = seq.noteSteps(seq.noteEdit)
+            return SeqLayout(size: size, pads: [], rollRows: max(6, min(48, fit)), base: seq.base, steps: steps, drumSteps: steps, noteSteps: steps)
+        }
+        let steps = seq.steps(seq.edit)
+        return SeqLayout(size: size, pads: lanes(seq), rollRows: 0, base: seq.base, steps: steps, drumSteps: steps, noteSteps: steps, maxRowH: 26)
     }
 
     var body: some View {
         let seq = app.seq
         Panel("SEQUENCER", .pads, trailing: AnyView(Chip(text: "CLOSE") { seq.open = false }.fixedSize().help("Close the sequencer and go back to the synth and pads"))) {
             VStack(spacing: 6) {
-                // Two short rows rather than one long one, so the sequencer fits a narrow place without being drawn small.
                 header.boxed().frame(height: 22)
-                channels.boxed().frame(height: 22)
-                tools.boxed().frame(height: 22)
-                Island(touch: Touch(down: { p, _, shift in press(p, accent: shift) }, move: { drag($0) }, up: { _ in release() }), inside: true) {
-                    SequencerCanvas(seq: seq, drums: app.mixer.drums)
+                if seq.page == .all {
+                    sceneRow.boxed().frame(height: 22)
+                    SeqAllView()
+                } else {
+                    trackRow.boxed().frame(height: 22)
+                    tools.boxed().frame(height: 22)
+                    Island(touch: Touch(down: { p, _, shift in press(p, accent: shift) }, move: { drag($0) }, up: { _ in release() }), inside: true) {
+                        SequencerCanvas(seq: seq, drums: app.mixer.drums)
+                    }
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { seq.canvasFrame = $0 }
+                    .onGeometryChange(for: CGSize.self) { $0.size } action: { seq.canvasSize = $0 }
                 }
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { seq.canvasFrame = $0 }
-                .onGeometryChange(for: CGSize.self) { $0.size } action: { seq.canvasSize = $0 }
             }
         }
     }
 
-    /// The top row: transport, tool, pattern, length and lane.
+    /// The top row: the transport, recording, and the pages.
     private var header: some View {
         let seq = app.seq
         return HStack(spacing: 5) {
             Pad(trigger: app.pads.run, label: seq.running ? "■ STOP" : "▶ PLAY").frame(width: 58)
-                .help("Loop the pattern or stop it")
+                .help("Run or stop every track. The same key as ▶ SEQ on the pads.")
             Chip(text: (seq.recording ? "● REC" : "○ REC") + recordTarget, on: seq.recording, tint: .red) { seq.recording.toggle() }
-                .fixedSize().spot("seq.rec").help("On: while the sequencer runs, what you play is written to the nearest step of the channel you play: drums to DRUMS, notes to the lane of the instrument the pads or the keyboard are playing (a lane is made if it has none)")
-            Segments(options: ["DRAW", "SELECT"], selected: seq.tool == .draw ? 0 : 1, tint: .yellow) { seq.tool = $0 == 0 ? .draw : .select; if $0 == 0 { seq.clearSelection() } }
-                .frame(width: 104)
-                .help("DRAW: click to put, click to remove; move a note by its body, lengthen it by its right end. SELECT: drag a frame around things or click them one by one (Shift adds), then move, duplicate or delete them together.")
-            Text("PATTERN").font(Theme.label(8.5)).foregroundStyle(Theme.faint).fixedSize().padding(.leading, 6)
-            HStack(spacing: 5) {
-            ForEach(0..<DrumMachine.patternCount, id: \.self) { p in
-                let name = Sequencer.patternNames[p]
-                Chip(text: seq.playing == p && seq.running ? "▶ " + name : (seq.queued == p ? "… " + name : name),
-                     on: seq.edit == p, tint: seq.queued == p ? .yellow : Zone.pads.color) { seq.select(p) }
-                    .frame(width: 38)
-                    .help("Pattern \(name): pressed while playing, it takes over at the end of the playing pattern")
-            }
-            }
-            .spot("seq.patterns")
-            // The note lanes: which one the roll shows, and the instrument it plays.
-            Menu {
-                Section("Lane on screen") {
-                    ForEach(seq.laneInstruments.indices, id: \.self) { i in
-                        Button((i == seq.lane ? "✓ " : "   ") + "Lane \(i + 1)  →  " + (app.instrument(seq.laneInstruments[i])?.name ?? "SYNTH")) { seq.selectLane(i) }
-                    }
-                }
-                Section("This lane plays") {
+                .fixedSize().spot("seq.rec").help("On: while the sequencer runs, what you play is written to the nearest step of the track you play: drums to DRUMS, notes to the instrument the pads or the keyboard are playing")
+            Rectangle().fill(Theme.stroke).frame(width: 1, height: 16).padding(.horizontal, 3)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 3) {
+                    pageKey("ALL", on: seq.page == .all, tint: .white) { seq.page = .all }
+                        .spot("seq.page.all").help("Every track at once, one row each: its pattern, its switch, its length, and what it plays. Click a row to open its page.")
+                    pageKey("DRUMS", on: seq.page == .drums, tint: Zone.pads.color) { seq.page = .drums }
+                        .spot("seq.page.drums").help("The drums alone, every drum a row. The pads go to the drums too.")
                     ForEach(app.instruments) { instrument in
-                        Button((instrument.index == seq.laneInstruments[seq.lane] ? "✓ " : "   ") + instrument.name) { seq.setLaneInstrument(instrument.index) }
+                        pageKey(instrument.name, on: seq.page == .instrument(instrument.index), tint: Zone.synth.color) { seq.page = .instrument(instrument.index) }
+                            .spot("seq.page.inst\(instrument.index)")
+                            .help("\(instrument.name) alone, in a piano roll. The pads go to \(instrument.name) too.")
                     }
                 }
-                Section("Add a lane for") {
-                    ForEach(app.instruments) { instrument in
-                        Button(instrument.name) { seq.addLane(instrument: instrument.index) }.disabled(seq.laneInstruments.count >= Sequencer.maxLanes)
-                    }
-                }
-                if seq.laneInstruments.count > 1 {
-                    Section("Copy this lane's notes to") {
-                        ForEach(seq.laneInstruments.indices, id: \.self) { i in
-                            if i != seq.lane { Button("Lane \(i + 1)  →  " + (app.instrument(seq.laneInstruments[i])?.name ?? "SYNTH")) { seq.copyLane(to: i) } }
-                        }
-                    }
-                    Button("Remove this lane and its notes") { seq.removeLane() }
-                }
-            } label: {
-                Text("LANES ▾")
-                    .font(Theme.label(9.5)).foregroundStyle(.black).lineLimit(1)
-                    .padding(.horizontal, 7).frame(maxHeight: .infinity)
-                    .background(RoundedRectangle(cornerRadius: 6).fill(Zone.synth.color)).contentShape(Rectangle())
             }
-            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().padding(.leading, 6)
-            .spot("seq.lanes")
-            .help("The note lanes. Each lane plays one instrument, so the sequencer can play a bass on one synth and chords on another while you play a third by hand. The roll shows one lane; the others' notes are faint behind it.")
-            Spacer(minLength: 0)
+            .spot("seq.pages")
         }
     }
 
-    /// Where a recording goes right now: the channel the pads are playing.
+    private func pageKey(_ text: String, on: Bool, tint: Color, _ action: @escaping () -> Void) -> some View {
+        Chip(text: text, on: on, tint: tint, action: action).fixedSize()
+    }
+
+    /// Where a recording goes right now: the track the pads are playing.
     private var recordTarget: String {
         let pads = app.pads
         let name = app.instrument(pads.noteTarget)?.name ?? "SYNTH"
@@ -195,72 +179,131 @@ struct SequencerView: View {
         }
     }
 
-    /// The channels: everything that runs side by side in this pattern. The drums, a lane of notes
-    /// for each instrument that has one, and the loop of each input. Each has its own switch and
-    /// its own length.
-    private var channels: some View {
-        let seq = app.seq
-        let _ = app.pads.gridVersion
-        return ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 10) {
-                HStack(spacing: 2) {
-                    Chip(text: (seq.drumsOn ? "▶ " : "■ ") + "DRUMS", on: seq.drumsOn, tint: Zone.pads.color) { seq.setDrumsOn(!seq.drumsOn) }
-                        .fixedSize().spot("seq.channel.drums").help("The drums' own switch: off, the other channels go on without them")
-                    ForEach([1, 2, 4], id: \.self) { n in
-                        Chip(text: "\(n)", on: seq.steps(seq.edit) == n * 16) { seq.setDrumBars(n) }.frame(width: 20)
-                            .help("Make the drums \(n) bars long in this pattern; the note lanes keep their own length")
-                    }
-                }
-                ForEach(seq.laneInstruments.indices, id: \.self) { i in
-                    let name = app.instrument(seq.laneInstruments[i])?.name ?? "SYNTH"
-                    HStack(spacing: 2) {
-                        Chip(text: seq.laneOn[i] ? "▶" : "■", on: seq.laneOn[i], tint: Zone.synth.color) { seq.setLaneOn(i, !seq.laneOn[i]) }
-                            .frame(width: 20).help("This lane's own switch: off, it keeps its notes and stays silent")
-                        Chip(text: name, on: i == seq.lane, tint: Zone.synth.color) { seq.selectLane(i) }
-                            .fixedSize().help("Show this lane in the roll below")
-                        ForEach([1, 2, 4], id: \.self) { n in
-                            Chip(text: "\(n)", on: seq.laneBars[i] == n) { seq.setLaneBars(n, lane: i) }.frame(width: 20)
-                                .help("Make this lane \(n) bars long in this pattern, whatever the drums' length")
-                        }
-                    }
-                }
-                ForEach(app.inputs) { input in LoopChannel(input: input) }
-            }
-            .padding(.horizontal, 2)
+    /// A track's four patterns: the one on screen is lit, ▶ marks the one sounding, … the one waiting.
+    static func patternKeys(_ seq: Sequencer, _ track: Sequencer.Track, width: CGFloat = 32) -> some View {
+        let _ = seq.laneVersion
+        let shown: Int, sounding: Int, waiting: Int?
+        switch track {
+        case .drums: shown = seq.edit; sounding = seq.playing; waiting = seq.queued
+        case .lane(let i): shown = seq.pattern(ofLane: i); sounding = seq.playing(ofLane: i); waiting = seq.queued(ofLane: i)
         }
-        .spot("seq.channels")
+        let tint = track == .drums ? Zone.pads.color : Zone.synth.color
+        return HStack(spacing: 3) {
+            ForEach(0..<DrumMachine.patternCount, id: \.self) { p in
+                let name = Sequencer.patternNames[p]
+                Chip(text: sounding == p && seq.running && waiting == nil ? "▶ " + name : (waiting == p ? "… " + name : name),
+                     on: shown == p, tint: waiting == p ? .yellow : tint) { seq.select(p, track: track) }
+                    .frame(width: width)
+                    .help("Pattern \(name) of this track: pressed while playing, it takes over at the end of the track's playing pattern; the other tracks stay where they are")
+            }
+        }
     }
 
-    /// The second row: what a new note is like (or, while things are picked, what can be done
-    /// with them), and what applies to the whole pattern.
-    private var tools: some View {
+    /// The track's own row: its switch, its pattern, its length, and what only this kind of track has.
+    private var trackRow: some View {
         let seq = app.seq
+        let _ = seq.laneVersion
+        let _ = app.pads.gridVersion
+        let drums = seq.page == .drums
+        let track: Sequencer.Track = drums ? .drums : .lane(seq.lane)
+        let on = drums ? seq.drumsOn : (seq.lane < seq.laneOn.count ? seq.laneOn[seq.lane] : true)
+        let length = drums ? seq.steps(seq.edit) / 16 : (seq.lane < seq.laneBars.count ? seq.laneBars[seq.lane] : 1)
         return HStack(spacing: 5) {
-            // While things are picked the row is theirs: the length and octave buttons step aside.
-            if !seq.hasSelection {
-                Text("NOTE").font(Theme.label(8.5)).foregroundStyle(Theme.faint).fixedSize().padding(.leading, 6)
+            Chip(text: on ? "▶ ON" : "■ OFF", on: on, tint: drums ? Zone.pads.color : Zone.synth.color) {
+                if drums { seq.setDrumsOn(!on) } else { seq.setLaneOn(seq.lane, !on) }
+            }
+            .frame(width: 50).spot("seq.track.on")
+            .help("This track's own switch: off, it keeps its pattern and stays silent while the others go on")
+            Text("PATTERN").font(Theme.label(8.5)).foregroundStyle(Theme.faint).fixedSize().padding(.leading, 4)
+            SequencerView.patternKeys(seq, track).spot("seq.patterns")
+            Text("BARS").font(Theme.label(8.5)).foregroundStyle(Theme.faint).fixedSize().padding(.leading, 4)
+            ForEach([1, 2, 4], id: \.self) { n in
+                Chip(text: "\(n)", on: length == n) { if drums { seq.setDrumBars(n) } else { seq.setLaneBars(n) } }.frame(width: 22)
+                    .help("Make this track \(n) bars long in this pattern; the other tracks keep their own length")
+            }
+            Rectangle().fill(Theme.stroke).frame(width: 1, height: 16).padding(.horizontal, 3)
+            if drums {
+                // Whole grooves for the drums, the same menu as on the pads.
+                GrooveMenu().frame(maxWidth: 260)
+                Chip(text: "ALL PADS", on: seq.allPads) { seq.allPads.toggle() }.fixedSize()
+                    .help("Off: the eight most used drums and any that have hits. On: all sixteen pads.")
+            } else {
+                Text("NOTE").font(Theme.label(8.5)).foregroundStyle(Theme.faint).fixedSize()
                 ForEach([(1, "1/16"), (2, "1/8"), (4, "1/4"), (8, "1/2")], id: \.0) { length, name in
                     Chip(text: name, on: seq.noteLength == length, tint: Zone.synth.color) { seq.noteLength = length }.frame(width: 32)
                         .help("The length of a note you put; you can also lengthen a note by dragging to the right")
                 }
-                Text("OCTAVE").font(Theme.label(8.5)).foregroundStyle(Theme.faint).fixedSize().padding(.leading, 6)
+                Text("OCTAVE").font(Theme.label(8.5)).foregroundStyle(Theme.faint).fixedSize().padding(.leading, 4)
                 Chip(text: "−") { seq.base = max(12, seq.base - 12) }.frame(width: 22).help("Move the note grid down an octave")
                 Chip(text: "+") { seq.base = min(96, seq.base + 12) }.frame(width: 22).help("Move the note grid up an octave")
             }
+            Spacer(minLength: 0)
+        }
+    }
+
+    /// ALL's own row: every track to one pattern at once, like a scene, and what applies to all of them.
+    private var sceneRow: some View {
+        let seq = app.seq
+        let _ = seq.laneVersion
+        let lanes = seq.laneInstruments.indices
+        return HStack(spacing: 5) {
+            Text("EVERY TRACK").font(Theme.label(8.5)).foregroundStyle(Theme.faint).fixedSize().padding(.leading, 4)
+            HStack(spacing: 3) {
+                ForEach(0..<DrumMachine.patternCount, id: \.self) { p in
+                    let name = Sequencer.patternNames[p]
+                    let all = seq.edit == p && lanes.allSatisfy { seq.pattern(ofLane: $0) == p }
+                    let waiting = seq.queued == p || lanes.contains { seq.queued(ofLane: $0) == p }
+                    Chip(text: waiting ? "… " + name : name, on: all, tint: waiting ? .yellow : .white) { seq.select(p) }
+                        .frame(width: 38)
+                        .help("Every track to pattern \(name) at once, like a scene. While playing they all change together at the end of the longest pattern.")
+                }
+            }
+            .spot("seq.scenes")
+            Spacer(minLength: 4)
+            Menu {
+                ForEach(0..<DrumMachine.patternCount, id: \.self) { p in
+                    Button("Copy every track to pattern \(Sequencer.patternNames[p])") { seq.copy(to: p) }
+                }
+            } label: { MenuChip(text: "COPY") }
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                .help("Copy every track's pattern (each the one it is on) to another letter")
+            Chip(text: "UNDO") { seq.undo() }.fixedSize().opacity(seq.canUndo ? 1 : 0.4).help("Undo the last change or the last recording pass")
+            Menu {
+                Button("The drums") { seq.clearDrums() }
+                Button("Every instrument's notes") { seq.clearNotes() }
+                Divider()
+                Button("Every track") { seq.clear() }
+            } label: { MenuChip(text: "CLEAR") }
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().spot("seq.clearAll")
+                .help("Empty the drums, every instrument, or all of it, each in the pattern it is on (UNDO brings it back)")
+        }
+    }
+
+    /// The editing row of a page: draw or select, and what can be done with what is picked, or to the track.
+    private var tools: some View {
+        let seq = app.seq
+        let drums = seq.page == .drums
+        let name = app.instrument(seq.laneInstruments[min(seq.lane, seq.laneInstruments.count - 1)])?.name ?? "SYNTH"
+        return HStack(spacing: 5) {
+            Segments(options: ["DRAW", "SELECT"], selected: seq.tool == .draw ? 0 : 1, tint: .yellow) { seq.tool = $0 == 0 ? .draw : .select; if $0 == 0 { seq.clearSelection() } }
+                .frame(width: 104)
+                .help("DRAW: click to put, click to remove; move a note by its body, lengthen it by its right end. SELECT: drag a frame around things or click them one by one (Shift adds), then move, duplicate or delete them together.")
             Spacer(minLength: 4)
             if seq.hasSelection {
                 // What can be done with what is picked. The same from the keyboard: arrows, Delete, ⌘C ⌘V ⌘D.
                 Text("\(seq.selectionCount) selected").font(Theme.label(9)).foregroundStyle(.yellow).fixedSize()
                 Chip(text: "◀") { seq.pushUndo(); seq.moveSelection(steps: -1) }.frame(width: 22).help("Move the selection one step back (← key; a beat with Shift)")
                 Chip(text: "▶") { seq.pushUndo(); seq.moveSelection(steps: 1) }.frame(width: 22).help("Move the selection one step forward (→ key)")
-                Chip(text: "▲") { seq.pushUndo(); seq.moveSelection(steps: 0, semitones: 1) }.frame(width: 22).help("Raise the selected notes a semitone (↑ key; an octave with Shift)")
-                Chip(text: "▼") { seq.pushUndo(); seq.moveSelection(steps: 0, semitones: -1) }.frame(width: 22).help("Lower the selected notes a semitone (↓ key)")
-                Chip(text: "SHORTER") { seq.stretchSelection(-1) }.fixedSize().help("Shorten the selected notes by a step")
-                Chip(text: "LONGER") { seq.stretchSelection(1) }.fixedSize().help("Lengthen the selected notes by a step")
+                if !drums {
+                    Chip(text: "▲") { seq.pushUndo(); seq.moveSelection(steps: 0, semitones: 1) }.frame(width: 22).help("Raise the selected notes a semitone (↑ key; an octave with Shift)")
+                    Chip(text: "▼") { seq.pushUndo(); seq.moveSelection(steps: 0, semitones: -1) }.frame(width: 22).help("Lower the selected notes a semitone (↓ key)")
+                    Chip(text: "SHORTER") { seq.stretchSelection(-1) }.fixedSize().help("Shorten the selected notes by a step")
+                    Chip(text: "LONGER") { seq.stretchSelection(1) }.fixedSize().help("Lengthen the selected notes by a step")
+                }
                 Chip(text: "SOFTER") { seq.nudgeVelocity(-0.12) }.fixedSize().help("Make what is selected softer")
                 Chip(text: "HARDER") { seq.nudgeVelocity(0.12) }.fixedSize().help("Make what is selected harder; a harder note is drawn fuller")
-                Chip(text: "DUPLICATE", tint: .yellow) { seq.duplicateSelection() }.fixedSize().help("Put the selection once more right after itself (⌘D). ⌘C copies, ⌘V pastes at the step you last clicked. Copying takes the drums and the lane on screen.")
-                Chip(text: "DELETE SELECTION", tint: .red) { seq.deleteSelection() }.fixedSize().help("Delete the selected hits and notes (Delete key)")
+                Chip(text: "DUPLICATE", tint: .yellow) { seq.duplicateSelection() }.fixedSize().help("Put the selection once more right after itself (⌘D). ⌘C copies, ⌘V pastes at the step you last clicked.")
+                Chip(text: "DELETE", tint: .red) { seq.deleteSelection() }.fixedSize().help("Delete what is selected (Delete key)")
                 Rectangle().fill(Theme.stroke).frame(width: 1, height: 16)
             }
             Menu {
@@ -269,28 +312,35 @@ struct SequencerView: View {
                 }
             } label: { MenuChip(text: "QUANTIZE") }
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().spot("seq.quantize")
-                .help("Pull starts onto a coarser grid. With things selected, only those; with nothing selected, every note of the lane on screen.")
-            Chip(text: "ACROSS LANES", on: seq.allLanes, tint: .yellow) { seq.allLanes.toggle() }.fixedSize()
-                .help("On: a selection frame and ⌘A also take the notes of the other lanes (drawn pale), so the parts of several instruments move, stretch and go together")
-            Chip(text: "ALL PADS", on: seq.allPads) { seq.allPads.toggle() }.fixedSize()
-                .help("Off: the eight most used drums and any that have hits. On: all sixteen pads.")
+                .help(drums ? "Pull the selected hits onto a coarser grid" : "Pull starts onto a coarser grid. With notes selected, only those; with nothing selected, every note of this instrument.")
+            if !drums {
+                Chip(text: "ACROSS LANES", on: seq.allLanes, tint: .yellow) { seq.allLanes.toggle() }.fixedSize()
+                    .help("On: the other instruments' notes are drawn pale behind this one, and a selection frame and ⌘A take them too, so the parts of several instruments move, stretch and go together")
+            }
             Menu {
+                let track: Sequencer.Track = drums ? .drums : .lane(seq.lane)
+                let shown = drums ? seq.edit : seq.noteEdit
                 ForEach(0..<DrumMachine.patternCount, id: \.self) { p in
-                    if p != seq.edit { Button("Copy to pattern \(Sequencer.patternNames[p])") { seq.copy(to: p) } }
+                    if p != shown { Button("Copy to this track's pattern \(Sequencer.patternNames[p])") { seq.copy(to: p, track: track) } }
                 }
-            } label: { MenuChip(text: "COPY PATTERN") }
-                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-                .help("Copy the pattern on screen to another pattern")
+                if !drums, seq.laneInstruments.count > 1 {
+                    Section("Copy these notes to") {
+                        ForEach(seq.laneInstruments.indices, id: \.self) { i in
+                            if i != seq.lane { Button(app.instrument(seq.laneInstruments[i])?.name ?? "SYNTH") { seq.copyLane(to: i) } }
+                        }
+                    }
+                }
+            } label: { MenuChip(text: "COPY") }
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().spot("seq.copy")
+                .help(drums ? "Copy the drums' pattern to another letter" : "Copy this pattern to another letter, or the same notes to another instrument")
             Chip(text: "UNDO") { seq.undo() }.fixedSize().opacity(seq.canUndo ? 1 : 0.4).help("Undo the last change or the last recording pass")
             Menu {
-                Button("The drums") { seq.clearDrums() }
-                Button("This lane: " + (app.instrument(seq.laneInstruments[seq.lane])?.name ?? "SYNTH")) { seq.clearLane() }
-                if seq.laneInstruments.count > 1 { Button("Every note lane") { seq.clearNotes() } }
+                if drums { Button("The drums") { seq.clearDrums() } } else { Button(name + "'s notes") { seq.clearLane() } }
                 Divider()
-                Button("The whole pattern") { seq.clear() }
+                Button("Every track") { seq.clear() }
             } label: { MenuChip(text: "CLEAR") }
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().spot("seq.clear")
-                .help("Empty one channel of the pattern on screen, or all of it (UNDO brings it back)")
+                .help("Empty this track's pattern, or every track (UNDO brings it back)")
         }
     }
 
@@ -329,7 +379,7 @@ struct SequencerView: View {
             seq.clearSelection()
             if let index = seq.noteIndex(note: note, step: step) {
                 // By its right end a note is stretched; by its body it is carried.
-                let n = seq.notes[seq.edit][index]
+                let n = seq.notes[seq.noteEdit][index]
                 let end = SeqLayout.labelW + CGFloat(n.step + n.length) * layout.cellW
                 if p.x > end - min(8, max(4, layout.cellW * 0.45)) {
                     gesture = .note(index: index, fresh: false, moved: false)
@@ -359,7 +409,7 @@ struct SequencerView: View {
             gesture = .move(step: step, note: nil, moved: false)
         case .key(let note, let step):
             if let index = seq.noteIndex(note: note, step: step) {
-                let n = seq.notes[seq.edit][index]
+                let n = seq.notes[seq.noteEdit][index]
                 if !seq.isSelected(n) { seq.pick(note: n, only: !add) }
                 gesture = .move(step: step, note: note, moved: false)
             } else {
@@ -381,8 +431,8 @@ struct SequencerView: View {
             let step = layout.drumStep(at: p.x)
             if seq.drum(pad, step) != value { seq.setDrum(pad, step, value) }
         case .note(let index, let fresh, let moved):
-            guard index < seq.notes[seq.edit].count else { return }
-            let note = seq.notes[seq.edit][index]
+            guard index < seq.notes[seq.noteEdit].count else { return }
+            let note = seq.notes[seq.noteEdit][index]
             let length = max(1, layout.noteStep(at: p.x) - note.step + 1)
             if length != note.length {
                 if !fresh && !moved { seq.pushUndo() }
@@ -391,16 +441,16 @@ struct SequencerView: View {
                 gesture = .note(index: index, fresh: fresh, moved: true)
             }
         case .carry(let index, let grabStep, let grabNote, let moved):
-            guard index < seq.notes[seq.edit].count else { return }
-            let n = seq.notes[seq.edit][index]
+            guard index < seq.notes[seq.noteEdit].count else { return }
+            let n = seq.notes[seq.noteEdit][index]
             let toStep = layout.noteStep(at: p.x) - grabStep
             var toNote = n.note
             if case .key(let note, _) = layout.place(p) { toNote = n.note + (note - grabNote) }
             if toStep != n.step || toNote != n.note {
                 if !moved { seq.pushUndo() }
                 let now = seq.moveNote(index, toStep: toStep, note: toNote)
-                if toNote != n.note, !seq.running { seq.audition(note: seq.notes[seq.edit][now].note) }
-                gesture = .carry(index: now, grabStep: grabStep, grabNote: grabNote + (seq.notes[seq.edit][now].note - n.note), moved: true)
+                if toNote != n.note, !seq.running { seq.audition(note: seq.notes[seq.noteEdit][now].note) }
+                gesture = .carry(index: now, grabStep: grabStep, grabNote: grabNote + (seq.notes[seq.noteEdit][now].note - n.note), moved: true)
             }
         case .move(let step, let note, let moved):
             let toStep = layout.step(at: p.x)
@@ -426,10 +476,10 @@ struct SequencerView: View {
                     hits.insert(Sequencer.key(pad, step))
                 }
             }
-            for n in seq.notes[seq.edit] { if let r = layout.noteRect(n), r.intersects(rect) { notes.insert(Sequencer.key(n.note, n.step)) } }
+            for n in seq.notes[seq.noteEdit] { if let r = layout.noteRect(n), r.intersects(rect) { notes.insert(Sequencer.key(n.note, n.step)) } }
             var others: Set<Int> = []
             if seq.allLanes {
-                for o in seq.otherNotes(seq.edit) { if let r = layout.noteRect(o.note), r.intersects(rect) { others.insert(Sequencer.key(lane: o.lane, o.note.note, o.note.step)) } }
+                for o in seq.otherNotes() { if let r = layout.noteRect(o.note), r.intersects(rect) { others.insert(Sequencer.key(lane: o.lane, o.note.note, o.note.step)) } }
             }
             seq.select(hits: hits, notes: notes, others: others)
         case .none: break
@@ -498,13 +548,14 @@ struct SequencerCanvas: View {
                     }
                 }
 
-                // Bar, beat and step lines, and the ruler.
+                // Bar, beat and step lines, and the ruler. Below the last row the page is left empty.
+                let bottom = min(size.height, l.bottom)
                 for s in 0...l.steps {
                     let x = left + CGFloat(s) * cellW
                     let strength: Double = s % 16 == 0 ? 0.55 : (s % 4 == 0 ? 0.22 : 0.07)
                     var line = Path()
                     line.move(to: CGPoint(x: x, y: s % 16 == 0 ? 0 : l.drumsTop))
-                    line.addLine(to: CGPoint(x: x, y: size.height))
+                    line.addLine(to: CGPoint(x: x, y: bottom))
                     ctx.stroke(line, with: .color(.white.opacity(strength)), lineWidth: s % 16 == 0 ? 1.2 : 1)
                     if s < l.steps, s % 4 == 0 {
                         let label = s % 16 == 0 ? "\(s / 16 + 1)" : "\(s / 16 + 1).\(s % 16 / 4 + 1)"
@@ -513,55 +564,43 @@ struct SequencerCanvas: View {
                     }
                 }
 
-                // Hits and notes.
+                // Hits.
                 for (row, pad) in l.pads.enumerated() {
                     let color = SequencerCanvas.families[DrumKit.family(pad)]
-                    for step in 0..<l.steps {
-                        // Past the drums' own length the same steps come round again: drawn faint.
-                        let own = step < l.drumSteps
-                        let v = seq.drum(pad, step % l.drumSteps)
+                    for step in 0..<l.drumSteps {
+                        let v = seq.drum(pad, step)
                         guard v > 0 else { continue }
                         let r = l.drumRect(row: row, step: step).insetBy(dx: 1.5, dy: 1.5)
-                        ctx.fill(Path(roundedRect: r, cornerRadius: 2.5), with: .color(color.opacity((v > 110 ? 1 : 0.72) * (own ? 1 : 0.32))))
-                        if own, seq.isSelected(hit: pad, step) { ctx.stroke(Path(roundedRect: r.insetBy(dx: -1, dy: -1), cornerRadius: 3), with: .color(.white), lineWidth: 1.5) }
+                        ctx.fill(Path(roundedRect: r, cornerRadius: 2.5), with: .color(color.opacity(v > 110 ? 1 : 0.72)))
+                        if seq.isSelected(hit: pad, step) { ctx.stroke(Path(roundedRect: r.insetBy(dx: -1, dy: -1), cornerRadius: 3), with: .color(.white), lineWidth: 1.5) }
                     }
                 }
-                // What the other lanes play in this pattern, faint, behind the lane being edited.
-                for o in seq.otherNotes(seq.edit) {
-                    guard let r = l.noteRect(o.note) else { continue }
-                    let box = r.insetBy(dx: 1, dy: 2.5)
-                    ctx.fill(Path(roundedRect: box, cornerRadius: 2), with: .color(Color.white.opacity(seq.allLanes ? 0.3 : 0.16)))
-                    if seq.isSelected(lane: o.lane, o.note) { ctx.stroke(Path(roundedRect: box.insetBy(dx: -1, dy: -1), cornerRadius: 3), with: .color(.white), lineWidth: 1.5) }
-                }
-                // The lane's notes coming round again where the grid is longer than the lane: faint.
-                if l.noteSteps < l.steps {
-                    for n in seq.notes[seq.edit] {
-                        guard let r = l.noteRect(n) else { continue }
-                        for turn in 1..<max(2, l.steps / l.noteSteps) {
-                            ctx.fill(Path(roundedRect: r.offsetBy(dx: CGFloat(turn * l.noteSteps) * cellW, dy: 0).insetBy(dx: 1, dy: 1.5), cornerRadius: 2.5), with: .color(synth.opacity(0.28)))
+                if l.rollRows > 0 {
+                    // With ACROSS LANES, what the other instruments play, pale, behind this one.
+                    if seq.allLanes {
+                        for o in seq.otherNotes() where o.note.step < l.steps {
+                            guard let r = l.noteRect(o.note) else { continue }
+                            let box = r.insetBy(dx: 1, dy: 2.5)
+                            ctx.fill(Path(roundedRect: box, cornerRadius: 2), with: .color(Color.white.opacity(0.28)))
+                            if seq.isSelected(lane: o.lane, o.note) { ctx.stroke(Path(roundedRect: box.insetBy(dx: -1, dy: -1), cornerRadius: 3), with: .color(.white), lineWidth: 1.5) }
                         }
                     }
+                    let notes = seq.notes[seq.noteEdit]
+                    for n in notes {
+                        guard let r = l.noteRect(n) else { continue }
+                        let box = r.insetBy(dx: 1, dy: 1.5)
+                        // A harder note is drawn fuller.
+                        ctx.fill(Path(roundedRect: box, cornerRadius: 2.5), with: .color(synth.opacity(0.4 + 0.55 * Double(n.vel))))
+                        ctx.fill(Path(CGRect(x: box.minX, y: box.minY, width: 2.5, height: box.height)), with: .color(.white.opacity(0.9)))
+                        // The right end is the handle that stretches the note.
+                        if box.width > 10 { ctx.fill(Path(CGRect(x: box.maxX - 2.5, y: box.minY + 2, width: 1.5, height: box.height - 4)), with: .color(.black.opacity(0.35))) }
+                        if seq.isSelected(n) { ctx.stroke(Path(roundedRect: box.insetBy(dx: -1, dy: -1), cornerRadius: 3), with: .color(.white), lineWidth: 1.5) }
+                    }
+                    // Notes above or below what the roll shows: a mark at the edge, so nothing plays unseen.
+                    let above = notes.filter { $0.note >= l.base + l.rollRows }, below = notes.filter { $0.note < l.base }
+                    for n in above { ctx.fill(Path(CGRect(x: left + CGFloat(n.step) * cellW + 1, y: l.rollTop, width: max(2, cellW - 2), height: 2)), with: .color(synth)) }
+                    for n in below { ctx.fill(Path(CGRect(x: left + CGFloat(n.step) * cellW + 1, y: bottom - 2, width: max(2, cellW - 2), height: 2)), with: .color(synth)) }
                 }
-                // Where each part ends and starts over.
-                for (length, top, bottom) in [(l.drumSteps, l.drumsTop, l.rollTop - SeqLayout.gap), (l.noteSteps, l.rollTop, size.height)] where length < l.steps {
-                    let x = left + CGFloat(length) * cellW
-                    ctx.fill(Path(CGRect(x: x, y: top, width: gridW - CGFloat(length) * cellW, height: bottom - top)), with: .color(.black.opacity(0.22)))
-                    ctx.draw(Text("↻ repeats").font(Theme.label(8)).foregroundStyle(Theme.faint), at: CGPoint(x: x + 5, y: top + 6), anchor: .leading)
-                }
-                for n in seq.notes[seq.edit] {
-                    guard let r = l.noteRect(n) else { continue }
-                    let box = r.insetBy(dx: 1, dy: 1.5)
-                    // A harder note is drawn fuller.
-                    ctx.fill(Path(roundedRect: box, cornerRadius: 2.5), with: .color(synth.opacity(0.4 + 0.55 * Double(n.vel))))
-                    ctx.fill(Path(CGRect(x: box.minX, y: box.minY, width: 2.5, height: box.height)), with: .color(.white.opacity(0.9)))
-                    // The right end is the handle that stretches the note.
-                    if box.width > 10 { ctx.fill(Path(CGRect(x: box.maxX - 2.5, y: box.minY + 2, width: 1.5, height: box.height - 4)), with: .color(.black.opacity(0.35))) }
-                    if seq.isSelected(n) { ctx.stroke(Path(roundedRect: box.insetBy(dx: -1, dy: -1), cornerRadius: 3), with: .color(.white), lineWidth: 1.5) }
-                }
-                // Notes above or below what the roll shows: a mark at the edge, so nothing plays unseen.
-                let above = seq.notes[seq.edit].filter { $0.note >= l.base + l.rollRows }, below = seq.notes[seq.edit].filter { $0.note < l.base }
-                for n in above { ctx.fill(Path(CGRect(x: left + CGFloat(n.step) * cellW + 1, y: l.rollTop - 3, width: max(2, cellW - 2), height: 2)), with: .color(synth)) }
-                for n in below { ctx.fill(Path(CGRect(x: left + CGFloat(n.step) * cellW + 1, y: size.height - 2, width: max(2, cellW - 2), height: 2)), with: .color(synth)) }
 
                 if let band = seq.marquee {
                     ctx.fill(Path(band), with: .color(.yellow.opacity(0.12)))
@@ -569,15 +608,18 @@ struct SequencerCanvas: View {
                 }
 
                 // The playhead, only over the pattern that is sounding.
-                if let p = seq.playhead() {
+                let track = seq.pageTrack ?? .drums
+                if let p = seq.playhead(track) {
                     let x = left + CGFloat(p) * cellW
-                    ctx.fill(Path(CGRect(x: left + CGFloat(Int(p)) * cellW, y: l.drumsTop, width: cellW, height: size.height - l.drumsTop)), with: .color(.white.opacity(0.08)))
+                    ctx.fill(Path(CGRect(x: left + CGFloat(Int(p)) * cellW, y: l.drumsTop, width: cellW, height: bottom - l.drumsTop)), with: .color(.white.opacity(0.08)))
                     var line = Path()
                     line.move(to: CGPoint(x: x, y: 0))
-                    line.addLine(to: CGPoint(x: x, y: size.height))
+                    line.addLine(to: CGPoint(x: x, y: bottom))
                     ctx.stroke(line, with: .color(.white.opacity(0.9)), lineWidth: 1.5)
                 } else if seq.running {
-                    ctx.draw(Text("Pattern \(Sequencer.patternNames[seq.playing]) is playing; this one is not queued")
+                    let sounding: Int
+                    if case .lane(let i) = track { sounding = seq.playing(ofLane: i) } else { sounding = seq.playing }
+                    ctx.draw(Text("This track is playing pattern \(Sequencer.patternNames[sounding]); press its letter to play this one")
                         .font(Theme.label(9)).foregroundStyle(Theme.faint), at: CGPoint(x: size.width - 6, y: SeqLayout.rulerH / 2), anchor: .trailing)
                 }
             }
@@ -585,6 +627,202 @@ struct SequencerCanvas: View {
     }
 }
 
+
+/// ALL: every track at once, a row each. On the left what can be set on the track (its switch, its
+/// pattern, its length; an input's loop keys); on the right what it plays, all on one ruler, the
+/// shorter ones repeating faintly the way they sound. A click on a row opens that track's page.
+struct SeqAllView: View {
+    @Environment(AppModel.self) private var app
+
+    enum Row: Hashable { case drums, instrument(Int), input(Int) }
+    static let controlsW: CGFloat = 292
+    static let spacing: CGFloat = 4
+
+    static func rows(_ app: AppModel) -> [Row] {
+        [.drums] + app.instruments.map { .instrument($0.index) } + app.inputs.map { .input($0.index) }
+    }
+    static func rowHeight(_ height: CGFloat, _ count: Int) -> CGFloat {
+        min(46, max(18, (height - CGFloat(max(0, count - 1)) * spacing) / CGFloat(max(1, count))))
+    }
+
+    var body: some View {
+        let seq = app.seq
+        let _ = seq.laneVersion
+        let _ = app.pads.gridVersion
+        let rows = SeqAllView.rows(app)
+        GeometryReader { geo in
+            let h = SeqAllView.rowHeight(geo.size.height, rows.count)
+            HStack(alignment: .top, spacing: 6) {
+                VStack(spacing: SeqAllView.spacing) {
+                    // The keys keep their usual height in the middle of a taller row.
+                    ForEach(rows, id: \.self) { row in controls(row).frame(height: min(22, h)).frame(height: h) }
+                }
+                .frame(width: SeqAllView.controlsW, alignment: .topLeading)
+                Island(touch: Touch(down: { p, _, _ in open(at: p, rowH: h, rows: rows) }, move: { _ in }, up: { _ in }), inside: true) {
+                    SeqAllCanvas(app: app, rowH: h)
+                }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { seq.allFrame = $0 }
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { seq.allSize = $0 }
+                .spot("seq.all")
+            }
+        }
+    }
+
+    /// A press on a row of the drawing opens that track's page.
+    private func open(at window: CGPoint, rowH: CGFloat, rows: [Row]) {
+        let seq = app.seq, frame = seq.allFrame
+        guard frame.height > 0 else { return }
+        let size = seq.allSize.height > 1 ? seq.allSize : frame.size
+        let y = (window.y - frame.minY) / (frame.height / size.height)
+        let r = Int(y / (rowH + SeqAllView.spacing))
+        guard r >= 0, r < rows.count else { return }
+        switch rows[r] {
+        case .drums: seq.page = .drums
+        case .instrument(let i): seq.page = .instrument(i)
+        case .input: break
+        }
+    }
+
+    private func nameKey(_ text: String, tint: Color, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(text).font(Theme.label(9.5)).lineLimit(1).minimumScaleFactor(0.55).foregroundStyle(tint)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading).padding(.leading, 4)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).frame(width: 64)
+        .help("Open this track's page")
+    }
+
+    @ViewBuilder private func controls(_ row: Row) -> some View {
+        let seq = app.seq
+        switch row {
+        case .drums:
+            HStack(spacing: 3) {
+                nameKey("DRUMS", tint: Zone.pads.color) { seq.page = .drums }
+                Chip(text: seq.drumsOn ? "▶" : "■", on: seq.drumsOn, tint: Zone.pads.color) { seq.setDrumsOn(!seq.drumsOn) }.frame(width: 22)
+                    .help("The drums' own switch")
+                SequencerView.patternKeys(seq, .drums, width: 26)
+                ForEach([1, 2, 4], id: \.self) { n in
+                    Chip(text: "\(n)", on: seq.steps(seq.edit) == n * 16) { seq.setDrumBars(n) }.frame(width: 20)
+                        .help("Make the drums \(n) bars long in this pattern")
+                }
+            }
+            .spot("seq.row.drums")
+        case .instrument(let index):
+            let name = app.instrument(index)?.name ?? "SYNTH"
+            if let lane = seq.lane(for: index) {
+                let on = lane < seq.laneOn.count ? seq.laneOn[lane] : true
+                HStack(spacing: 3) {
+                    nameKey(name, tint: Zone.synth.color) { seq.page = .instrument(index) }
+                    Chip(text: on ? "▶" : "■", on: on, tint: Zone.synth.color) { seq.setLaneOn(lane, !on) }.frame(width: 22)
+                        .help("\(name)'s own switch")
+                    SequencerView.patternKeys(seq, .lane(lane), width: 26)
+                    ForEach([1, 2, 4], id: \.self) { n in
+                        Chip(text: "\(n)", on: lane < seq.laneBars.count && seq.laneBars[lane] == n) { seq.setLaneBars(n, lane: lane) }.frame(width: 20)
+                            .help("Make \(name) \(n) bars long in this pattern")
+                    }
+                }
+            } else {
+                HStack(spacing: 3) {
+                    nameKey(name, tint: Zone.synth.color) { seq.page = .instrument(index) }
+                    Text("no notes yet: open its page").font(Theme.label(8.5)).foregroundStyle(Theme.faint).lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+            }
+        case .input(let index):
+            if let input = app.inputs.first(where: { $0.index == index }) {
+                LoopChannel(input: input).frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+}
+
+/// What every track plays, a row each on one ruler of bars, with the playhead over the rows that are
+/// sounding the pattern they show.
+struct SeqAllCanvas: View {
+    let app: AppModel
+    let rowH: CGFloat
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30)) { timeline in
+            Canvas { ctx, size in
+                _ = timeline.date
+                let seq = app.seq
+                let rows = SeqAllView.rows(app)
+                let slot = seq.playing
+                // The ruler is as long as the longest pattern on screen; the shorter ones come round again.
+                var longest = seq.steps(seq.edit)
+                for i in seq.laneInstruments.indices { longest = max(longest, seq.steps(lane: i, seq.pattern(ofLane: i))) }
+                for input in app.inputs where input.loop.has[slot] { longest = max(longest, input.loop.bars[slot] * DrumMachine.stepCount) }
+                longest = min(DrumMachine.maxSteps, max(16, longest))
+                let cell = size.width / CGFloat(longest)
+                let t = app.mixer.transport * 4
+                let head = CGFloat(t.truncatingRemainder(dividingBy: Double(longest))) * cell
+                for (r, row) in rows.enumerated() {
+                    let y = CGFloat(r) * (rowH + SeqAllView.spacing)
+                    let box = CGRect(x: 0, y: y, width: size.width, height: rowH)
+                    ctx.fill(Path(roundedRect: box, cornerRadius: 4), with: .color(.white.opacity(0.045)))
+                    for s in stride(from: 0, through: longest, by: 4) {
+                        let x = CGFloat(s) * cell
+                        ctx.fill(Path(CGRect(x: x, y: y, width: 1, height: rowH)), with: .color(.white.opacity(s % 16 == 0 ? 0.3 : 0.08)))
+                    }
+                    var sounding = false
+                    switch row {
+                    case .drums:
+                        let length = seq.steps(seq.edit)
+                        let pads = SequencerView.lanes(seq).filter { pad in (0..<length).contains { seq.drum(pad, $0) > 0 } }
+                        let sub = rowH / CGFloat(max(4, pads.count))
+                        for turn in 0..<max(1, longest / length) {
+                            for (k, pad) in pads.enumerated() {
+                                let color = Theme.families[DrumKit.family(pad)]
+                                for step in 0..<length where seq.drum(pad, step) > 0 {
+                                    let r = CGRect(x: CGFloat(turn * length + step) * cell + 0.5, y: y + CGFloat(k) * sub + 0.5, width: max(1.5, cell - 1), height: max(1, sub - 1))
+                                    ctx.fill(Path(r), with: .color(color.opacity(turn == 0 ? 0.95 : 0.35)))
+                                }
+                            }
+                        }
+                        if !seq.drumsOn { ctx.fill(Path(roundedRect: box, cornerRadius: 4), with: .color(.black.opacity(0.45))) }
+                        sounding = seq.playhead(.drums) != nil
+                    case .instrument(let index):
+                        guard let lane = seq.lane(for: index) else { break }
+                        let notes = seq.notes(ofLane: lane), length = seq.steps(lane: lane, seq.pattern(ofLane: lane))
+                        if let lo = notes.map(\.note).min(), let hi = notes.map(\.note).max() {
+                            // The notes' own range fills the row, never less than an octave so a line of one note stays flat in the middle.
+                            let span = max(12, hi - lo + 1), bottomNote = lo - (span - (hi - lo + 1)) / 2
+                            let unit = (rowH - 4) / CGFloat(span)
+                            for turn in 0..<max(1, longest / length) {
+                                for n in notes {
+                                    let r = CGRect(x: CGFloat(turn * length + n.step) * cell + 0.5, y: y + 2 + CGFloat(bottomNote + span - 1 - n.note) * unit,
+                                                   width: max(2, CGFloat(n.length) * cell - 1), height: max(1.5, unit))
+                                    ctx.fill(Path(roundedRect: r, cornerRadius: 1), with: .color(Zone.synth.color.opacity((turn == 0 ? 0.45 + 0.5 * Double(n.vel) : 0.3))))
+                                }
+                            }
+                        }
+                        if lane < seq.laneOn.count, !seq.laneOn[lane] { ctx.fill(Path(roundedRect: box, cornerRadius: 4), with: .color(.black.opacity(0.45))) }
+                        sounding = seq.playhead(.lane(lane)) != nil
+                    case .input(let index):
+                        guard let input = app.inputs.first(where: { $0.index == index }) else { break }
+                        let loop = input.loop
+                        if loop.has[slot] {
+                            let length = loop.bars[slot] * DrumMachine.stepCount
+                            for turn in 0..<max(1, longest / max(1, length)) {
+                                let r = CGRect(x: CGFloat(turn * length) * cell + 1, y: y + rowH * 0.3, width: CGFloat(length) * cell - 2, height: rowH * 0.4)
+                                ctx.fill(Path(roundedRect: r, cornerRadius: 3), with: .color(Zone.input.color.opacity(loop.playing[slot] ? (turn == 0 ? 0.7 : 0.35) : 0.15)))
+                            }
+                            sounding = seq.running && loop.playing[slot]
+                        } else {
+                            ctx.draw(Text("no loop in pattern \(Sequencer.patternNames[slot]) yet: the input's loop follows the drums' pattern").font(Theme.label(8.5)).foregroundStyle(Theme.faint),
+                                     at: CGPoint(x: 8, y: y + rowH / 2), anchor: .leading)
+                        }
+                    }
+                    if sounding {
+                        ctx.fill(Path(CGRect(x: head - 0.75, y: y, width: 1.5, height: rowH)), with: .color(.white.opacity(0.9)))
+                    }
+                }
+            }
+        }
+    }
+}
 
 /// An input's loop as a channel of the sequencer: its switch, the one key that records and lays
 /// more on top, how many bars the next recording takes, and a way to empty it.

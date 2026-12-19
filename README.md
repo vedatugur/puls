@@ -46,8 +46,8 @@ Gerekenler: macOS 15 ya da üstü, Xcode komut satırı araçları. Dışarıdan
 | --- | --- |
 | Deck A / B | Kayan dalga formu, BPM ve anahtar analizi, sync, tempo fader'ı (±8 / 16 / 50), key lock, 8 hot cue, loop (1/8–32 vuruş), beat jump, quantize, dalga formunu sürükleyerek ya da üstünde iki parmakla kaydırarak scratch (sürüklerken imleç ortadaki iğnede durur, parçanın sonuna kadar gidilir; bırakınca **QNT** açıksa en yakın vuruşa oturur, QNT kapalıyken ya da ⌥ basılıyken bırakılan yerde kalır; alttaki genel görünüm şeridinde seçilen yer için de aynı kural geçerlidir), vuruş ızgarası düzeltme |
 | Mixer | 4 kanal (A, B, synth, giriş): gain, 3 bant EQ (tam kısınca bandı siler), filtre, fader, crossfader tarafı, kulaklık ön dinleme, master limiter, set kaydı (`~/Music/Puls`) |
-| FX 1 / FX 2 | Her birinde 3 efekt: filter, delay, reverb, flanger, phaser, chorus, gater, crush, repeat, drive, pitch (sesi hızını değiştirmeden bir oktava kadar inceltir ya da kalınlaştırır). Tempoya kilitli olanlar master deck'i izler |
-| Synth | 8 sesli analog tarzı polysynth: 2 osilatör + sub + noise, unison, rezonanslı filtre, iki zarf, LFO, glide, arpej, hazır sesler. **BODY** düğmesi sesi bir keman gövdesinin rezonanslarından geçirir (0'da kapalı): testere dalgasını yaylı çalgıya yaklaştırır. Düğmelerin altındaki ekran sesin nasıl oluştuğunu soldan sağa çizer: osilatörlerin dalgası, filtrenin geçirdiği (nota çalarken zarfla birlikte oynar), iki zarf ve üstlerinde notanın o anki yerini gösteren nokta, en sağda çıkan ses |
+| FX 1 / FX 2 | Her birinde 3 efekt: filter, delay, reverb, flanger, phaser, chorus, gater, crush, repeat, drive, pitch (sesi hızını değiştirmeden bir oktava kadar inceltir ya da kalınlaştırır), EQ (bir bandı yükseltir ya da kısar: AMOUNT ortada düz, solda −24 dB'ye kadar keser, sağda +12 dB'ye kadar yükseltir; FREQ bandın yeri, 40 Hz – 16 kHz; bir ünitedeki üç EQ üç bantlı bir ekolayzer olur), COMP (kompresör: AMOUNT ne kadar sıktığı, kaybettiği seviyeyi geri verir; SPEED yavaştan hızlıya yakalama ve bırakma), LIMIT (limiter: GAIN girişte +18 dB'ye kadar yükseltir, CEILING −12 dB ile 0 dB arası tavan; tepeler tavanı hiç geçmez). Tempoya kilitli olanlar master deck'i izler |
+| Synth | 8 sesli analog tarzı polysynth: 2 osilatör + sub + noise, unison, rezonanslı filtre, iki zarf, LFO, glide, arpej, hazır sesler. LFO başlığının yanındaki **SYNC** açıkken LFO tempoya kilitlenir: RATE hertz yerine ölçünün bir uzunluğu olur (4 BARS … 1/32, noktalı ve üçleme dahil) ve her devir ölçü çizgisinde başlar. **BODY** düğmesi sesi bir keman gövdesinin rezonanslarından geçirir (0'da kapalı): testere dalgasını yaylı çalgıya yaklaştırır. Düğmelerin altındaki ekran sesin nasıl oluştuğunu soldan sağa çizer: osilatörlerin dalgası, filtrenin geçirdiği (nota çalarken zarfla birlikte oynar), iki zarf ve üstlerinde notanın o anki yerini gösteren nokta, en sağda çıkan ses |
 | Enstrüman girişi | Gitar/bas, vokal ya da line: trim, gate, kompresör, amfi drive, ton, akort göstergesi |
 | Sahne | Üç sahne (NEON, FLOW, GEO), 8 makro ve her makroya bağlanabilen iki sinyal (ses, vuruş ya da herhangi bir düğme) |
 | MIDI | Klavye doğrudan synth'i çalar; düğme, fader, pad ve jog'lar **MIDI LEARN** ile bağlanır |
@@ -103,20 +103,28 @@ Dosyanın ilk on iki satırından birine, tek başına bir yorum satırı olarak
 
 ## Dizi (sequencer)
 
-Üst çubuktaki **SEQ**, alt panellerin yerine sequencer'ı açar: üstte davul satırları, altta
-synth'in nota ızgarası, ikisi aynı ölçü cetvelinde.
+Üst çubuktaki **SEQ**, alt panellerin yerine sequencer'ı açar. Her şey **iz** (track) olarak durur: davulun bir
+izi, her enstrümanın bir izi. Her izin kendi dört deseni (A, B, C, D), kendi boyu (1, 2 ya da 4 ölçü) ve
+kendi anahtarı vardır: davul A'da kalırken bas C'ye geçebilir.
 
+- **Sayfalar.** Üst satırda **ALL**, **DRUMS** ve her enstrümanın adı. Bir enstrümanın sayfası yalnız onu
+  gösterir (tam boy piyano rulosu), DRUMS sayfası yalnız davulu (her ses bir satır).
+  **ALL** bütün izleri birer satırda, aynı ölçü cetvelinde gösterir: solda izin anahtarı, desenleri ve boyu,
+  sağda ne çaldığı. Kısa iz uzun olanın yanında soluk olarak tekrar eder; çalan izlerin üstünde çalma çizgisi
+  yürür. Bir satıra tıklamak o izin sayfasını açar.
+- **Pad'lerle aynı şey.** Sayfa ile pad'ler birlikte gider. Sequencer'da bir sayfa açınca pad'ler oraya
+  geçer, pad'leri başka bir hedefe geçirince sayfa da döner. ALL açıkken sayfa yerinde kalır. Pad
+  bloğundaki **▶ SEQ** sequencer'ın **▶ PLAY**'i ile aynı düğmedir; pad'deki GROOVE menüsü DRUMS sayfasında
+  da durur.
 - Bir hücreye tıkla: vuruş ya da nota koyar; yine tıkla: kaldırır. Notayı sağa sürükle: uzar.
-- Dört desen (A, B, C, D). Çalarken başka bir desene basarsan, çalan desenin sonunda ona geçer.
-- **Kanallar.** Bir desenin içinde yan yana yürüyen her şey bir kanaldır: **DRUMS**, şeridi olan her
-  enstrüman ve her girişin döngüsü. Kanal satırı ızgaranın hemen üstündedir.
-  - Her kanalın kendi anahtarı vardır (▶ / ■): davulu susturup bası yürütebilirsin.
-  - Her kanalın kendi boyu vardır (1, 2 ya da 4 ölçü). Kısa olan, uzun olanın yanında baştan döner;
-    ızgarada dönen kısım soluk çizilir ("↻ repeats") ve oraya tıklamak tekrar ettiği adıma yazar.
-  - Pad'den yürüyüş (groove) seçmek yalnızca davulun boyunu değiştirir; nota şeritleri kendi boyunda kalır.
-- **REC** açıkken çaldığın, çaldığın kanala en yakın 1/16'ya yazılır: davul DRUMS'a, notalar pad'in ya da
-  klavyenin o an çaldığı enstrümanın şeridine. O enstrümanın şeridi yoksa kayıt anında açılır. REC düğmesi
-  kaydın nereye gideceğini yazar ("● REC → BASS").
+- **Desen.** Bir izin sayfasındaki **PATTERN A B C D** yalnız o izi değiştirir. Çalarken basarsan iz kendi
+  çalan deseninin sonunda geçer, ötekiler yerinde kalır (▶ çalanı, … sırada bekleyeni gösterir).
+  ALL'daki **EVERY TRACK A B C D** sahne gibidir: bütün izleri aynı harfe geçirir; çalarken hepsi birlikte,
+  en uzun çalan desenin sonunda geçer. Girişlerin döngüleri davulun desenini izler.
+- Her izin anahtarı (**▶ ON / ■ OFF**) ve boyu (**BARS 1 2 4**) kendi sayfasında, ALL'da da kendi satırındadır.
+- **REC** açıkken çaldığın, çaldığın ize en yakın 1/16'ya yazılır: davul DRUMS'a, notalar pad'in ya da
+  klavyenin o an çaldığı enstrümana, o izin çalan desenine. REC düğmesi kaydın nereye gideceğini yazar
+  ("● REC → BASS").
 
 ### Giriş döngüsü (looper)
 
@@ -134,13 +142,13 @@ Gitar ya da vokal için: girişin kartındaki ve sequencer'daki kanalındaki **�
 - **GERİ AL** son değişikliği ya da son kayıt turunu geri alır (⌘Z).
 - **ÇİZ** aracında bir notayı gövdesinden tutup taşır, sağ ucundan tutup uzatır ya da kısaltırsın.
 - **QUANTIZE** başlangıçları daha kaba bir ızgaraya çeker (en yakın 1/8, 1/4, 1/2). Seçim varsa yalnızca
-  seçilenleri, yoksa ekrandaki şeridin bütün notalarını.
-- **SOFTER / HARDER** seçilenlerin şiddetini değiştirir; sert nota daha dolu çizilir.
-- **ACROSS LANES** açıkken çerçeve ve ⌘A öteki şeritlerin (soluk çizilen) notalarını da alır: birkaç
-  enstrümanın partisi birlikte taşınır, uzar, hizalanır, silinir. Kopyalama ve çoğaltma yalnızca davulu ve
-  ekrandaki şeridi alır.
-- **LANES** menüsünde "Copy this lane's notes to": aynı çizgiyi başka bir enstrümanın şeridine koyar.
-- **CLEAR** menüsü tek kanalı boşaltır: yalnızca davul, yalnızca bu şerit, bütün nota şeritleri ya da hepsi.
+  seçilenleri, yoksa sayfadaki izin tamamını.
+- **SOFTER / HARDER** seçilenlerin (seçim yoksa sayfadaki izin) şiddetini değiştirir; sert nota daha dolu çizilir.
+- **ACROSS LANES** (bir enstrümanın sayfasında) öteki enstrümanların notalarını arkada soluk çizer; çerçeve
+  ve ⌘A onları da alır: birkaç enstrümanın partisi birlikte taşınır, uzar, hizalanır, silinir.
+- **COPY** sayfadaki izin desenini aynı izin başka bir harfine kopyalar; bir enstrümanın sayfasında aynı
+  notaları başka bir enstrümana da koyar. ALL'daki COPY bütün izleri birden kopyalar.
+- **CLEAR** sayfadaki izi ya da bütün izleri boşaltır (GERİ AL geri getirir).
 - **SEÇ** aracında sürükleyerek çerçeve içine alır ya da tek tek tıklarsın (Shift ekler; ⌘A hepsi).
   Seçilenler birlikte taşınır (sürükle ya da ok tuşları; Shift ile bir vuruş, yukarı ve aşağı notaları
   inceltir ve kalınlaştırır), **UZAT / KISALT** ile boyları değişir, **ÇOĞALT** (⌘D) hemen ardına bir kez
@@ -204,6 +212,14 @@ herhangi birini çizer. `--render-file parca.js cikti.wav` ise diskteki herhangi
 .build/release/Puls --mute --uitest
 ```
 
+Test penceresinin ekranda görünmesi gerekir: üstünü tümüyle kapatan bir pencere ya da tam ekran bir uygulama
+varsa macOS onu çizmez, tıklamalar yere düşer; test bunu tek satırda söyleyip durur. Öne gelerek çalışması için
+(birkaç dakika ekranı kaplar):
+
+```bash
+open -n --stdout /tmp/puls-uitest.log --stderr /tmp/puls-uitest.log build/Puls.app --args --mute --uitest --front
+```
+
 Kendi veri klasörünü kullanır (`Puls-Deneme`), senin oturumuna dokunmaz; ekran görüntüsü için açılan
 kopyalara da `--sandbox` verilir. Gerçek kontrolleri fare olaylarıyla oynatır (düğme, fader, PLAY, kaydırma, dizi ızgarası) ve her
 birinin cevap verdiğini denetler. Pencere açar ama öne gelmez.
@@ -240,7 +256,7 @@ bırakınca eski hâline döner. Sağ tık: davulda karakter, seviye ve renk; no
 akoru (beşli, majör, minör, oktav) ve seviyesi.
 
 **DRUMS bloğu** davulun tamamıdır ve pad'in yanında durur: kit, on altı sesin her biri, kendi örneğin,
-davulun gittiği out, **▶ PLAY**, **● REC** (dizi çalarken pad'den çaldığın yazılır ve dönmeye devam eder) ve seçili sesin on altı adımı (tıkla ya da sürükleyerek boya; bar düğmeleri
+davulun gittiği out, **▶ SEQ** (sequencer'ın PLAY'i), **● REC** (dizi çalarken pad'den çaldığın yazılır ve dönmeye devam eder) ve seçili sesin on altı adımı (tıkla ya da sürükleyerek boya; bar düğmeleri
 burada da var). PAD üç bölümdür. **Hedef sırası** neyi çalacağını tek basışta seçer (DRUMS, her enstrüman, SPLIT, FX,
 STAGE), her hedef kendi rengini taşır ve bırakıldığı ayarı (LATCH, REPEAT, hız, GATE, kök nota, gam)
 hatırlar; sondaki dişli seyrek değişenleri tutar (gam, kök nota, arp yönü). **Çalma düğmeleri** büyük
@@ -277,8 +293,8 @@ basınca da çıkmaz. Kayıt (REC) yalnızca büyük sequencer'dadır.
 
 **Hazır yürüyüşler ve kayıtlı anlar.** Pad'in davul yüzündeki **GROOVE** düğmesi, ekrandaki desene bütün bir davul
 yürüyüşü yazar: hazır olanlar (House, Techno, Psy, Breakbeat, Boom bap, Half time, Dembow, Hand drums, Four on
-the floor) ya da senin "Keep this pattern as a groove of mine…" ile kaydettiklerin. **PATTERN A B C D**
-davulun dört deseni arasında geçer; şimdilik yalnızca büyük sequencer'dadır. GROOVE düğmesi seçili yürüyüşün
+the floor) ya da senin "Keep this pattern as a groove of mine…" ile kaydettiklerin. Aynı menü sequencer'ın
+DRUMS sayfasında da durur. **PATTERN A B C D** davulun dört deseni arasında geçer (sequencer'ın DRUMS sayfası). GROOVE düğmesi seçili yürüyüşün
 adını yazar; adımlar elle değişince adın sonuna yıldız gelir, "×2" ve "÷2" iki kat hızlı ya da yavaş çaldığını söyler.
 Pad bir enstrümanı çalarken **1 2 3 4** o enstrümanın kayıtlı anlarıdır: tutulan notalar, REPEAT, dizi, GATE,
 kök nota ve gam. Boş yere basmak o anı kaydeder, dolu yere basmak ona geçer; **KEEP** menüsü üstüne yazar ya da
@@ -418,7 +434,9 @@ Düzen uygulama kapanıp açılınca korunur. Plan: `docs/plan-bloklar-enstruman
 Ses üç adımda akar: **kaynak → out → MASTER.** Nota çalan şeyler için başta bir adım daha var:
 **kontrolcü → enstrüman → out → MASTER.**
 
-- **Out** bir mikser kanalıdır: GAIN, EQ, FILTER, FX gönderimleri, kulaklık, fader ve crossfader tarafı.
+- **Out** bir mikser kanalıdır: GAIN, EQ, FILTER, FX gönderimleri, kulaklık, **S** (solo), fader ve crossfader
+  tarafı. **S** basılı out'lar varken master'a yalnız onlar gider (efektleriyle); kulaklıkta ön dinleme sürer.
+  Birden çok out solo olabilir; solo oturumla saklanmaz.
   İlk beşi hep vardır (A, B, SYNTH, PAD, INPUT). Mikserin başlığındaki **+ OUT** yenisini ekler (en çok 12).
   Eklenen bir out'un adına tıklayınca ona neyin çaldığı görünür; oradan yeniden adlandırılır ya da silinir.
   Yedi kanala kadar yan yana sığar; fazlası ▲ ▼ ile sayfa sayfa gösterilir.
@@ -466,23 +484,23 @@ kitini çalar.
 enstrümanı, kökü ve gamıyla. Biri basta, biri akorlarda durabilir. Pad'e basılı tutunca nota sürer,
 kaydırınca öbür pad'e geçer.
 
-### Dizide şeritler
+### Dizide izler
 
-Dizide dört nota şeridine kadar yer var; her şerit bir enstrüman çalar ve hepsi birlikte duyulur. Başlıktaki
-**LANE 1/2 → SYNTH ▾** menüsü ekrandaki şeridi, şeridin enstrümanını seçer, şerit ekler ve siler. Öbür
-şeritlerin notaları arkada soluk görünür. Elle çaldığın, ekrandaki şeridin enstrümanıysa o şeride kaydedilir.
-Böylece dizi bir synth'te bas çalarken sen başka birini elle çalarsın.
+Dizide her enstrümanın kendi izi vardır ve hepsi birlikte duyulur. Bir enstrümanın sayfası açıldığında izi
+yoksa açılır. Elle çaldığın, o an çaldığın enstrümanın izine kaydedilir; böylece dizi bir synth'te bas
+çalarken sen başka birini elle çalarsın. Bir enstrüman silinince izi de gider.
 
 ### Kod dosyalarında
 
 `inst('BASS')` o adda bir enstrüman verir (yoksa ekler); `bass.note`, `bass.seq`, `bass.patch`,
 `bass.set('cutoff', 0.4)`, `bass.to('LOW')` (o adda out yoksa ekler ve oraya gönderir).
 `out('LOW').set('fader', 0.8)`, `out('LOW').take('drums')`. `synth` hâlâ ilk enstrümandır; eski dosyalar
-olduğu gibi çalışır. Claude'a enstrümanlar, out'lar ve dizinin şeritleri de bildirilir.
+olduğu gibi çalışır. Claude'a enstrümanlar, out'lar ve dizinin izleri de bildirilir.
 
 Öğreticiler için: `desk.keys(inst('LEAD'))` o enstrümanın klavye bloğunu yüzeye koyar, `desk.keypad()` bir
 keypad ekler, `desk.arrange(true)` blok düzenlemeyi açar (bunlar EXPLAIN açıkken çalışır); `desk.undo()` dosyanın o
-çalışmada eklediği enstrümanları, out'ları ve blokları geri alır.
+çalışmada eklediği enstrümanları, out'ları ve blokları geri alır. `seq.page('all')`, `seq.page('drums')` ya da
+`seq.page('BASS')` sequencer'ı o sayfaya çevirir (pad'ler de oraya geçer); `seq.pattern('B')` bütün izleri B'ye geçirir.
 
 ## Görünümler
 

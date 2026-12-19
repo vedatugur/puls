@@ -14,6 +14,8 @@ final class ChannelStrip {
     /// -1 = left side of the crossfader, 0 = not on the crossfader, 1 = right side.
     var xfSide = 0
     var cue = false
+    /// While any out is soloed, only the soloed ones reach the master (the headphones still hear what is cued).
+    var solo = false
 
     /// Pre-fader level, already decayed for a meter.
     private(set) var peak: Float = 0
@@ -29,7 +31,7 @@ final class ChannelStrip {
     /// Back to the state of a strip nobody has touched, for an out that is brought into use.
     func restart() {
         trimDB = 0; eqHi = 0.5; eqMid = 0.5; eqLo = 0.5; filter = 0.5; fader = 0.8
-        xfSide = 0; cue = false; peak = 0; lastGain = 0; lastTrim = 1
+        xfSide = 0; cue = false; solo = false; peak = 0; lastGain = 0; lastTrim = 1
         lo = [Biquad(), Biquad()]; mid = [Biquad(), Biquad()]; hi = [Biquad(), Biquad()]
         svf = [SVF(), SVF()]
         lastLo = -1; lastMid = -1; lastHi = -1
@@ -558,7 +560,10 @@ final class Mixer {
             deliver(inputOut[k], n, fallback: Mixer.inputCh)
         }
 
-        // 2. Every out in use: its insert, its strip, the effect units it is sent to, its fader.
+        // 2. Every out in use: its insert, its strip, the effect units it is sent to, its fader. While
+        // any out is soloed the others are faded out at their fader, with what their effects add.
+        var soloing = false
+        for ch in 0..<Mixer.maxOuts where outActive[ch] && strips[ch].solo { soloing = true; break }
         for ch in 0..<Mixer.maxOuts where outActive[ch] {
             let chL = bus + ch * 2 * Mixer.maxFrames, chR = chL + Mixer.maxFrames
             if !filled[ch] { memset(chL, 0, bytes); memset(chR, 0, bytes) }
@@ -572,7 +577,7 @@ final class Mixer {
                 vDSP_vadd(cueSumR, 1, chR, 1, cueSumR, 1, vDSP_Length(n))
             }
             let side: Float = strip.xfSide < 0 ? gA : (strip.xfSide > 0 ? gB : 1)
-            let gain = strip.fader * strip.fader * side
+            let gain = strip.fader * strip.fader * side * (soloing && !strip.solo ? 0 : 1)
             rampGain(chL, chR, n, from: strip.lastGain, to: gain)
             strip.lastGain = gain
             vDSP_vadd(sumL, 1, chL, 1, sumL, 1, vDSP_Length(n))

@@ -319,7 +319,7 @@ struct PadsView: View {
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
                 .help("The scale the pads climb: every pad is in key. White pads are the scale's first note.")
             } else {
-            Pad(trigger: pads.run, label: pads.running ? "■ STOP" : "▶ PLAY").frame(width: 50)
+            Pad(trigger: pads.run, label: pads.running ? "■ SEQ" : "▶ SEQ").frame(width: 50)
                 .help("Run or stop the sequencer; it takes its tempo from the playing deck")
             if pads.mode == .steps {
                 Chip(text: "◀") { pads.selectSound(-1) }.frame(width: 22).help("Previous sound")
@@ -442,8 +442,8 @@ struct PadPlayRow: View {
                 PlayKey(title: "LATCH", value: pads.latch ? "holds" : "off", on: pads.latch) { pads.latch.toggle(); app.saveSoon() }.spot("pads.latch")
                     .help("With REPEAT on, a drum pressed once goes on repeating by itself; press its pad again to end it")
                 repeatKey(rate)
-                Pad(trigger: pads.run, label: pads.running ? "■ STOP" : "▶ PLAY")
-                    .help("Run or stop the drum sequencer; it takes its tempo from the playing deck")
+                Pad(trigger: pads.run, label: pads.running ? "■ SEQ" : "▶ SEQ")
+                    .help("Run or stop the sequencer: the same key as PLAY on the sequencer. The pads play the track the sequencer shows; it takes its tempo from the playing deck.")
                 // Whole grooves for the pattern on the pads: ready-made, or the performer's own.
                 GrooveMenu()
             } else {
@@ -697,7 +697,7 @@ struct PadPatterns: View {
         let _ = app.pads.gridVersion
         HStack(spacing: 2) {
             ForEach(0..<DrumMachine.patternCount, id: \.self) { p in
-                Chip(text: Sequencer.patternNames[p], on: seq.edit == p || seq.queued == p, tint: seq.queued == p ? .yellow : Zone.pads.color) { seq.select(p) }
+                Chip(text: Sequencer.patternNames[p], on: seq.edit == p || seq.queued == p, tint: seq.queued == p ? .yellow : Zone.pads.color) { seq.select(p, track: .drums) }
                     .frame(width: 20)
                     .help("Pattern \(Sequencer.patternNames[p]): the drums go to it. While the sequencer runs it takes over at the end of the bar that is playing.")
             }
@@ -909,8 +909,8 @@ struct DrumsBlock: View {
             VStack(spacing: 5) {
                 // The sequencer: run it, and write the steps of the sound that is selected below.
                 HStack(spacing: 4) {
-                    Pad(trigger: pads.run, label: pads.running ? "■ STOP" : "▶ PLAY").frame(width: 54)
-                        .help("Run or stop the drum sequencer; it takes its tempo from the playing deck")
+                    Pad(trigger: pads.run, label: pads.running ? "■ SEQ" : "▶ SEQ").frame(width: 54)
+                        .help("Run or stop the sequencer: the same key as PLAY on the sequencer. The pads play the track the sequencer shows; it takes its tempo from the playing deck.")
                     // The sound whose steps are below. Its menu writes a ready rhythm for it: so many strikes to the bar.
                     Menu {
                         Text(DrumKit.names[pads.selected] + ": write a rhythm")

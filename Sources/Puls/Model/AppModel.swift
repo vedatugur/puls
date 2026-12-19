@@ -30,6 +30,7 @@ final class StripModel: Identifiable {
     @ObservationIgnored let filter: Param
     @ObservationIgnored let fader: Param
     @ObservationIgnored private(set) var cue: Trigger!
+    @ObservationIgnored private(set) var solo: Trigger!
     @ObservationIgnored private(set) var fxButtons: [Trigger] = []
     @ObservationIgnored let strip: ChannelStrip
     @ObservationIgnored private let units: [FXUnit]
@@ -60,6 +61,7 @@ final class StripModel: Identifiable {
             self.strip.cue.toggle()
             self.cue.isOn = self.strip.cue
         }
+        solo = Trigger("\(p).solo", "SOLO", zone) { [unowned self] in self.setSolo(!self.strip.solo) }
         fxButtons = (0..<units.count).map { u in
             Trigger("\(p).fx\(u + 1)", "FX\(u + 1)", Zone.effects[u]) { [unowned self] in self.setFX(u, !self.fxAssign[u]) }
         }
@@ -71,6 +73,13 @@ final class StripModel: Identifiable {
         units[unit].setAssigned(index, on)
         fxButtons[unit].isOn = on
         AppModel.shared.saveSoon()
+    }
+
+    /// Soloed, this out and the other soloed ones are all the master plays. Not kept with the session:
+    /// a solo is a moment of the set, and an app opened with everything else silent would seem broken.
+    func setSolo(_ on: Bool) {
+        strip.solo = on
+        solo.isOn = on
     }
 
     func setSide(_ side: Int) {
@@ -95,7 +104,7 @@ final class FXSlotModel {
         type = unit.slots[slot].type
         let zone = Zone.effects[unitIndex]
         let p = "fx\(unitIndex + 1).slot\(slot + 1)"
-        amount = Param("\(p).amount", "AMOUNT", zone, unit.slots[slot].amount) { [unowned self] v in self.unit.slots[self.slot].amount = v }
+        amount = Param("\(p).amount", "AMOUNT", zone, unit.slots[slot].amount, text: { [unowned self] v in self.type.amountText(v) }) { [unowned self] v in self.unit.slots[self.slot].amount = v }
         param = Param("\(p).param", "PARAM", zone, 0.5, text: { [unowned self] v in self.type.paramText(v) }) { [unowned self] v in
             self.unit.slots[self.slot].param = v
         }
@@ -108,7 +117,12 @@ final class FXSlotModel {
     func setType(_ t: FXType, keepAmount: Bool = false) {
         type = t
         unit.slots[slot].type = t
-        if !keepAmount { amount.set(t == .filter ? 0.5 : 0.35, quiet: true) }
+        // A filter and an EQ do nothing in the middle: they start there. A limiter starts with no gain and its
+        // ceiling at the top, so choosing it changes nothing until it is turned. The others start a little in.
+        if !keepAmount {
+            amount.set(t == .filter || t == .eq ? 0.5 : (t == .limiter ? 0 : 0.35), quiet: true)
+            if t == .limiter { param.set(1, quiet: true) }
+        }
         AppModel.shared.saveSoon()
     }
 }
@@ -226,7 +240,12 @@ final class SynthModel {
         knob("ad", "D", 0.55, text: { SynthModel.timeText(SynthModel.time($0, 0.005, 5)) }) { p.aD = SynthModel.time($0, 0.005, 5) }
         knob("as", "S", 0.8) { p.aS = $0 }
         knob("ar", "R", 0.5, text: { SynthModel.timeText(SynthModel.time($0, 0.005, 8)) }) { p.aR = SynthModel.time($0, 0.005, 8) }
-        knob("lfoRate", "RATE", 0.75, text: { String(format: "%.1f Hz", 0.05 * powf(400, $0)) }) { p.lfoRate = 0.05 * powf(400, $0) }
+        // RATE is in hertz while the LFO runs freely, and a length of the bar while it is synced.
+        knob("lfoRate", "RATE", 0.75, text: { v in p.lfoSynced ? Synth.lfoDivisions[Synth.lfoDivision(v)].name : String(format: "%.1f Hz", 0.05 * powf(400, v)) }) { v in
+            p.lfoRate = 0.05 * powf(400, v)
+            p.lfoBeats = Synth.lfoDivisions[Synth.lfoDivision(v)].beats
+        }
+        knob("lfoSync", "SYNC", 0, text: { $0 > 0.5 ? "SYNC" : "FREE" }) { p.lfoSynced = $0 > 0.5 }
         knob("lfoPitch", "→PITCH", 0) { p.lfoPitch = $0 }
         knob("lfoCut", "→CUT", 0) { p.lfoCutoff = $0 }
         knob("glide", "GLIDE", 0, text: { SynthModel.timeText($0 * $0) }) { p.glide = $0 * $0 }
@@ -594,6 +613,8 @@ final class AppModel {
     var blockFollowsPads = !Host.underXCTest && !CommandLine.arguments.contains("--uitest") && !CommandLine.arguments.contains("--selftest")
 
     func padsWent(to target: PadsModel.Target) {
+        // The sequencer turns to what the pads play: the same track on both.
+        seq.padsWent(to: target)
         guard blockFollowsPads, layout.shown.contains(.synth) else { return }
         switch target {
         case .drums:

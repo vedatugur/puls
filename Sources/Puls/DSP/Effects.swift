@@ -3,7 +3,7 @@ import Accelerate
 
 /// The effects an FX slot can hold. Each has one main AMOUNT knob and one secondary knob.
 enum FXType: Int, CaseIterable, Codable {
-    case filter, delay, reverb, flanger, phaser, chorus, gater, crush, beatRepeat, drive, pitch
+    case filter, delay, reverb, flanger, phaser, chorus, gater, crush, beatRepeat, drive, pitch, eq, compressor, limiter
 
     var name: String {
         switch self {
@@ -18,6 +18,9 @@ enum FXType: Int, CaseIterable, Codable {
         case .beatRepeat: "REPEAT"
         case .drive: "DRIVE"
         case .pitch: "PITCH"
+        case .eq: "EQ"
+        case .compressor: "COMP"
+        case .limiter: "LIMIT"
         }
     }
 
@@ -36,6 +39,9 @@ enum FXType: Int, CaseIterable, Codable {
         case .beatRepeat: "REPEAT (stutter): the moment you press HOLD it catches the slice that just played and plays it again and again until you let go. TIME is the length of the slice (1/4 to 1/32), AMOUNT how much of the repeat is heard. Used in builds and transitions."
         case .drive: "DRIVE: distorts and hardens the sound. AMOUNT is how much, the other knob the tone."
         case .pitch: "PITCH: moves the sound up or down in pitch without changing its speed. SHIFT is how far, in semitones (centre is no shift, up to an octave either way); AMOUNT is how much of the shifted sound replaces the original."
+        case .eq: "EQ: makes one band of the sound louder or quieter. AMOUNT is flat in the middle; left cuts the band (down to −24 dB), right lifts it (up to +12 dB). FREQ is where the band is, from 40 Hz (the deep low end) to 16 kHz (the air). Three EQs in one unit make a three-band equalizer."
+        case .compressor: "COMP (compressor): evens out the loud and the quiet, so the sound sits steady and fuller. AMOUNT is how much (it squeezes harder and makes up the level it took); SPEED is how fast it grabs and lets go: slow glues the sound together, fast catches every hit."
+        case .limiter: "LIMIT (limiter): nothing gets past the ceiling. GAIN makes the sound louder going in (up to +18 dB) while the peaks are held down; CEILING is the highest it may go (−12 dB to 0 dB)."
         }
     }
 
@@ -48,6 +54,9 @@ enum FXType: Int, CaseIterable, Codable {
         case .crush: "RATE"
         case .drive: "TONE"
         case .pitch: "SHIFT"
+        case .eq: "FREQ"
+        case .compressor: "SPEED"
+        case .limiter: "CEILING"
         }
     }
 
@@ -60,7 +69,26 @@ enum FXType: Int, CaseIterable, Codable {
         case .pitch:
             let semis = Int(FXTables.semitones(p))
             return semis == 0 ? "0 st" : String(format: "%+d st", semis)
+        case .eq:
+            let hz = FXTables.eqHz(p).rounded()
+            return hz < 1000 ? "\(Int(hz)) Hz" : String(format: "%.1f kHz", hz / 1000)
+        case .compressor:
+            let ms = FXTables.compAttack(p) * 1000
+            return ms < 10 ? String(format: "%.1f ms", ms) : "\(Int(ms.rounded())) ms"
+        case .limiter: return String(format: "%.1f dB", FXTables.limitCeilingDB(p))
         default: return "\(Int(p * 100))"
+        }
+    }
+
+    /// Readable value of the AMOUNT knob: the EQ says its boost or cut, the others a number.
+    func amountText(_ a: Float) -> String {
+        switch self {
+        case .eq:
+            let db = FXTables.eqDB(a)
+            return db == 0 ? "FLAT" : String(format: "%+.1f dB", db)
+        case .compressor: return a < 0.01 ? "OFF" : String(format: "%.0f dB", FXTables.compThresholdDB(a))
+        case .limiter: return String(format: "+%.1f dB", FXTables.limitGainDB(a))
+        default: return "\(Int((a * 100).rounded()))"
         }
     }
 }
@@ -68,6 +96,24 @@ enum FXType: Int, CaseIterable, Codable {
 enum FXTables {
     /// The pitch effect's knob as whole semitones: the middle is none, the ends an octave down and up.
     static func semitones(_ p: Float) -> Float { ((p - 0.5) * 24).rounded() }
+    /// The EQ's AMOUNT in decibels: flat in the middle (a little dead zone around it), −24 at the left
+    /// end, +12 at the right: a cut has to be able to take a band away, a boost seldom needs as much.
+    static func eqDB(_ a: Float) -> Float {
+        let d = a - 0.5
+        if abs(d) < 0.02 { return 0 }
+        return d < 0 ? (d + 0.02) / 0.48 * 24 : (d - 0.02) / 0.48 * 12
+    }
+    /// The compressor's AMOUNT as where it starts to squeeze (0 to −36 dB), and its SPEED as how fast it
+    /// grabs (30 ms slow to 0.5 ms fast) and lets go (400 ms to 60 ms). It squeezes at 4:1.
+    static let compRatio: Float = 4
+    static func compThresholdDB(_ a: Float) -> Float { -36 * min(1, max(0, a)) }
+    static func compAttack(_ p: Float) -> Float { 0.030 * powf(0.0005 / 0.030, min(1, max(0, p))) }
+    static func compRelease(_ p: Float) -> Float { 0.4 * powf(0.06 / 0.4, min(1, max(0, p))) }
+    /// The limiter's GAIN going in (0 to +18 dB) and its CEILING (−12 dB to 0 dB).
+    static func limitGainDB(_ a: Float) -> Float { 18 * min(1, max(0, a)) }
+    static func limitCeilingDB(_ p: Float) -> Float { -12 + 12 * min(1, max(0, p)) }
+    /// The EQ's FREQ knob: 40 Hz to 16 kHz, evenly by octaves.
+    static func eqHz(_ p: Float) -> Float { 40 * powf(16000 / 40, min(1, max(0, p))) }
     static let delayBeats: [Float] = [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4]
     static let delayNames = ["1/16", "1/8", "3/16", "1/4", "3/8", "1/2", "3/4", "1/1"]
     static let gateBeats: [Float] = [1, 0.5, 0.25, 0.125]
@@ -197,6 +243,13 @@ final class FXProcessor {
     /// Where the pitch effect's two reading heads are in their sweep (0...1).
     private var pitchPhase: Float = 0
     private var toneL: Float = 0, toneR: Float = 0
+    private var eqL = Biquad(), eqR = Biquad()
+    private var eqDB: Float = 0, eqHz: Float = 0
+    /// Where the band is, in octaves, glided towards the knob: a band that jumps from the top to the bottom
+    /// in one step makes the filter ring.
+    private var eqOctave: Float = -1
+    /// The compressor's and the limiter's level followers.
+    private var compEnv: Float = 0, limitEnv: Float = 0
 
     init(sr: Float) {
         self.sr = sr
@@ -215,6 +268,8 @@ final class FXProcessor {
         phFbL = 0; phFbR = 0; fbLpL = 0; fbLpR = 0
         repOn = false; holdCount = 0; toneL = 0; toneR = 0; gate = 1; heard = 0
         pitchPhase = 0
+        eqL.reset(); eqR.reset(); eqDB = 0; eqHz = 0; eqOctave = -1
+        compEnv = 0; limitEnv = 0
     }
 
     /// A repeat that is switched off still takes in what passes, so that pressing ON repeats the
@@ -254,6 +309,51 @@ final class FXProcessor {
                        amount: Float, param: Float, clock: BeatClock, beat: Double) {
         let mask = FXProcessor.mask
         switch current {
+        case .compressor:
+            // A level follower on the louder side; above the threshold the level is turned down at 4:1,
+            // and half of what the loudest sound loses is given back to all of it.
+            let att = 1 - expf(-1 / (FXTables.compAttack(param) * sr)), rel = 1 - expf(-1 / (FXTables.compRelease(param) * sr))
+            for i in 0..<n {
+                let a = amt.next(amount)
+                let x = max(abs(l[i]), abs(r[i]))
+                compEnv += (x - compEnv) * (x > compEnv ? att : rel)
+                guard a >= 0.01 else { continue }
+                let threshold = FXTables.compThresholdDB(a)
+                let level = 20 * log10f(max(compEnv, 1e-6))
+                let over = level - threshold
+                let cut = over > 0 ? over * (1 - 1 / FXTables.compRatio) : 0
+                let g = dbToLin(-cut - threshold * (1 - 1 / FXTables.compRatio) * 0.5)
+                l[i] *= g; r[i] *= g
+            }
+
+        case .limiter:
+            // Instant on the way up, so no peak gets past; a tenth of a second to let go.
+            let rel = 1 - expf(-1 / (0.1 * sr))
+            let ceiling = dbToLin(FXTables.limitCeilingDB(param))
+            for i in 0..<n {
+                let gain = dbToLin(FXTables.limitGainDB(amt.next(amount)))
+                let x = l[i] * gain, y = r[i] * gain
+                let peak = max(abs(x), abs(y))
+                limitEnv = peak > limitEnv ? peak : limitEnv + (peak - limitEnv) * rel
+                let g = limitEnv > ceiling ? ceiling / limitEnv : 1
+                l[i] = x * g; r[i] = y * g
+            }
+
+        case .eq:
+            // One bell-shaped band, as wide as about an octave and a half.
+            let a = amt.next(amount)
+            for _ in 1..<n { _ = amt.next(amount) }
+            let db = FXTables.eqDB(a)
+            let want = log2f(min(FXTables.eqHz(param), sr * 0.45))
+            eqOctave = eqOctave < 0 ? want : eqOctave + (want - eqOctave) * 0.25
+            let hz = (powf(2, eqOctave) * 10).rounded() / 10
+            if db == 0 { eqDB = 0; return }
+            if db != eqDB || hz != eqHz {
+                eqL.setPeak(hz, q: 0.9, gainDB: db, sr: sr); eqR.setPeak(hz, q: 0.9, gainDB: db, sr: sr)
+                eqDB = db; eqHz = hz
+            }
+            for i in 0..<n { l[i] = eqL.process(l[i]); r[i] = eqR.process(r[i]) }
+
         case .filter:
             let a = amt.next(amount)
             for _ in 1..<n { _ = amt.next(amount) }

@@ -368,10 +368,18 @@ final class ScriptEngine {
         put("_seqSelect", { [weak self] (p: Double) in self?.app.seq.select(Int(p)) } as @convention(block) (Double) -> Void)
         put("_seqBars", { [weak self] (n: Double) in self?.app.seq.setBars(Int(n)) } as @convention(block) (Double) -> Void)
         put("_seqNote", { [weak self] (note: Double, step: Double, length: Double, vel: Double) in
-            guard let self, step >= 0, Int(step) < self.app.seq.steps(self.app.seq.edit) else { return }
+            guard let self, step >= 0, Int(step) < self.app.seq.noteSteps(self.app.seq.noteEdit) else { return }
             self.app.seq.addNote(note: min(127, max(0, Int(note.rounded()))), step: Int(step), length: max(1, Int(length)), velocity: Float(vel))
         } as @convention(block) (Double, Double, Double, Double) -> Void)
         put("_seqClearNotes", { [weak self] in self?.app.seq.clearNotes() } as @convention(block) () -> Void)
+        // The sequencer's page: 'all', 'drums', or an instrument's name (the pads go there too).
+        put("_seqPage", { [weak self] (name: String) in
+            guard let self else { return }
+            let key = name.uppercased()
+            if key == "ALL" { self.app.seq.page = .all }
+            else if key == "DRUMS" { self.app.seq.page = .drums }
+            else if let instrument = self.app.instruments.first(where: { $0.name.uppercased() == key }) { self.app.seq.page = .instrument(instrument.index) }
+        } as @convention(block) (String) -> Void)
         put("_seqOpen", { [weak self] (on: Bool) in
             guard let self, self.app.tutor.guiding else { return }
             self.app.seq.open = on
@@ -775,9 +783,9 @@ enum ScriptPrelude {
       /// An effect plug-in saved as a sound, on an out or on the master: mixer.insert('master', 'Master Compressor').
       insert: (channel, name) => _insert(String(channel), String(name)),
     };
-    /// The pattern sequencer: patterns A to D, each with the drum rows and a row of synth notes.
+    /// The pattern sequencer: a track for the drums and one for each instrument, each with patterns A to D.
     const seq = {
-      /// Shows a pattern and plays it from the end of the current one: seq.pattern('B').
+      /// Puts every track on a pattern, played from the end of the current one: seq.pattern('B').
       pattern: name => _seqSelect(Math.max(0, 'ABCD'.indexOf(String(name).toUpperCase()))),
       bars: n => _seqBars(n),
       /// A synth note in the pattern on screen: seq.note('a2', 0, 2) starts on step 0 and lasts 2 sixteenths.
@@ -796,6 +804,8 @@ enum ScriptPrelude {
       clearNotes: () => _seqClearNotes(),
       run: on => _drumRun(on !== false),
       show: on => _seqOpen(on !== false),
+      /// Turns the sequencer to a page: seq.page('all'), seq.page('drums'), seq.page('SYNTH').
+      page: name => _seqPage(String(name)),
     };
 
     function __tick(t, limit) {

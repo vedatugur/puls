@@ -27,7 +27,13 @@ struct StripView: View {
                 }
             }
             .frame(height: 34)
-            Pad(trigger: strip.cue, symbol: "headphones", tint: .white).frame(height: 19)
+            HStack(spacing: 2) {
+                Pad(trigger: strip.cue, symbol: "headphones", tint: .white)
+                    .help("Cue: hear this out in the headphones, before its fader")
+                Pad(trigger: strip.solo, label: "S", tint: .yellow)
+                    .help("Solo: only this out (and any other soloed one) goes to the master. Click again to hear everything.")
+            }
+            .frame(height: 19)
             HStack(spacing: 5) {
                 VFader(param: strip.fader).frame(width: 26)
                 Meter(level: { strip.strip.peak }, color: strip.zone.color).frame(width: 6)
@@ -65,6 +71,27 @@ struct StripHeader: View {
         }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
         .help("\(strip.name): click to see what plays into this out" + (strip.removable ? ", to rename it or to remove it" : ""))
+    }
+}
+
+/// The LFO's SYNC switch: a small key that says SYNC, lit while the LFO keeps time with the bar.
+/// It is a parameter, so it is kept with the sound, in presets, and can be given to a MIDI button.
+struct LFOSyncKey: View {
+    let param: Param
+
+    var body: some View {
+        let on = param.value > 0.5
+        Button { param.set(on ? 0 : 1) } label: {
+            Text("SYNC").font(Theme.label(7.5)).lineLimit(1).minimumScaleFactor(0.6)
+                .foregroundStyle(on ? Color.black : Theme.faint)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(KeyFace(on: on, tint: Zone.synth.color))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(on ? "The LFO keeps time with the tempo: RATE is a length of the bar (1/4, 1/8T, 1 BAR…) and each cycle starts on the bar line. Click to let it run freely in hertz."
+                 : "The LFO runs freely: RATE is in hertz. Click to make it keep time with the tempo, so RATE becomes a length of the bar.")
+        .accessibilityLabel("LFO sync")
     }
 }
 
@@ -355,6 +382,23 @@ struct SynthView: View {
         }
     }
 
+    /// The LFO's knobs, with its SYNC switch beside the title: on, RATE is a length of the bar.
+    private var lfoGroup: some View {
+        VStack(spacing: 2) {
+            HStack(spacing: 4) {
+                Text("LFO").font(Theme.label(8)).tracking(0.8).foregroundStyle(Theme.faint)
+                if let sync = synth.knobs["lfoSync"] {
+                    LFOSyncKey(param: sync).frame(width: 32, height: 11)
+                }
+            }
+            HStack(spacing: 2) {
+                ForEach(["lfoRate", "lfoPitch", "lfoCut"], id: \.self) { key in
+                    if let p = synth.knobs[key] { Knob(param: p, size: 28) }
+                }
+            }
+        }
+    }
+
     var body: some View {
         let _ = Debug.changes ? Self._printChanges() : ()
         Panel(AppModel.shared.instrument(synth.index)?.name ?? "SYNTH", .synth, trailing: AnyView(HStack(spacing: 6) { if pages { pager }; if let instrument = AppModel.shared.instrument(synth.index) { SoundPicker(instrument: instrument) }; OutPicker(out: AppModel.shared.instrument(synth.index)?.out ?? 0, name: pages ? "synth.out" : nil) { AppModel.shared.setOut(of: synth.index, to: $0) }; KeyboardOwner(index: synth.index); presetMenu })) {
@@ -377,7 +421,7 @@ struct SynthView: View {
                         Spacer(minLength: 0)
                         group("AMP ENVELOPE", ["aa", "ad", "as", "ar"])
                         Spacer(minLength: 0)
-                        group("LFO", ["lfoRate", "lfoPitch", "lfoCut"])
+                        lfoGroup
                         Spacer(minLength: 0)
                         group("OUTPUT", ["glide", "body", "volume"])
                     }

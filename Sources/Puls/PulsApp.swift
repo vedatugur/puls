@@ -248,6 +248,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.regular)
         // The control test works on its own window from the back: it must not take the screen.
         if args.contains("--uitest") {
+            // With --front the test window comes in front of everything (it has to be seen to take clicks);
+            // without it, it stays behind whatever the user is doing.
+            if args.contains("--front") { NSApp.activate(ignoringOtherApps: true) }
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { UITest.run() }
         } else if args.contains("--back") {
             // Opened only to be looked at by a screenshot: stay behind whatever the user is doing.
@@ -497,7 +500,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     // Channels of different lengths, to look at them: one bar of drums under two bars of
                     // notes, a second lane, and a loop on the input.
                     seq.setDrumBars(1)
-                    if let other = app.addInstrument(name: "PAD") {
+                    if let other = app.instruments.first(where: { $0.name == "PAD" }) ?? app.addInstrument(name: "PAD") {
                         seq.addLane(instrument: other.index)
                         seq.setLaneBars(4)
                         seq.addNote(note: 52, step: 0, length: 16); seq.addNote(note: 55, step: 32, length: 16)
@@ -508,11 +511,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     app.mixer.loopers[0].load(slot: 0, left: wave, right: wave, bars: 2, playing: true)
                 }
                 seq.open = !args.contains("--closed")
+                // The page to open on: --page=all, --page=drums, --page=synth (the first instrument).
+                if let page = value("--page") { seq.page = page == "all" ? .all : (page == "drums" ? .drums : .instrument(0)) }
                 if args.contains("--closed") { app.pads.mode = .steps; app.tab = .code }
                 if args.contains("--play") { app.pads.setRunning(true) }
                 if args.contains("--select") {
                     seq.tool = .select
-                    seq.select(hits: [Sequencer.key(0, 0), Sequencer.key(0, 4), Sequencer.key(5, 4)], notes: Set(seq.notes[seq.edit].prefix(3).map { Sequencer.key($0.note, $0.step) }))
+                    seq.select(hits: [Sequencer.key(0, 0), Sequencer.key(0, 4), Sequencer.key(5, 4)], notes: Set(seq.notes[seq.noteEdit].prefix(3).map { Sequencer.key($0.note, $0.step) }))
                 }
             }
         }

@@ -293,7 +293,7 @@ enum SelfTest {
             seq.addNote(note: 45, step: 0, length: 2)                     // one note, in a lane of one bar
             seq.setDrumBars(2)                                            // the drums alone go to two bars
             seq.setDrum(0, 16, 0)                                         // and keep one kick in the two
-            let lengths = seq.steps(0) == 32 && seq.noteSteps(0) == 16 && seq.gridSteps(0) == 32
+            let lengths = seq.steps(0) == 32 && seq.noteSteps(0) == 16
             let toBar = 8 - mixer.transport.truncatingRemainder(dividingBy: 8)
             advance(beats: toBar - 0.02)
             var kick = drums.hits[0], note = mixer.synth.flashCount
@@ -498,8 +498,13 @@ enum SelfTest {
             seq.setBars(2)
             seq.setDrum(0, 0, 100); seq.setDrum(0, 4, 100)
             seq.addNote(note: 45, step: 2, length: 2); seq.addNote(note: 48, step: 6, length: 1)
-            seq.selectAll()
-            let picked = seq.selectionCount
+            // ⌘A picks what the page shows: the drums' hits on DRUMS, the notes on an instrument's page.
+            seq.page = .drums; seq.selectAll()
+            let drumsPage = seq.selectionCount == 2
+            seq.page = .instrument(0); seq.selectAll()
+            let notesPage = seq.selectionCount == 2
+            seq.select(hits: [Sequencer.key(0, 0), Sequencer.key(0, 4)], notes: Set(seq.notes[0].map { Sequencer.key($0.note, $0.step) }))
+            let picked = drumsPage && notesPage ? seq.selectionCount : -1
             seq.moveSelection(steps: 3, semitones: 2)
             func has(_ note: Int, _ step: Int, _ length: Int? = nil) -> Bool { seq.notes[0].contains { $0.note == note && $0.step == step && (length == nil || $0.length == length) } }
             let moved = drums.step(0, 0, 3) > 0 && drums.step(0, 0, 7) > 0 && drums.step(0, 0, 0) == 0 && has(47, 5, 2) && has(50, 9, 1)
@@ -571,6 +576,55 @@ enum SelfTest {
                 seq.undo(); seq.undo()
                 check("sequencer lane copy and clearing by channel", copied && drumsGone && laneGone && drums.step(0, 0, 4) == 125 && mine().count == 2,
                       "kopya \(copied), yalnız davul \(drumsGone), yalnız şerit \(laneGone)")
+                seq.state = SeqState()
+                app.removeInstrument(other.index)
+            }
+            // Tracks on their own patterns. The drums stay on A while a lane plays C; the lane goes to D at
+            // the end of its own pattern while the drums go on; ALL's letters put every track on one;
+            // the page and the pads go together; a lane keeps its pattern when saved.
+            seq.state = SeqState()
+            if let other = app.addInstrument(name: "TRK") {
+                let eng = other.synth.engine
+                seq.setDrum(0, 0, 100)                                             // A: a kick on each bar
+                seq.select(2, track: .drums); seq.setDrum(4, 0, 100); seq.select(0, track: .drums)   // C: a snare, never played here
+                let lane = seq.ensureLane(for: other.index)
+                seq.selectLane(lane)
+                let followed = seq.page == .instrument(other.index) && app.pads.target == .instrument(other.index)
+                seq.select(2, track: .lane(lane))
+                seq.addNote(note: 50, step: 0, length: 2)                         // the lane's C
+                seq.select(3, track: .lane(lane)); seq.addNote(note: 53, step: 8, length: 2); seq.select(2, track: .lane(lane))   // its D
+                let own = seq.edit == 0 && seq.noteEdit == 2 && seq.notes[2].map(\.note) == [50] && seq.notes[0].isEmpty
+                mixer.transportReset = true
+                advance(beats: 0.5)
+                advance(beats: (4 - mixer.transport.truncatingRemainder(dividingBy: 4)) - 0.02)
+                var kicks = drums.hits[0], snares = drums.hits[4], notes = eng.flashCount
+                app.pads.setRunning(true)
+                advance(beats: 8)
+                let together = drums.hits[0] - kicks == 2 && drums.hits[4] == snares && eng.flashCount - notes == 2
+                // The lane to D while it plays: it waits for the end of its bar, the drums do not move.
+                seq.select(3, track: .lane(lane))
+                let waiting = seq.queued(ofLane: lane) == 3 && seq.playing(ofLane: lane) == 2 && seq.playing == 0 && seq.queued == nil
+                advance(beats: 4.5)
+                let switched = seq.playing(ofLane: lane) == 3 && seq.playing == 0
+                kicks = drums.hits[0]; notes = eng.flashCount
+                advance(beats: 4)
+                let onD = drums.hits[0] - kicks == 1 && eng.flashCount - notes == 1 && eng.flashCount > 0
+                // ALL's letter B: every track waits for the end of the longest pattern, then all are on B.
+                seq.select(1)
+                let allWait = seq.queued == 1 && seq.queued(ofLane: lane) == 1
+                advance(beats: 4.5)
+                let allOn = seq.playing == 1 && seq.playing(ofLane: lane) == 1 && seq.edit == 1 && seq.pattern(ofLane: lane) == 1
+                app.pads.setRunning(false)
+                // The pads to the drums: the page follows. Saved and read back, the lane keeps its pattern.
+                app.pads.go(to: .drums)
+                let pageFollows = seq.page == .drums
+                seq.select(3, track: .lane(lane))
+                let saved = try? JSONEncoder().encode(seq.state)
+                seq.state = SeqState()
+                if let saved, let back = try? JSONDecoder().decode(SeqState.self, from: saved) { seq.state = back }
+                let kept = seq.pattern(ofLane: seq.lane(for: other.index) ?? 0) == 3 && seq.edit == 1
+                check("sequencer tracks on their own patterns", followed && own && together && waiting && switched && onD && allWait && allOn && pageFollows && kept,
+                      "sayfa ve pad: \(followed), kendi pattern'i: \(own), birlikte çaldı: \(together), bekledi: \(waiting), geçti: \(switched), D'de: \(onD), hepsi bekledi: \(allWait), hepsi B'de: \(allOn), pad'ler sayfayı çevirdi: \(pageFollows), kaydedildi: \(kept)")
                 seq.state = SeqState()
                 app.removeInstrument(other.index)
             }
@@ -1128,6 +1182,30 @@ enum SelfTest {
         var tail: Float = 0
         for i in 0..<block { tail = max(tail, abs(l[i])) }
         check("synth release", tail < 0.001, "kuyruk \(tail)")
+        // The LFO synced to the tempo: one cycle a bar, at the start of its cycle on every bar line, and
+        // twice as fast in hertz when the tempo doubles; free, it does not follow the transport at all.
+        do {
+            let lfo = Synth(sr: Float(sr))
+            let model = SynthModel(engine: lfo, index: 90)
+            model.knobs["lfoSync"]?.set(1)
+            model.knobs["lfoRate"]?.set(Float(Synth.lfoDivisions.firstIndex { $0.name == "1 BAR" }!) / Float(Synth.lfoDivisions.count - 1))
+            var c = BeatClock()
+            var worst: Float = 0
+            for _ in 0..<300 {
+                lfo.render(l, r, block, clock: c)
+                // The synth works sixteen samples at a time: the LFO was last read at the start of the last sixteen.
+                let at = c.transport + Double(((block - 1) / 16) * 16) * c.beatsPerSample
+                let want = Float((at / 4).truncatingRemainder(dividingBy: 1))
+                var e = abs(lfo.lfoAt - want); e = min(e, 1 - e)
+                worst = max(worst, e)
+                c.transport += Double(block) * c.beatsPerSample
+            }
+            let synced = model.knobs["lfoRate"]?.display == "1 BAR" && lfo.params.lfoBeats == 4 && worst < 0.01
+            model.knobs["lfoSync"]?.set(0)
+            let free = model.knobs["lfoRate"]?.display.hasSuffix("Hz") == true && !lfo.params.lfoSynced
+            check("synth LFO keeps time with the bar when synced", synced && free, String(format: "1 BAR: %@, en büyük faz farkı %.4f, serbestken Hz: %@", synced ? "evet" : "hayır", worst, free ? "evet" : "hayır"))
+            Registry.shared.remove(prefix: SynthModel.prefix(90) + ".")
+        }
         synth.params.arpOn = true
         synth.noteOn(60, velocity: 1); synth.noteOn(64, velocity: 1); synth.noteOn(67, velocity: 1)
         let before = synth.flashCount
@@ -1155,6 +1233,54 @@ enum SelfTest {
                 for i in 0..<block { if !l[i].isFinite || !r[i].isFinite { fxBad = true }; worst = max(worst, abs(l[i]), abs(r[i])) }
             }
             check("fx \(type.name)", !fxBad && worst < 8, "tepe \(String(format: "%.2f", worst))")
+        }
+
+        // The EQ: a 1 kHz tone through a band at 1 kHz is lifted about 12 dB at the right end and cut about
+        // 24 dB at the left; a 100 Hz tone beside it hardly moves; in the middle nothing changes at all.
+        do {
+            func level(_ hz: Double, amount: Float, freq: Float) -> Float {
+                let fx = FXProcessor(sr: Float(sr))
+                var clock = BeatClock()
+                clock.sr = Float(sr); clock.bpm = 120; clock.beatsPerSample = 120.0 / 60 / sr
+                var phase = 0.0, peak: Float = 0
+                for b in 0..<(Int(sr * 0.5) / block) {
+                    for i in 0..<block { l[i] = Float(sin(2 * .pi * phase)) * 0.1; r[i] = l[i]; phase += hz / sr }
+                    fx.process(.eq, l, r, block, amount: amount, param: freq, clock: clock)
+                    if b > 20 { for i in 0..<block { peak = max(peak, abs(l[i])) } }
+                }
+                return 20 * log10(max(1e-9, peak / 0.1))
+            }
+            let at1k = Float(log(1000.0 / 40) / log(16000.0 / 40))
+            let up = level(1000, amount: 1, freq: at1k), down = level(1000, amount: 0, freq: at1k)
+            let beside = level(100, amount: 1, freq: at1k), flat = level(1000, amount: 0.5, freq: at1k)
+            let names = FXType.eq.paramText(at1k) == "1.0 kHz" && FXType.eq.amountText(0.5) == "FLAT" && FXType.eq.amountText(1) == "+12.0 dB"
+            check("fx eq", abs(up - 12) < 1 && abs(down + 24) < 1.5 && abs(beside) < 2 && abs(flat) < 0.05 && names,
+                  String(format: "1 kHz: en sağda %+.1f dB, en solda %+.1f dB, 100 Hz %+.1f dB, ortada %+.2f dB", up, down, beside, flat))
+        }
+
+        // The compressor and the limiter. A loud tone and a quiet one through the compressor at full: the
+        // 30 dB between them shrinks to well under half. The limiter with +18 dB going in and a ceiling of
+        // −6 dB: a loud tone never passes the ceiling, a quiet one comes out 18 dB louder.
+        do {
+            func peak(_ type: FXType, _ level: Float, amount: Float, param: Float) -> Float {
+                let fx = FXProcessor(sr: Float(sr))
+                var clock = BeatClock()
+                clock.sr = Float(sr); clock.bpm = 120; clock.beatsPerSample = 120.0 / 60 / sr
+                var phase = 0.0, best: Float = 0
+                for b in 0..<(Int(sr * 1.0) / block) {
+                    for i in 0..<block { l[i] = Float(sin(2 * .pi * phase)) * level; r[i] = l[i]; phase += 220 / sr }
+                    fx.process(type, l, r, block, amount: amount, param: param, clock: clock)
+                    if b > Int(sr * 0.6) / block { for i in 0..<block { best = max(best, abs(l[i])) } }
+                }
+                return best
+            }
+            let loud = peak(.compressor, 0.9, amount: 1, param: 0.5), quiet = peak(.compressor, 0.9 / 31.6, amount: 1, param: 0.5)
+            let between = 20 * log10(loud / max(quiet, 1e-9))
+            let ceiling = peak(.limiter, 0.9, amount: 1, param: 0.5), lifted = peak(.limiter, 0.01, amount: 1, param: 0.5)
+            let liftDB = 20 * log10(lifted / 0.01)
+            let texts = FXType.compressor.amountText(0) == "OFF" && FXType.limiter.paramText(0.5) == "-6.0 dB" && FXType.limiter.amountText(1) == "+18.0 dB"
+            check("fx compressor and limiter", between < 14 && loud < 1.2 && ceiling <= dbToLin(-6) + 0.001 && abs(liftDB - 18) < 0.5 && texts,
+                  String(format: "kompresör: 30 dB fark %.1f dB oldu; limiter: tepe %.3f (tavan %.3f), sessiz ses %+.1f dB", between, ceiling, dbToLin(-6), liftDB))
         }
 
         // The repeat: while off it listens, and ON repeats the slice that just went by, with the
@@ -1434,6 +1560,25 @@ enum SelfTest {
             m.synth.noteOn(45, velocity: 0.9)
             p = peaks()
             check("two synths on two outs", p[5] > 0.05 && p[2] > 0.05, String(format: "OUT 6 %.3f, SYNTH %.3f", p[5], p[2]))
+            // SOLO: with OUT 6 soloed only it reaches the master. Its fader down, the master is silent, so
+            // SYNTH, which still plays, is held back; solo off and SYNTH is heard again.
+            func master(_ seconds: Double = 0.3) -> Float {
+                // A change of level is glided over one block: let it settle before reading.
+                for _ in 0..<8 { m.render(block, l, r, cueL: nil, cueR: nil) }
+                var best: Float = 0
+                for _ in 0..<Int(sr * seconds) / block { m.render(block, l, r, cueL: nil, cueR: nil); for i in 0..<block { best = max(best, abs(l[i])) } }
+                return best
+            }
+            m.strips[5].solo = true
+            let soloed = master()
+            let faderWas = m.strips[5].fader
+            m.strips[5].fader = 0
+            let held = master()
+            m.strips[5].solo = false
+            let back = master()
+            m.strips[5].fader = faderWas
+            check("solo: only the soloed out reaches the master", soloed > 0.05 && held < 0.001 && back > 0.05,
+                  String(format: "solo %.3f, solo ve fader kapalı %.4f, solo bitince %.3f", soloed, held, back))
             // Both sent to the same out: that strip carries more than either alone, the other is silent.
             let alone = p[2]
             m.instrument(1)?.out = 2
@@ -1616,10 +1761,10 @@ enum SelfTest {
             old.notes[0] = [SeqNote(step: 2, length: 2, note: 50, vel: 0.8)]
             seq.state = old
             let migrated = seq.laneInstruments == [0] && seq.notes[0].map(\.note) == [50]
-            // The instrument a lane plays is removed: the lane falls back to the first.
+            // The instrument a lane plays is removed: its lane goes with it (no page would show it).
             seq.state = saved
             if let second { app.removeInstrument(second.index) }
-            let fell = seq.laneInstruments == [0, 0]
+            let fell = seq.laneInstruments == [0]
             seq.state = before
             app.mixer.synth.allNotesOff()
             check("sequencer lanes", split && first && other && !crossed && ignored && written && kept && migrated && fell,

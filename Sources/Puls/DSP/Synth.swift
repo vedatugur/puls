@@ -20,6 +20,10 @@ final class SynthParams {
     var fA: Float = 0.005, fD: Float = 0.25, fS: Float = 0.3, fR: Float = 0.3
     var aA: Float = 0.004, aD: Float = 0.3, aS: Float = 0.8, aR: Float = 0.25
     var lfoRate: Float = 5      // Hz
+    /// On: the LFO keeps time with the transport, one cycle every `lfoBeats` beats, and starts its
+    /// cycle on the bar line. Off: it runs freely at `lfoRate`.
+    var lfoSynced = false
+    var lfoBeats: Double = 0.5
     var lfoPitch: Float = 0     // 0...1 => up to one semitone
     var lfoCutoff: Float = 0    // 0...1 => up to three octaves
     var glide: Float = 0        // seconds
@@ -41,6 +45,13 @@ final class Synth {
     static let arpBeats: [Double] = [1, 0.5, 0.25, 0.125, 2, 4]
     static let arpNames = ["1/4", "1/8", "1/16", "1/32", "1/2", "1/1"]
     static let arpOrder = [5, 4, 0, 1, 2, 3]
+    /// The lengths a synced LFO can take, slow to fast, in beats: bars, straight, dotted (.) and triplet (T).
+    static let lfoDivisions: [(beats: Double, name: String)] = [
+        (16, "4 BARS"), (8, "2 BARS"), (4, "1 BAR"), (3, "1/2."), (2, "1/2"), (1.5, "1/4."), (4.0 / 3, "1/2T"), (1, "1/4"),
+        (0.75, "1/8."), (2.0 / 3, "1/4T"), (0.5, "1/8"), (1.0 / 3, "1/8T"), (0.25, "1/16"), (1.0 / 6, "1/16T"), (0.125, "1/32"),
+    ]
+    /// The division a RATE knob position stands for while the LFO is synced.
+    static func lfoDivision(_ v: Float) -> Int { min(lfoDivisions.count - 1, max(0, Int((v * Float(lfoDivisions.count - 1)).rounded()))) }
 
     struct Voice {
         var active = false
@@ -94,6 +105,8 @@ final class Synth {
     private var bodyTopL = SVF(), bodyTopR = SVF()
     private var bodyRate: Float = 0
     private var lfoPhase: Float = 0
+    /// Where the LFO is in its cycle (0 to 1), for the self-test and the screen.
+    var lfoAt: Float { lfoPhase }
     private var lastFreq: Float = 440
     private var counter = 0
 
@@ -381,8 +394,14 @@ final class Synth {
             blockOffset = done
             runArp(beat: clock.beat + Double(done) * clock.beatsPerSample)
             if timedCount > 0 { fireTimed(until: clock.transport + Double(done) * clock.beatsPerSample) }
-            lfoPhase += p.lfoRate / sr * Float(m)
-            if lfoPhase >= 1 { lfoPhase -= 1 }
+            if p.lfoSynced {
+                // Where the transport is, in cycles: the same beat always finds the LFO at the same place.
+                let cycles = (clock.transport + Double(done) * clock.beatsPerSample) / max(0.03125, p.lfoBeats)
+                lfoPhase = Float(cycles - cycles.rounded(.down))
+            } else {
+                lfoPhase += p.lfoRate / sr * Float(m)
+                if lfoPhase >= 1 { lfoPhase -= 1 }
+            }
             let lfo = sinf(2 * .pi * lfoPhase)
             let vib = powf(2, lfo * (p.lfoPitch + p.mod * 0.5) / 12)
             for vi in 0..<Synth.voiceCount where voices[vi].active {

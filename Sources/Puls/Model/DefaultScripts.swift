@@ -410,20 +410,21 @@ enum DefaultScripts {
       if ((b - 164) % 2 === 1) drums.hit('clap', { at: b });
     }
     at(171.5, () => {
-      seq.show(true); seq.pattern('A'); seq.bars(1); drums.clear(); seq.clearNotes();
+      seq.show(true); seq.page('drums'); seq.pattern('A'); seq.bars(1); drums.clear(); seq.clearNotes();
       synth.allOff(); synth.patch(bassPatch, ['saw', 'sqr']);
       set('synth.cutoff', 0.36); set('mixer.synth.fader', 0.9);
     });
-    cap(172, "The sequencer: drum lanes on top, synth notes below, the bar ruler above them.", 'seq.grid', 4);
+    cap(172, "The sequencer, on the DRUMS page: a row for every drum under the bar ruler.", 'seq.grid', 4);
     at(176, () => { drums.steps('kick', 'x...x...x...x...'); seq.run(true); });
     cap(176, "Click a cell to put a hit, click again to remove it. A kick on all four beats.", 'seq.drums', 8);
     at(184, () => drums.steps('hat', '..x...x...x...x.'));
     cap(184, "Hats in between.", 'seq.drums', 6);
     at(192, () => drums.steps('clap', '....x.......x...'));
     cap(192, "A clap on two and four.", 'seq.drums', 6);
-    at(200, () => seq.line('a1 _ ~ a1 ~ ~ a2 ~ a1 _ ~ g1 ~ c2 _ ~'));
-    cap(200, "The grid below is the synth's. I wrote a bass line; drag a note to the right to make it longer.", 'seq.roll', 6);
-    cap(206, "LANE: up to four lanes of notes, each playing an instrument of its own, so the sequencer holds a bass while you play another.", 'seq.lanes', 6);
+    at(200, () => { seq.page('SYNTH'); seq.line('a1 _ ~ a1 ~ ~ a2 ~ a1 _ ~ g1 ~ c2 _ ~'); });
+    cap(200, "SYNTH has a page of its own, a piano roll. I wrote a bass line; drag a note to the right to make it longer.", 'seq.roll', 6);
+    at(206, () => seq.page('all'));
+    cap(206, "ALL shows every track at once, each on its own pattern. The pads always play the page you open.", 'seq.pages', 6);
     at(212, () => {
       seq.pattern('B'); seq.bars(2); drums.clear();
       drums.steps('kick', 'x...x...x...x...x...x...x..x..x.');
@@ -432,7 +433,7 @@ enum DefaultScripts {
       drums.steps('rim', '.......x.........x.....x........');
       seq.line('a1 _ ~ a1 ~ ~ a2 ~ a1 _ ~ g1 ~ c2 _ ~ a1 _ ~ a1 ~ ~ e2 ~ d2 _ ~ c2 ~ g1 _ ~');
     });
-    cap(212, "I prepared pattern B while A was playing: at the end of the bar it moved to B by itself.", 'seq.patterns', 10);
+    cap(212, "I put every track on pattern B while A was playing: at the end of the bar they all moved to B together.", 'seq.scenes', 10);
     // The decks are rewound while silent; in the second half they come in at the SHOW's bar 17.
     at(220.3, () => B.seek(B.beat() - O));
     at(222.3, () => A.alignTo(B));
@@ -977,7 +978,7 @@ enum DefaultScripts {
     function tidy() {
       drums.stop('tour-beat');
       if (lead) { lead.stop('tour-line'); lead.allOff(); }
-      seq.show(false); drums.mode('drum');
+      seq.show(false); drums.mode('drum'); seq.page('drums');
       desk.undo();
       title('');
     }
@@ -1017,9 +1018,9 @@ enum DefaultScripts {
 
     // 4 · SEQUENCER LANES
     chapter(88, '4 · Sequencer lanes');
-    at(88, () => seq.show(true));
-    cap(89, "The sequencer holds up to four lanes of notes. LANE picks the lane, and which instrument that lane plays.", 'seq.lanes', 10);
-    cap(100, "So one lane can keep a bass going on one instrument while another lane plays TOUR LEAD.", 'seq.roll', 9);
+    at(88, () => { seq.show(true); seq.page('all'); });
+    cap(89, "The sequencer has a page for the drums and one for every instrument, TOUR LEAD too. ALL shows them all at once.", 'seq.pages', 10);
+    cap(100, "Each track has its own patterns A to D: the drums can stay on A while TOUR LEAD goes to C.", 'seq.all', 9);
 
     // 5 · PADS AND KEYPADS
     chapter(110, '5 · Pads and keypads');

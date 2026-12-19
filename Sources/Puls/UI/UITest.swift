@@ -7,10 +7,19 @@ enum UITest {
     private static var steps: [() -> Void] = []
     private static var failed = 0
     private static var number = 0
+    private static var waited = 0
 
     static func run() {
         guard let window = NSApp.windows.first(where: { $0.contentView != nil && $0.frame.width > 600 }) else {
             print("FAIL  pencere yok"); exit(1)
+        }
+        // A window that another one covers whole (a Puls in full screen, say) is not laid out or drawn
+        // by the system, and no click on it lands: say so once instead of failing every check.
+        if !window.occlusionState.contains(.visible) {
+            // Coming in front takes a moment (another space slides away): look again for a few seconds.
+            if waited < 16 { waited += 1; DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { run() }; return }
+            print("FAIL  test penceresi görünmüyor: başka bir pencere ya da tam ekran bir uygulama onu tümüyle örtüyor; ekran testi ancak görünen bir pencerede çalışır (öne gelmesi için: Puls --mute --uitest --front)")
+            exit(1)
         }
         let app = AppModel.shared
         let height = window.contentView!.bounds.height
@@ -492,9 +501,11 @@ enum UITest {
                       && (cutoff?.frame.width ?? 0) > 0 && (trim?.frame.width ?? 0) > 0 && bad.isEmpty,
                       "\(app.layout.frames.count - blocks) yeni blok, üst üste binen \(bad.count)" + (bad.isEmpty ? "" : ": " + bad.prefix(3).joined(separator: ", ")))
             }
-            // A press on the second instrument's keyboard block plays it and takes the computer keys.
+            // A press on the second instrument's keyboard block plays it and takes the computer keys. The
+            // blocks that were just opened glide into place first: the press waits until they are still.
+            settle("synth2.cutoff")
             steps.append { if let f = app.layout.frames[.keys(of: 1)] { send(.leftMouseDown, CGPoint(x: f.midX * scale, y: (f.maxY - 14) * scale)) } }
-            steps.append {}
+            waitUntil(seconds: 2) { app.keys == 1 }
             steps.append {
                 let sounding = app.mixer.instrument(1)?.engine.watchActive == true || app.keys == 1
                 check("ikinci klavye çalınınca tuşlar ona geçer", app.keys == 1 && sounding, "tuşlar \(app.keysInstrument.name) üzerinde")
@@ -1785,20 +1796,35 @@ enum UITest {
             app.tab = .library
         }
 
-        // The sequencer: a click puts a hit, a click on the roll puts a note, a drag makes it longer, a click takes it away.
+        // The sequencer, a page at a time. On DRUMS a click puts a hit and takes it away; the page of an
+        // instrument, opened by a real click on its key, sends the pads there too; on it a click puts a
+        // note, a drag makes it longer, a click takes it away; ALL shows every track and a click on a row
+        // opens its page; a track's own pattern key leaves the others where they are.
         let seq = app.seq
-        // The roll begins at C2 here, so E2 and F2 (the notes these checks use) are among the six notes
-        // it shows at its smallest: how tall the window is must not decide whether a check can run.
-        steps.append { seq.state = SeqState(); seq.base = 36; seq.open = true }
+        /// A click the way the mouse makes it, through the application's queue: SwiftUI's buttons take these.
+        func post(_ p: CGPoint) {
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                number += 1
+                if let e = NSEvent.mouseEvent(with: type, location: location(p), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                              windowNumber: window.windowNumber, context: nil, eventNumber: number, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1) {
+                    NSApp.postEvent(e, atStart: false)
+                }
+            }
+        }
+        // The roll begins at C2 here, so E2 and F2 (the notes these checks use) are on screen however
+        // tall the window is.
+        steps.append { seq.state = SeqState(); seq.base = 36; seq.page = .drums; seq.open = true }
         for _ in 0..<12 { steps.append {} }
         var grid = SeqLayout(size: .zero, pads: [], rollRows: 13, base: 33, steps: 16)
         func at(_ r: CGRect) -> CGPoint {
             // From the grid's own points to the window's.
             CGPoint(x: seq.canvasFrame.minX + r.midX * scale, y: seq.canvasFrame.minY + r.midY * scale)
         }
+        func measure() { grid = SequencerView.layout(seq, size: CGSize(width: seq.canvasFrame.width / scale, height: seq.canvasFrame.height / scale)) }
         steps.append {
-            grid = SequencerView.layout(seq, size: CGSize(width: seq.canvasFrame.width / scale, height: seq.canvasFrame.height / scale))
-            check("dizi ekranda", seq.canvasFrame.width > 400 && grid.pads.count == 8, "\(Int(seq.canvasFrame.width))×\(Int(seq.canvasFrame.height)), \(grid.pads.count) davul satırı")
+            measure()
+            check("dizi: DRUMS sayfası yalnız davulu gösterir", seq.canvasFrame.width > 400 && grid.pads.count == 8 && grid.rollRows == 0 && app.pads.target == .drums,
+                  "\(Int(seq.canvasFrame.width))×\(Int(seq.canvasFrame.height)), \(grid.pads.count) davul satırı, \(grid.rollRows) nota satırı")
         }
         steps.append {
             let row = grid.pads.firstIndex(of: 0) ?? 0
@@ -1812,6 +1838,15 @@ enum UITest {
             send(.leftMouseDown, p); send(.leftMouseUp, p)
         }
         steps.append { check("dizi: yine tıkla, vuruş kalkar", seq.drum(0, 4) == 0, "kick adım 5: \(seq.drum(0, 4))") }
+        // The first instrument's page, by a real click on its key.
+        steps.append { if let k = Spots.shared.frames["seq.page.inst0"] { post(CGPoint(x: k.midX, y: k.midY)) } }
+        waitUntil(seconds: 2) { seq.page == .instrument(0) }
+        for _ in 0..<6 { steps.append {} }
+        steps.append {
+            measure()
+            check("dizi: enstrüman sayfası tıklanınca açılır, pad'ler de ona gider", seq.page == .instrument(0) && app.pads.target == .instrument(0) && grid.pads.isEmpty && grid.rollRows >= 6,
+                  "sayfa \(seq.page), pad'ler \(app.pads.target), \(grid.rollRows) nota satırı")
+        }
         steps.append {
             // A note on E2 at step 2, dragged out to four steps.
             guard let from = grid.noteRect(SeqNote(step: 2, length: 1, note: 40)), let to = grid.noteRect(SeqNote(step: 5, length: 1, note: 40)) else { return }
@@ -1827,8 +1862,7 @@ enum UITest {
         }
         steps.append { check("dizi: notaya tıkla, kalkar", seq.notes[0].isEmpty, "\(seq.notes[0].count) nota") }
         steps.append { seq.undo(); check("dizi: geri al", seq.notes[0].count == 1, "\(seq.notes[0].count) nota") }
-        // Carrying one note by its body: three steps later and one row up. (One row, not more: in the
-        // small place the sequencer has here the roll shows six notes, and the target has to be on screen.)
+        // Carrying one note by its body: three steps later and one row up.
         steps.append {
             guard let from = grid.noteRect(SeqNote(step: 3, length: 1, note: 40)), let to = grid.noteRect(SeqNote(step: 6, length: 1, note: 41)) else { check("dizi: notayı gövdesinden taşı", false, "hedef nota ekranda değil"); return }
             send(.leftMouseDown, at(from)); send(.leftMouseDragged, at(to)); send(.leftMouseUp, at(to))
@@ -1837,46 +1871,53 @@ enum UITest {
             let n = seq.notes[0].first
             check("dizi: notayı gövdesinden taşı", seq.notes[0].count == 1 && n?.note == 41 && n?.step == 5 && n?.length == 4, "nota \(n?.note ?? -1) adım \(n?.step ?? -1) uzunluk \(n?.length ?? -1)")
         }
-        // The select tool: a rubber band over two kicks and the note picks all three; dragging one of them carries them all.
+        // The select tool: a rubber band over two notes picks both; dragging one carries both.
         steps.append {
-            seq.setDrum(0, 0, 100); seq.setDrum(0, 8, 100)
+            seq.addNote(note: 43, step: 12, length: 2)
             seq.tool = .select
-            let row = grid.pads.firstIndex(of: 0) ?? 0
-            // From an empty cell in the lane above the kicks down to the row under the note.
-            let a = grid.drumRect(row: max(0, row - 1), step: 0), b = grid.noteRect(SeqNote(step: 8, length: 1, note: 40)) ?? .zero
-            let from = CGPoint(x: seq.canvasFrame.minX + (a.minX + 1) * scale, y: seq.canvasFrame.minY + (a.minY + 1) * scale)
-            send(.leftMouseDown, from); send(.leftMouseDragged, at(b)); send(.leftMouseUp, at(b))
+            let a = grid.noteRect(SeqNote(step: 4, length: 1, note: 44)) ?? .zero, b = grid.noteRect(SeqNote(step: 14, length: 1, note: 40)) ?? .zero
+            send(.leftMouseDown, at(a)); send(.leftMouseDragged, at(b)); send(.leftMouseUp, at(b))
         }
-        steps.append { check("dizi: çerçeveyle seç", seq.selectionCount == 3, "\(seq.selectionCount) seçili") }
+        steps.append { check("dizi: çerçeveyle seç", seq.selectionCount == 2, "\(seq.selectionCount) seçili") }
         steps.append {
-            let row = grid.pads.firstIndex(of: 0) ?? 0
-            let from = at(grid.drumRect(row: row, step: 8)), to = at(grid.drumRect(row: row, step: 10))
+            let from = at(grid.noteRect(SeqNote(step: 12, length: 1, note: 43)) ?? .zero), to = at(grid.noteRect(SeqNote(step: 14, length: 1, note: 43)) ?? .zero)
             send(.leftMouseDown, from); send(.leftMouseDragged, to); send(.leftMouseUp, to)
         }
         steps.append {
-            let n = seq.notes[0].first
-            check("dizi: seçileni birlikte taşı", seq.drum(0, 2) > 0 && seq.drum(0, 10) > 0 && seq.drum(0, 0) == 0 && n?.step == 7 && seq.selectionCount == 3,
-                  "kick 2 ve 10: \(seq.drum(0, 2) > 0 && seq.drum(0, 10) > 0), nota adım \(n?.step ?? -1)")
+            let steps = seq.notes[0].map(\.step).sorted()
+            check("dizi: seçileni birlikte taşı", steps == [7, 14] && seq.selectionCount == 2, "nota adımları \(steps)")
             seq.tool = .draw
         }
-        // The channels of the sequencer on screen: the row of channels is inside the sequencer, the drums
-        // and the lane each show their own length, and a longer drum part widens the grid.
+        // ALL, by a real click: every track a row; a click on the drums' row opens the drums' page.
+        steps.append { if let k = Spots.shared.frames["seq.page.all"] { post(CGPoint(x: k.midX, y: k.midY)) } }
+        waitUntil(seconds: 2) { seq.page == .all }
+        for _ in 0..<6 { steps.append {} }
+        var allRows = 0
         steps.append {
-            seq.tool = .draw
-            seq.state = SeqState()
-            seq.addNote(note: 40, step: 0, length: 2)
+            let drumsRow = Spots.shared.frames["seq.row.drums"] ?? .zero, drawing = Spots.shared.frames["seq.all"] ?? .zero
+            allRows = SeqAllView.rows(app).count
+            let h = SeqAllView.rowHeight(drawing.height / scale, allRows) * scale
+            check("dizi: ALL her izi bir satırda gösterir", seq.page == .all && drumsRow.width > 150 && drawing.width > 300 && drumsRow.maxX <= drawing.minX + 1 && allRows >= 3,
+                  "\(allRows) satır, davul satırı \(Int(drumsRow.width)) pt, çizim \(Int(drawing.width)) pt, satır \(Int(h)) pt")
+            send(.leftMouseDown, CGPoint(x: drawing.midX, y: drawing.minY + h / 2)); send(.leftMouseUp, CGPoint(x: drawing.midX, y: drawing.minY + h / 2))
+        }
+        for _ in 0..<4 { steps.append {} }
+        steps.append { check("dizi: ALL'da satıra tıklayınca o izin sayfası açılır", seq.page == .drums && app.pads.target == .drums, "sayfa \(seq.page)") }
+        for _ in 0..<6 { steps.append {} }
+        // A track's own pattern, by a real click on its C: the drums go to C, the lane stays on A.
+        steps.append { if let k = Spots.shared.frames["seq.patterns"] { post(CGPoint(x: k.minX + k.width * 0.625, y: k.midY)) } }
+        waitUntil(seconds: 2) { seq.edit == 2 }
+        steps.append {
+            check("dizi: bir izin pattern düğmesi yalnız o izi değiştirir", seq.edit == 2 && seq.pattern(ofLane: 0) == 0, "davul \(Sequencer.patternNames[seq.edit]), şerit \(Sequencer.patternNames[seq.pattern(ofLane: 0)])")
+            seq.select(0)
             seq.setDrumBars(2)
         }
         for _ in 0..<4 { steps.append {} }
         steps.append {
-            let row = Spots.shared.frames["seq.channels"] ?? .zero, drumsKey = Spots.shared.frames["seq.channel.drums"] ?? .zero
-            // Both are measured in the window: the row sits right above the grid and no wider than it.
-            let canvas = seq.canvasFrame
-            let above = row.maxY <= canvas.minY + 1 && row.minY > canvas.minY - 80 && row.minX >= canvas.minX - 2 && row.maxX <= canvas.maxX + 2
-            let wide = SequencerView.layout(seq, size: CGSize(width: 800, height: 300))
-            check("dizi: kanal satırı ekranda, davul ve şerit kendi uzunluğunda", row.width > 200 && above && drumsKey.width > 30
-                  && wide.steps == 32 && wide.drumSteps == 32 && wide.noteSteps == 16 && wide.place(CGPoint(x: SeqLayout.labelW + wide.cellW * 20.5, y: wide.rollTop + 2)) == .key(note: wide.base + wide.rollRows - 1, step: 4),
-                  "satır \(Int(row.width)) pt, ızgaranın üstünde: \(above), davul düğmesi \(Int(drumsKey.width)) pt, ızgara \(wide.steps) adım, davul \(wide.drumSteps), şerit \(wide.noteSteps)")
+            let on = Spots.shared.frames["seq.track.on"] ?? .zero, canvas = seq.canvasFrame
+            measure()
+            check("dizi: izin kendi satırı ızgaranın üstünde, uzunluğu kendi", on.width > 30 && on.maxY <= canvas.minY + 1 && grid.steps == 32 && seq.noteSteps(seq.noteEdit) == 16,
+                  "anahtar \(Int(on.width)) pt, davul \(grid.steps) adım, şerit \(seq.noteSteps(seq.noteEdit)) adım")
         }
         // An input's loop, with the real engine: the key waits for the bar line, records one bar, the
         // loop is written to its file, more can be laid on top, and emptying it removes the file.
@@ -1976,6 +2017,7 @@ enum UITest {
                 app.tutor.captions = captionsWas
                 // A note off the line and a drum hit, for the sequencer's two menus.
                 seq.state = SeqState(); seq.setBars(1); seq.allLanes = false; seq.clearSelection()
+                seq.page = .instrument(0)
                 seq.addNote(note: 45, step: 3, length: 2)
                 seq.setDrum(0, 4, 100)
             }
@@ -1984,10 +2026,12 @@ enum UITest {
             steps.append {
                 results["QUANTIZE"] = (rows["seq.quantize"] ?? []).count == 3 && seq.notes[0].map(\.step) == [4]
             }
+            steps.append { seq.page = .drums }
+            for _ in 0..<6 { steps.append {} }
             menuClick("seq.clear", choose: "The drums")
             steps.append {
                 let r = rows["seq.clear"] ?? []
-                results["CLEAR"] = app.pads.drums.step(0, 0, 4) == 0 && seq.notes[0].count == 1 && r.contains { $0.contains("This lane") } && r.contains { $0.contains("The whole pattern") }
+                results["CLEAR"] = app.pads.drums.step(0, 0, 4) == 0 && seq.notes[0].count == 1 && r.contains { $0.contains("Every track") }
                 if let watch { NotificationCenter.default.removeObserver(watch) }
                 asked = ""
                 let missed = ["LAYOUT", "STAGE", "PLAY", "QUANTIZE", "CLEAR"].filter { results[$0] != true }

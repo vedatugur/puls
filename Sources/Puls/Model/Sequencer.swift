@@ -54,6 +54,20 @@ struct SeqState: Codable {
     var edit = 0
     var base = 33
     var noteLength = 2
+    /// What the sixteen LOOPS pads keep.
+    var loops: [PadLoop?]?
+}
+
+/// A loop kept on a pad of the LOOPS face: one track's pattern, the drums' or an instrument's.
+struct PadLoop: Codable, Equatable {
+    /// The instrument it is of; none for the drums.
+    var instrument: Int?
+    var name: String
+    var bars: Int
+    /// The drums' hits as pad, step, velocity one after another.
+    var hits: [Int] = []
+    /// An instrument's notes.
+    var notes: [SeqNote] = []
 }
 
 /// The pattern sequencer: a track for the drums and a lane of notes for each instrument, side by
@@ -165,7 +179,7 @@ final class Sequencer {
         switch target {
         case .drums: page = .drums
         case .instrument(let i): page = .instrument(i)
-        case .split, .fx, .stage: break
+        case .loops, .split, .fx, .stage: break
         }
     }
 
@@ -1133,11 +1147,132 @@ final class Sequencer {
         return notes.count
     }
 
+    // MARK: Loops on the pads
+
+    /// The sixteen pads of the LOOPS face: each keeps one track's loop, or nothing.
+    private(set) var padLoops: [PadLoop?] = Array(repeating: nil, count: 16)
+    /// The pads held down now, when they went down and what they hold, and the loop playing in a lane's
+    /// place (by lane) or the drums' pattern to go back to.
+    @ObservationIgnored private var loopPress: [Int: Double] = [:]
+    @ObservationIgnored private var loopInLane: [Int: (notes: [SeqNote], length: Int, pad: Int)] = [:]
+    @ObservationIgnored private var drumsBack: (pattern: Int, pad: Int)?
+    /// A press shorter than this is a tap: it switches the track to the loop and leaves it there.
+    static let tapSeconds = 0.3
+
+    /// Whether a pad's loop is the one playing now (held down, or a tap that was just taken over).
+    func loopPlaying(_ pad: Int) -> Bool { drumsBack?.pad == pad || loopInLane.values.contains { $0.pad == pad } }
+
+    /// The track the LOOPS pads keep from: the one picked on the LOOPS face, else the one on the
+    /// sequencer's page (the drums on ALL). By instrument, so it still names the same one when lanes move.
+    var keepFrom: Int?? = nil
+    var keepTrack: Track {
+        switch keepFrom {
+        case .some(.none): return .drums
+        case .some(.some(let instrument)): return lane(for: instrument).map { .lane($0) } ?? .drums
+        case .none: return pageTrack ?? .drums
+        }
+    }
+
+    /// Keeps the loop of a track (the one on the page when none is named) on a pad.
+    func keepLoop(at pad: Int, track: Track? = nil) {
+        guard pad >= 0, pad < 16 else { return }
+        let t = track ?? keepTrack
+        func name(_ base: String) -> String {
+            var n = 1
+            while padLoops.contains(where: { $0?.name == "\(base) \(n)" }) { n += 1 }
+            return "\(base) \(n)"
+        }
+        switch t {
+        case .drums:
+            var hits: [Int] = []
+            for p in 0..<DrumMachine.padCount { for k in 0..<steps(edit) where drums.step(edit, p, k) > 0 { hits += [p, k, Int(drums.step(edit, p, k))] } }
+            padLoops[pad] = PadLoop(instrument: nil, name: name("DRUMS"), bars: bars[edit], hits: hits)
+        case .lane(let i):
+            guard i >= 0, i < store.count else { return }
+            let p = pattern(ofLane: i)
+            let title = app.instrument(store[i].instrument)?.name ?? "SYNTH"
+            padLoops[pad] = PadLoop(instrument: store[i].instrument, name: name(title), bars: bars(ofLane: i, p), notes: store[i].notes[p].filter { !$0.live })
+        }
+        app.pads.gridVersion += 1
+        app.saveSoon()
+    }
+
+    func clearLoop(at pad: Int) {
+        guard pad >= 0, pad < 16 else { return }
+        padLoops[pad] = nil
+        app.pads.gridVersion += 1
+        app.saveSoon()
+    }
+
+    /// A LOOPS pad goes down. Empty, it keeps the page's track there. Full, its track plays the loop from
+    /// the next sixteenth on, in its place in the bar, starting the sequencer if it stood still.
+    func loopDown(_ pad: Int) {
+        guard pad >= 0, pad < 16 else { return }
+        guard let loop = padLoops[pad] else { keepLoop(at: pad); return }
+        loopPress[pad] = CACurrentMediaTime()
+        let length = max(1, min(4, loop.bars)) * DrumMachine.stepCount
+        if !running { app.pads.setRunning(true) }
+        let next = Int((app.mixer.transport * 4).rounded(.up))
+        if let instrument = loop.instrument {
+            let i = ensureLane(for: instrument)
+            loopInLane[i] = (loop.notes, length, pad)
+            if !(store[i].on ?? true) { setLaneOn(i, true) }
+        } else {
+            let slot = DrumMachine.loopSlot
+            for p in 0..<DrumMachine.padCount { for k in 0..<DrumMachine.maxSteps { drums.setStep(slot, p, k, 0) } }
+            var h = 0
+            while h + 2 < loop.hits.count { drums.setStep(slot, loop.hits[h], loop.hits[h + 1], UInt8(max(1, min(127, loop.hits[h + 2])))); h += 3 }
+            drums.lengths[slot] = Int32(length)
+            if drumsBack == nil { drumsBack = (drums.pattern < DrumMachine.patternCount ? drums.pattern : playing, pad) } else { drumsBack?.pad = pad }
+            drums.select(slot, atStep: next)
+            if !drumsOn { setDrumsOn(true) }
+        }
+        app.pads.gridVersion += 1
+    }
+
+    /// A LOOPS pad comes up. After a tap (or with LATCH on) the loop becomes the track's pattern and stays;
+    /// after a hold the track goes back to what it played.
+    /// `heldFor` says how long the pad was down instead of the clock (for the self-test, which runs faster than time).
+    func loopUp(_ pad: Int, heldFor: Double? = nil) {
+        guard let down = loopPress.removeValue(forKey: pad), let loop = padLoops[pad] else { return }
+        let keep = (heldFor ?? (CACurrentMediaTime() - down)) < Sequencer.tapSeconds || app.pads.latch
+        let next = Int((app.mixer.transport * 4).rounded(.up))
+        let bars = max(1, min(4, loop.bars))
+        if let instrument = loop.instrument, let i = lane(for: instrument), loopInLane[i]?.pad == pad {
+            if keep {
+                pushUndo()
+                let p = pattern(ofLane: i)
+                store[i].notes[p] = loop.notes
+                var own = store[i].bars ?? self.bars
+                while own.count < DrumMachine.patternCount { own.append(1) }
+                own[p] = bars
+                store[i].bars = own
+                publish()
+                app.saveSoon()
+            }
+            loopInLane[i] = nil
+        } else if loop.instrument == nil, let back = drumsBack, back.pad == pad {
+            if keep {
+                pushUndo(back.pattern)
+                for p in 0..<DrumMachine.padCount { for k in 0..<DrumMachine.maxSteps { drums.setStep(back.pattern, p, k, 0) } }
+                var h = 0
+                while h + 2 < loop.hits.count { drums.setStep(back.pattern, loop.hits[h], loop.hits[h + 1], UInt8(max(1, min(127, loop.hits[h + 2])))); h += 3 }
+                self.bars[back.pattern] = bars
+                drums.lengths[back.pattern] = Int32(bars * DrumMachine.stepCount)
+                app.saveSoon()
+            }
+            drums.select(back.pattern, atStep: running ? next : nil)
+            drumsBack = nil
+        }
+        app.pads.gridVersion += 1
+    }
+
     /// Called every frame: follows the audio thread and hands the coming notes to the synth.
     func tick() {
         listen()
         takeOverLatched()
-        if playing != drums.pattern { playing = drums.pattern }
+        // The hidden place a held loop plays from is not a pattern of the screen's.
+        if drums.pattern < DrumMachine.patternCount, playing != drums.pattern { playing = drums.pattern }
         if let q = queued, pending == nil, q == drums.pattern { queued = nil }
         guard running else {
             lastStep = Int.min
@@ -1175,10 +1310,12 @@ final class Sequencer {
             if let sw = pending, s >= sw.step { predicted = sw.to; pending = nil }
             for (i, lane) in store.enumerated() where lane.on ?? true {
                 let p = pattern(ofLane: i, atStep: s)
-                let length = steps(lane: i, p)
+                // A loop held on the LOOPS pads plays in the lane's place while it is held.
+                let held = loopInLane[i]
+                let length = held?.length ?? steps(lane: i, p)
                 let index = ((s % length) + length) % length
                 var target: Synth?
-                for n in lane.notes[p] where n.step == index && n.skip != s && !n.live {
+                for n in held?.notes ?? lane.notes[p] where n.step == index && n.skip != s && !n.live {
                     if target == nil { target = engine(lane.instrument) }
                     target?.schedule(note: n.note, velocity: n.vel, at: beat, length: Double(n.length) * 0.25 * 0.92)
                 }
@@ -1226,6 +1363,7 @@ final class Sequencer {
             s.edit = edit
             s.base = base
             s.noteLength = noteLength
+            s.loops = padLoops
             s.drums = (0..<DrumMachine.patternCount).map { p in
                 var hits: [Int] = []
                 for pad in 0..<DrumMachine.padCount {
@@ -1282,6 +1420,7 @@ final class Sequencer {
             if !running { drums.select(edit, atStep: nil); playing = edit; predicted = edit }
             base = min(96, max(12, newValue.base))
             noteLength = max(1, min(16, newValue.noteLength))
+            if let loops = newValue.loops, loops.count == 16 { padLoops = loops } else if newValue.loops == nil { padLoops = Array(repeating: nil, count: 16) }
             undoStack = []
             canUndo = false
             app.pads.gridVersion += 1

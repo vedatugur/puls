@@ -92,7 +92,7 @@ struct PadsView: View {
                     }
                 }
                 .spot("pads")
-                if pads.mode != .steps, pads.mode != .stage { PadStrip().frame(width: 24).spot("pads.strip") }
+                if pads.mode != .steps, pads.mode != .stage, pads.mode != .loops { PadStrip().frame(width: 24).spot("pads.strip") }
             }
         }
     }
@@ -110,6 +110,7 @@ struct PadsView: View {
         switch target {
         case .drums: Zone.pads.color
         case .instrument: Zone.synth.color
+        case .loops: Theme.hue(0.13, 0.75)
         case .split: .white
         case .fx: Zone.effects[0].color
         case .stage: Zone.stage.color
@@ -129,6 +130,7 @@ struct PadsView: View {
         case .split: "DRUMS + " + (pads.splitFX ? "EFFECTS" : pads.noteInstrument.name)
         case .fx: "EFFECTS"
         case .stage: "STAGE"
+        case .loops: "LOOPS"
         }
     }
 
@@ -438,7 +440,24 @@ struct PadPlayRow: View {
         let pads = app.pads
         let rate = PadsModel.repeatNames[min(pads.repeatRate, PadsModel.repeatNames.count - 1)]
         HStack(spacing: 4) {
-            if pads.mode == .drum || pads.mode == .cue {
+            if pads.mode == .loops {
+                PlayKey(title: "LATCH", value: pads.latch ? "keeps" : "off", on: pads.latch) { pads.latch.toggle(); app.saveSoon() }.spot("pads.latch")
+                    .help("On: a held loop stays when you let go of its pad, as a tap does. Off: it plays only while held.")
+                // Where an empty pad keeps from: the drums or an instrument (the track is made if it has none).
+                let sources: [Int?] = [nil] + app.instruments.map { Optional($0.index) }
+                let names = sources.map { $0.flatMap { app.instrument($0)?.name } ?? "DRUMS" }
+                let current: Int? = {
+                    if case .lane(let i) = app.seq.keepTrack, i < app.seq.laneInstruments.count { return app.seq.laneInstruments[i] }
+                    return nil
+                }()
+                let at = sources.firstIndex { $0 == current } ?? 0
+                PlayKey(title: "KEEPS FROM", value: names[at].lowercased(), count: names.count, index: at, options: names) {
+                    pick(sources[(at + 1) % sources.count])
+                } pick: { pick(sources[$0]) }
+                    .help("An empty pad keeps the loop of this track, in the pattern it is on. Click for the next track, or the value for the list. Right-click a pad to keep any track's loop on it.")
+                Pad(trigger: pads.run, label: pads.running ? "■ SEQ" : "▶ SEQ")
+                    .help("Run or stop the sequencer: the same key as PLAY on the sequencer")
+            } else if pads.mode == .drum || pads.mode == .cue {
                 PlayKey(title: "LATCH", value: pads.latch ? "holds" : "off", on: pads.latch) { pads.latch.toggle(); app.saveSoon() }.spot("pads.latch")
                     .help("With REPEAT on, a drum pressed once goes on repeating by itself; press its pad again to end it")
                 repeatKey(rate)
@@ -472,6 +491,13 @@ struct PadPlayRow: View {
                 }
             }
         }
+    }
+
+    /// Picks the track empty LOOPS pads keep from; an instrument without a track gets one.
+    private func pick(_ instrument: Int?) {
+        if let instrument { app.seq.ensureLane(for: instrument) }
+        app.seq.keepFrom = .some(instrument)
+        app.pads.gridVersion += 1
     }
 
     private func repeatKey(_ rate: String) -> some View {
@@ -1234,7 +1260,18 @@ struct PadCell: View {
             }
             .contextMenu {
                 let (face, sound) = pads.part(pad)
-                if face == .drum {
+                if face == .loops {
+                    // What a LOOPS pad keeps: the loop of any track, written over what it held, or nothing.
+                    let seq = app.seq
+                    Text("Pad \(sound + 1): " + (seq.padLoops[sound]?.name ?? "empty"))
+                    Menu("Keep here the loop of") {
+                        Button("DRUMS") { seq.keepLoop(at: sound, track: .drums) }
+                        ForEach(app.instruments) { instrument in
+                            Button(instrument.name) { seq.keepLoop(at: sound, track: .lane(seq.ensureLane(for: instrument.index))) }
+                        }
+                    }
+                    if seq.padLoops[sound] != nil { Button("Empty this pad") { seq.clearLoop(at: sound) } }
+                } else if face == .drum {
                     DrumSoundMenu(sound: sound)
                 } else if face == .notes {
                     let own = pads.scaleNote(of: sound)

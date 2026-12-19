@@ -470,7 +470,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { AppModel.shared.layout.balanceRow(of: block) }
         }
         if let name = value("--pads") {
-            let wanted = ["dizi": PadsModel.Mode.steps, "davul": .drum, "fx": .fx, "sahne": .stage, "notes": .notes, "split": .split]
+            let wanted = ["dizi": PadsModel.Mode.steps, "davul": .drum, "fx": .fx, "sahne": .stage, "notes": .notes, "split": .split, "loops": .loops]
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { if let m = wanted[name] { AppModel.shared.pads.mode = m } }
             // With --blocks the drum block is on the surface too.
             if args.contains("--blocks") { DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { AppModel.shared.layout.open(.drums) } }
@@ -510,10 +510,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     let wave = (0..<frames).map { 0.2 * sinf(2 * .pi * 196 * Float($0) / Float(app.mixer.sr)) }
                     app.mixer.loopers[0].load(slot: 0, left: wave, right: wave, bars: 2, playing: true)
                 }
+                // With --pads=loops, two loops are kept on the LOOPS pads, to look at them.
+                if value("--pads") == "loops" { seq.keepLoop(at: 0, track: .drums); seq.keepLoop(at: 1, track: .lane(0)); seq.keepLoop(at: 4, track: .drums) }
                 seq.open = !args.contains("--closed")
                 // The page to open on: --page=all, --page=drums, --page=synth (the first instrument).
                 if let page = value("--page") { seq.page = page == "all" ? .all : (page == "drums" ? .drums : .instrument(0)) }
-                if args.contains("--closed") { app.pads.mode = .steps; app.tab = .code }
+                if args.contains("--closed") { if value("--pads") == nil { app.pads.mode = .steps }; app.tab = .code }
                 if args.contains("--play") { app.pads.setRunning(true) }
                 if args.contains("--select") {
                     seq.tool = .select

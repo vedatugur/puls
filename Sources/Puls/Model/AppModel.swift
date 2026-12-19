@@ -636,7 +636,7 @@ final class AppModel {
             drumsInFront = false
             // An instrument with a block of its own is already on the surface; the main block turns to the others.
             if instrument(index) != nil { synthPage = index }
-        case .split, .fx, .stage: break
+        case .loops, .split, .fx, .stage: break
         }
     }
 
@@ -651,7 +651,7 @@ final class AppModel {
         case .notes: return [block(of: pads.noteInstrument.index)].compactMap { $0 }
         case .split: return [drumsInFront && !layout.shown.contains(.drums) ? .synth : .drums] + (pads.splitFX ? [.fxLeft] : [block(of: pads.noteInstrument.index)].compactMap { $0 })
         case .fx: return [.fxLeft, .fxRight]
-        case .stage: return []
+        case .stage, .loops: return []
         }
     }
 

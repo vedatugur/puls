@@ -662,6 +662,61 @@ enum SelfTest {
                 check("the drums do not push the rest of the mix down, and a chord is heard beside them", together.cut < 1.5 && gap < 14,
                       String(format: "limiter davulla %.1f dB kısıyor; akor %.1f dBFS, davul %.1f dBFS, fark %.1f dB", together.cut, 20 * log10(max(1e-6, alone.rms)), 20 * log10(max(1e-6, drumsAlone.rms)), gap))
             }
+            // The LOOPS pads. The drums' four-on-the-floor kept on pad 1, then pattern A changed to snares:
+            // held, pad 1 plays the kicks in A's place and the snares rest; let go, the snares are back and A
+            // is as it was; tapped, A becomes the kicks. An instrument's loop on pad 2 the same way.
+            do {
+                seq.state = SeqState()
+                app.pads.setRunning(false)
+                let latchWas = app.pads.latch
+                app.pads.latch = false
+                for k in [0, 4, 8, 12] { seq.setDrum(0, k, 100) }
+                seq.keepLoop(at: 0, track: .drums)
+                for k in [0, 4, 8, 12] { seq.setDrum(0, k, 0) }
+                for k in [4, 12] { seq.setDrum(4, k, 100) }
+                let kept = seq.padLoops[0]?.name == "DRUMS 1" && seq.padLoops[0]?.hits.count == 12
+                mixer.transportReset = true
+                advance(beats: 0.5)
+                advance(beats: (4 - mixer.transport.truncatingRemainder(dividingBy: 4)) - 0.1)
+                var k0 = drums.hits[0], s0 = drums.hits[4]
+                seq.loopDown(0)
+                advance(beats: 4)
+                let heldPlays = drums.hits[0] - k0 == 4 && drums.hits[4] == s0 && seq.loopPlaying(0) && seq.running
+                seq.loopUp(0, heldFor: 2)
+                advance(beats: 0.6)
+                k0 = drums.hits[0]; s0 = drums.hits[4]
+                advance(beats: 4)
+                let back = drums.hits[0] == k0 && drums.hits[4] - s0 == 2 && seq.drum(0, 0) == 0 && seq.drum(4, 4) > 0 && !seq.loopPlaying(0)
+                seq.loopDown(0); seq.loopUp(0, heldFor: 0.1)
+                advance(beats: 0.6)
+                let tapped = seq.drum(0, 0) > 0 && seq.drum(0, 4) > 0 && seq.drum(4, 4) == 0
+                // An instrument: an A2 kept on pad 2, the lane changed to an E3; held, the A2 is heard.
+                seq.addNote(note: 45, step: 0, length: 2)
+                seq.keepLoop(at: 1, track: .lane(0))
+                seq.clearLane(); seq.addNote(note: 52, step: 0, length: 2)
+                advance(beats: (4 - mixer.transport.truncatingRemainder(dividingBy: 4)) - 0.4)
+                seq.loopDown(1)
+                var heardA = false, heardE = false
+                for _ in 0..<Int(4 * 60 / mixer.manualBPM * mixer.sr) / block {
+                    engine.tick(); seq.tick(); mixer.render(block, l, r, cueL: nil, cueR: nil)
+                    if mixer.synth.isNoteActive(45) { heardA = true }
+                    if mixer.synth.isNoteActive(52) { heardE = true }
+                }
+                seq.loopUp(1, heldFor: 2)
+                advance(beats: 1)
+                let laneBack = heardA && !heardE && seq.notes(ofLane: 0).map(\.note) == [52]
+                // Kept with the session.
+                let saved = seq.state
+                seq.state = SeqState()
+                seq.state = saved
+                let stays = seq.padLoops[0]?.name == "DRUMS 1" && seq.padLoops[1]?.notes.map(\.note) == [45]
+                check("the LOOPS pads keep a loop of any track, play it while held and keep it on a tap",
+                      kept && heldPlays && back && tapped && laneBack && stays,
+                      "saklandı \(kept), tutarken çaldı \(heldPlays), bırakınca döndü \(back), dokununca kaldı \(tapped), enstrüman \(laneBack) (A2 \(heardA), E3 \(heardE)), oturumda \(stays)")
+                app.pads.setRunning(false)
+                app.pads.latch = latchWas
+                seq.state = SeqState()
+            }
             // What the pads hold goes into the sequencer. A note latched on an instrument, with the sequencer
             // stopped: after a whole bar the instrument's track shows it as a live note while the pads go on
             // playing it; when the pad lets go, the note stays in the track and the sequencer plays it from

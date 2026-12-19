@@ -46,11 +46,11 @@ final class KeypadModel: Identifiable {
 @Observable
 final class PadsModel {
     enum Mode: Int, CaseIterable {
-        case drum, cue, fx, stage, steps, notes, split
+        case drum, cue, fx, stage, steps, notes, split, loops
 
         /// The faces the pads offer. Hot cues have their own row of buttons on each deck, so the
         /// pads no longer double them; `cue` stays only so an older session still reads.
-        static let shown: [Mode] = [.steps, .drum, .notes, .split, .fx, .stage]
+        static let shown: [Mode] = [.steps, .drum, .notes, .loops, .split, .fx, .stage]
 
         /// One line under the selector saying what the pads do in this face.
         var hint: String {
@@ -61,6 +61,7 @@ final class PadsModel {
             case .stage: "Top row: scenes; below: saved snapshots. Press and the desk goes to that state"
             case .notes: "Each pad is a note, in key."
             case .split: "Top rows: notes or effects. Bottom rows: drums."
+            case .loops: "Empty pad: keeps the KEEPS FROM track's loop. Hold: plays it. Tap: switches to it."
             case .cue: ""
             }
         }
@@ -74,6 +75,7 @@ final class PadsModel {
             case .steps: "STEPS"
             case .notes: "NOTES"
             case .split: "SPLIT"
+            case .loops: "LOOPS"
             }
         }
     }
@@ -203,6 +205,13 @@ final class PadsModel {
         return pad < 8 ? (.drum, pad) : (splitFX ? .fx : .notes, pad - 8)
     }
 
+    /// The colour of a loop kept on a LOOPS pad: the drums' own, or one for each instrument, so the
+    /// pads of one instrument are seen together.
+    static func loopColor(_ instrument: Int?) -> Color {
+        guard let i = instrument else { return Zone.pads.color }
+        return i == 0 ? Zone.synth.color : Theme.hue(Double((i * 37) % 100) / 100, 0.65)
+    }
+
     static let noteNames = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"]
     static func noteName(_ note: Int) -> String { noteNames[((note % 12) + 12) % 12] + "\(note / 12 - 1)" }
 
@@ -233,10 +242,10 @@ final class PadsModel {
     @ObservationIgnored private(set) var prevTarget: Trigger!
 
     /// What the pads can be a hand on.
-    enum Target: Equatable { case drums, instrument(Int), split, fx, stage }
+    enum Target: Equatable { case drums, instrument(Int), loops, split, fx, stage }
 
     /// Every target there is now, in the order the row shows them.
-    var targets: [Target] { [.drums] + app.instruments.map { .instrument($0.index) } + [.split, .fx, .stage] }
+    var targets: [Target] { [.drums] + app.instruments.map { .instrument($0.index) } + [.loops, .split, .fx, .stage] }
 
     var target: Target {
         switch mode {
@@ -245,6 +254,7 @@ final class PadsModel {
         case .split: .split
         case .fx: .fx
         case .stage: .stage
+        case .loops: .loops
         }
     }
 
@@ -252,6 +262,7 @@ final class PadsModel {
         switch target {
         case .drums: "DRUMS"
         case .instrument(let index): app.instrument(index)?.name ?? "SYNTH"
+        case .loops: "LOOPS"
         case .split: "SPLIT"
         case .fx: "FX"
         case .stage: "STAGE"
@@ -280,6 +291,7 @@ final class PadsModel {
         case .split: mode = .split
         case .fx: mode = .fx
         case .stage: mode = .stage
+        case .loops: mode = .loops
         }
         if let m = memory[key(target)] {
             latch = m.latch
@@ -331,6 +343,7 @@ final class PadsModel {
         case .split: "split"
         case .fx: "fx"
         case .stage: "stage"
+        case .loops: "loops"
         }
     }
 
@@ -418,6 +431,7 @@ final class PadsModel {
         case .steps: return "\(stepIndex(pad) + 1)"
         case .notes: return PadsModel.noteName(note(of: pad)) + (padChord[pad] == 0 ? "" : " " + ["", "5", "maj", "min", "8"][padChord[pad]])
         case .split: return ""
+        case .loops: return app.seq.padLoops[pad]?.name ?? "+ KEEP"
         }
     }
 
@@ -434,6 +448,9 @@ final class PadsModel {
         case .fx: return pad / 4 < Zone.effects.count ? Zone.effects[pad / 4].color : .gray
         case .stage: return pad >= 12 ? Zone.stage.color : Theme.hue(0.62, 0.5)
         case .split: return .gray
+        case .loops:
+            guard let loop = app.seq.padLoops[pad] else { return .gray }
+            return PadsModel.loopColor(loop.instrument)
         }
     }
 
@@ -456,6 +473,7 @@ final class PadsModel {
         case .steps: return drums.step(selected, stepIndex(pad)) > 0
         case .notes: return playing[physical] != nil || noteInstrument.synth.engine.isNoteActive(note(of: pad))
         case .split: return false
+        case .loops: return app.seq.loopPlaying(pad)
         }
     }
 
@@ -479,6 +497,8 @@ final class PadsModel {
         let (face, pad) = part(physical)
         if face != .drum { struck[physical] = Date().timeIntervalSinceReferenceDate }
         switch face {
+        case .loops:
+            app.seq.loopDown(pad)
         case .drum:
             // Latched and repeating: the drum goes on by itself until its pad is pressed again.
             if latch, repeatOn {
@@ -576,6 +596,7 @@ final class PadsModel {
     }
 
     private func release(_ physical: Int) {
+        if part(physical).face == .loops { app.seq.loopUp(physical); return }
         // A drum is held under its own number, whichever pad of the face it sits on. A latched one stays held.
         if !drumLatched.contains(physical) { drums.held[physical] = 0 }
         if !latch { endNotes(physical) }

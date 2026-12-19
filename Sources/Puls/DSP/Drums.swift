@@ -356,6 +356,10 @@ final class DrumMachine {
     static let maxSteps = 64
     /// Patterns A to D.
     static let patternCount = 4
+    /// One more place after them, never shown: a loop held on the LOOPS pads plays from here, so the
+    /// patterns themselves are left as they are.
+    static let loopSlot = patternCount
+    static let slotCount = patternCount + 1
     private static let voiceCount = 32
 
     private struct Voice {
@@ -434,11 +438,11 @@ final class DrumMachine {
 
     init(sr: Double) {
         self.sr = sr
-        let cells = DrumMachine.patternCount * DrumMachine.padCount * DrumMachine.maxSteps
+        let cells = DrumMachine.slotCount * DrumMachine.padCount * DrumMachine.maxSteps
         grid = .allocate(capacity: cells)
         grid.initialize(repeating: 0, count: cells)
-        lengths = .allocate(capacity: DrumMachine.patternCount)
-        lengths.initialize(repeating: Int32(DrumMachine.stepCount), count: DrumMachine.patternCount)
+        lengths = .allocate(capacity: DrumMachine.slotCount)
+        lengths.initialize(repeating: Int32(DrumMachine.stepCount), count: DrumMachine.slotCount)
         skip = .allocate(capacity: DrumMachine.padCount)
         skip.initialize(repeating: Int.min, count: DrumMachine.padCount)
         held = .allocate(capacity: DrumMachine.padCount)

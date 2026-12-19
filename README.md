@@ -232,6 +232,15 @@ gear at the end holds what is set once (scale, root note, arpeggiator direction)
 target and can be bound to a button with MIDI LEARN. The block the pads are playing wears an orange frame with
 **PADS PLAY THIS** on it.
 
+**LOOPS.** On the LOOPS face every pad keeps one track's loop, whatever the instrument: the drums' or any
+instrument's pattern, wearing that instrument's colour and its name ("BASS 2"). A press on an empty pad keeps
+the loop of the track shown in **KEEPS FROM** (the sequencer's page unless another is picked there), in the
+pattern it is on; right-click a pad to keep any track's loop on it, or to empty it. Holding a full pad plays its
+loop in that track's place from the next sixteenth, in its place in the bar (the sequencer starts if it stood
+still); letting go puts the track back as it was. A tap (shorter than 0.3 s), or a hold with **LATCH** on, makes
+the loop the track's pattern and leaves it there (UNDO takes it back). Two pads held together change two tracks.
+The loops are kept with the session.
+
 **The play keys** are large and show their value: LATCH, REPEAT, GATE, ARP. A press switches one; pressing and
 sliding up or down changes its value. **LATCH** keeps a note or an effect going after the pad is let go; press
 the pad again to end it. **REPEAT** strikes a held drum or note again and again in time: its value is hits per

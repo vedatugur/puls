@@ -1003,6 +1003,9 @@ enum UITest {
             let pads = app.pads
             var was = PadsModel.Mode.drum, latch = false, wasRepeat = false, second = -1, page = 0
             steps.append {
+                // The latch tests before this one held notes for more than a bar: they went into the sequencer,
+                // which then started. A running sequencer ending its own C3 would end the pad's too.
+                app.pads.setRunning(false); app.seq.state = SeqState()
                 was = pads.mode; latch = pads.latch; wasRepeat = pads.repeatOn; page = app.synthPage
                 second = app.addInstrument()?.index ?? -1
                 app.synthPage = 0
@@ -1017,7 +1020,7 @@ enum UITest {
             for _ in 0..<6 { steps.append {} }
             steps.append {
                 let rings = app.synth.engine.isNoteActive(48)
-                check("synth bloğu başka enstrümana dönünce pad'in tuttuğu nota sürer", second > 0 && app.keys == second && rings, "klavye \(app.keys). enstrümanda, C3 çalıyor: \(rings)")
+                check("synth bloğu başka enstrümana dönünce pad'in tuttuğu nota sürer", second > 0 && app.keys == second && rings, "klavye \(app.keys). enstrümanda (ikinci \(second)), C3 çalıyor: \(rings); pad tutuyor \(pads.latched(instrument: 0)), hedef \(pads.target), sayfa \(app.seq.page), sequencer \(app.seq.running), çalan notalar \(app.synth.engine.activeLow.nonzeroBitCount + app.synth.engine.activeHigh.nonzeroBitCount)")
                 pads.stopEverything()
                 app.synthPage = page
                 if second > 0 { app.removeInstrument(second) }
@@ -1080,7 +1083,9 @@ enum UITest {
                 check("davul yürüyüşleri: hazır olan yazılır, kendi klasörüne kaydettiğin geri gelir", house && plain && back && pads.myGrooves.count == mine, "house: \(house), sade: \(plain), geri: \(back)")
                 for p in 0..<DrumMachine.padCount { for s in 0..<16 { drums.setStep(p, s, kept[p][s]) } }
                 pads.gridVersion += 1
-                // A snap of the first instrument: one latched note, kept; let go; brought back.
+                // A snap of the first instrument: one latched note, kept; let go; brought back. From a stopped,
+                // empty sequencer: one running a C3 of its own would end the pad's.
+                app.pads.setRunning(false); app.seq.state = SeqState()
                 pads.memory = [:]
                 pads.noteTarget = 0; pads.noteRoot = 48; pads.noteScale = 2
                 pads.mode = .notes
@@ -2069,7 +2074,7 @@ enum UITest {
             for i in own { app.removeInstrument(i) }
         }
 
-        // A VST3 with a panel of its own (the test plug-in of Tests/vst3): its window opens at the size
+        // A VST3 with a panel of its own (the test plug-in of Tests/VST3Fixtures): its window opens at the size
         // the plug-in asks for, with the plug-in's view inside, and a knob turned in that panel reaches the sound.
         let splitPath = FileManager.default.currentDirectoryPath + "/build/vst3/PulsTestSplit.vst3"
         if FileManager.default.fileExists(atPath: splitPath) {

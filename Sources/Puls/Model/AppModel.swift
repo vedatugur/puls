@@ -282,15 +282,24 @@ final class SynthModel {
 
     /// Plays a note from the screen keyboard or the computer keyboard. `key` identifies the
     /// physical key so releasing it stops the right note even after an octave change.
+    /// Tells the engine which notes a hand holds, so a note the sequencer ends does not end the hand's.
+    private func handsChanged() {
+        var low: UInt64 = 0, high: UInt64 = 0
+        for note in held.values { if note < 64 { low |= 1 << UInt64(note) } else { high |= 1 << UInt64(note - 64) } }
+        engine.handLow = low; engine.handHigh = high
+    }
+
     func noteDown(key: Int, note: Int, velocity: Float = 0.85) {
         guard held[key] == nil, note >= 0, note <= 127 else { return }
         held[key] = note
+        handsChanged()
         engine.noteOn(note, velocity: velocity)
         AppModel.shared.seq.noteDown(note, velocity: velocity, instrument: index)
     }
 
     func noteUp(key: Int) {
         guard let note = held.removeValue(forKey: key) else { return }
+        handsChanged()
         engine.noteOff(note)
         AppModel.shared.seq.noteUp(note)
     }
@@ -299,6 +308,7 @@ final class SynthModel {
     func releaseAll() {
         for (_, note) in held { engine.noteOff(note); AppModel.shared.seq.noteUp(note) }
         held = [:]
+        handsChanged()
     }
 
     /// Lets go of what the keyboard holds (the computer's keys, the screen keyboard), and leaves what the
@@ -306,6 +316,7 @@ final class SynthModel {
     func releaseKeyboard() {
         for (key, note) in held where key < SynthModel.padKeys { engine.noteOff(note); AppModel.shared.seq.noteUp(note) }
         held = held.filter { $0.key >= SynthModel.padKeys }
+        handsChanged()
     }
 
     /// Key ids from here up belong to the pads (20 000…) and the keypads (30 000…).

@@ -1,9 +1,29 @@
 # Puls
 
-Performans için bir Mac uygulaması: iki DJ deck'i, bir synth, canlı enstrüman girişi ve efektler.
-Ekranın kendisi sahnedir: her düğme, tuş ve ses, arkadaki görsele ışık olarak yansır.
+A Mac app to perform with: two DJ decks, synths, drum pads with a pattern sequencer, live instrument
+input and effects. The screen itself is the stage: every knob, key and sound turns into light in the
+visuals behind the controls.
 
-## Çalıştırma
+![The sequencer's ALL page: every track on one ruler](docs/images/sequencer-all.png)
+
+## Contents
+
+- [Running it](#running-it)
+- [What is in it](#what-is-in-it)
+- [Where things are in this repository](#where-things-are-in-this-repository)
+- [The sequencer](#the-sequencer)
+- [Pads](#pads)
+- [Outs, instruments, inputs and routing](#outs-instruments-inputs-and-routing)
+- [Moving and sizing blocks](#moving-and-sizing-blocks)
+- [Code files and Claude](#code-files-and-claude)
+- [Plug-ins (Audio Unit and VST3)](#plug-ins-audio-unit-and-vst3)
+- [Tests](#tests)
+- [How moving parts are drawn](#how-moving-parts-are-drawn)
+
+## Running it
+
+Needs macOS 15 or later and the Xcode command-line tools. No outside libraries are fetched: what the app
+uses from others is in `Vendor/`.
 
 ```bash
 ./scripts/build-app.sh
@@ -13,321 +33,375 @@ Ekranın kendisi sahnedir: her düğme, tuş ve ses, arkadaki görsele ışık o
 open build/Puls.app
 ```
 
-Müzik dosyası olmadan denemek için üst çubuktaki **PLAY** menüsünden **▶ Show**'u seç: uygulama iki dakikalık
-bir melodic techno parçasını kendi deck'leri, synth'i ve efektleriyle çalar; düğmeler ekranda
-kendiliğinden döner. Aynısını açılışta başlatmak için:
+To try it without any music files, pick **▶ Show** in the **PLAY** menu of the top bar: the app plays a
+two-minute melodic techno piece on its own decks, synth and effects, and the controls move on screen by
+themselves. To start it when the app opens:
 
 ```bash
 open build/Puls.app --args --show
 ```
 
-PLAY menüsündeki **Which show** hangi gösterinin çalacağını seçtirir; seçtiğin hatırlanır ve **▶ Show**
-satırı (ya da LEARN ile bağladığın MIDI kontrolü / tuş) hep onu başlatır. Hazır gelen gösteriler:
+**Which show** in the PLAY menu picks the show; the choice is remembered and **▶ Show** (or a MIDI control
+or key bound to it with LEARN) always starts it. The built-in ones:
 
-| Dosya | Ne |
+| File | What |
 | --- | --- |
-| `show` | İki dakikalık melodic techno, 124 BPM, La minör: iki deck, arpej, efektler |
-| `show-psy-violin` | Yedi dakika, 145 BPM, La minör: gerçek davullar (akustik kit, orkestra davulları), yuvarlanan bas ve altında sub, solo keman, iki koro, acid hattı. Sekiz ölçülük tek bir ezgi ve sekiz ölçülük bir akor döngüsü (Am · F · G · Am · Am · F · Dm · Am) üstüne kurulu. Sesler, şu kayıtlı sesler bu Mac'teyse gerçek kayıttır (Kontakt): `Solo Violin`, `Choir Aa`, `Choir Oo`, `Acoustic Kit`, `Epic Drums Low`, `Epic Drums High`, `Sub Bass`; master boşsa `Master Compressor` (Supercharger) master'a takılır ve show bitince kalkar; olmayanın yerine Mac'in kendi sesi ya da synth geçer. Masayı da kurar: out'lar KICK (yalnız kick), KIT (ziller, trampet), EPIC (büyük davullar), BASS, ACID, VIOLIN, CHOIR; FX 1 melodide (keman, koro), FX 2 acid'de, FX 3 davul kanallarında üç efekti kapalı hâlde elini bekler (filter, gater, repeat), FX 4 senin SYNTH'inde (delay, reverb). İlk SYNTH'in sesine ve fader'ına dokunmaz: show çalarken klavyeden eşlik edersin. Show'un eklediği enstrümanlar ve out'lar show bitince gider |
-| `tutorial` | Dört dakikalık tam tur (aşağıda) |
-| `tutorial-blocks` | Bir buçuk dakikalık kısa tur: bloklar, enstrümanlar ve out'lar |
+| `show` | Two minutes of melodic techno, 124 BPM, A minor: two decks, arpeggio, effects |
+| `show-psy-violin` | Seven minutes, 145 BPM, A minor: real drums (acoustic kit, orchestral drums), a rolling bass with a sub under it, solo violin, two choirs, an acid line, all on one eight-bar melody and an eight-bar chord loop (Am · F · G · Am · Am · F · Dm · Am). The sounds are real recordings (Kontakt) when these saved sounds are on the Mac: `Solo Violin`, `Choir Aa`, `Choir Oo`, `Acoustic Kit`, `Epic Drums Low`, `Epic Drums High`, `Sub Bass`; with the master empty, `Master Compressor` (Supercharger) goes on the master and comes off when the show ends; anything missing is replaced by the Mac's own sound or the synth. It also sets up the desk: outs KICK, KIT, EPIC, BASS, ACID, VIOLIN, CHOIR; FX 1 on the melody, FX 2 on the acid, FX 3 on the drums with three effects waiting switched off (filter, gater, repeat), FX 4 on your SYNTH (delay, reverb). It leaves the first SYNTH alone, so you can play along on the keyboard. What the show adds is gone when it ends |
+| `tutorial` | The full four-minute tour (see below) |
+| `tutorial-blocks` | A short tour of a minute and a half: blocks, instruments and outs |
 
-Aynı menüde iki anahtar var (SETTINGS sekmesinde de **SHOWS** satırında): **Captions** gösterinin ekrana
-yazdığı yazıları, **Pointers** bir kontrolü gösteren sarı çerçeveyi açıp kapatır. İkisi de kapalıyken
-gösteri seyirci için temiz çalar. Bu anahtarlar yalnızca çizimi değiştirir; ses ve zamanlama aynı kalır.
-Uygulamayı kapatıp açınca da hatırlanırlar.
+Two switches in the same menu (also under **SHOWS** in the SETTINGS tab): **Captions** turns the text a
+show writes on screen on and off, **Pointers** the yellow frame around a control. With both off a show
+plays clean for an audience. They change only what is drawn, never the sound or the timing, and are
+remembered.
 
-Deck başlığındaki **DEMO TRACK** ise deck'e kısa bir döngü yükler, gerisini sen çalarsın.
+**DEMO TRACK** on a deck loads a short loop into it; you play the rest.
 
-Gerekenler: macOS 15 ya da üstü, Xcode komut satırı araçları. Dışarıdan hiçbir kütüphane yok.
+### The tutorial
 
-## Neler var
+**▶ Tutorial** in the PLAY menu plays a four-minute piece by itself and writes on screen what it is doing;
+the control it is moving wears a yellow frame. It is the quickest way in for someone new. With **EXPLAIN**
+off (CODE tab) files only play.
 
-| Bölüm | İçinde |
+**Which tutorial** picks it: `tutorial` is the full tour; `tutorial-blocks` shows arranging and adding
+blocks from the LAYOUT menu, a new instrument with a keyboard block of its own, the out picker on a block,
+**+ OUT** in the mixer, the sequencer's pages, the pads' notes and keypad blocks, and takes away what it
+added when it ends.
+
+To make a file of your own a show or a tutorial, put `// @show` or `// @tutorial` on a line of its own
+among its first twelve lines. It then appears under **Which show** or **Which tutorial**, starts at once
+without waiting for the bar, and only one plays at a time. (Files named `show` and `tutorial` are known by
+their names.)
+
+## What is in it
+
+| Part | What it has |
 | --- | --- |
-| Deck A / B | Kayan dalga formu, BPM ve anahtar analizi, sync, tempo fader'ı (±8 / 16 / 50), key lock, 8 hot cue, loop (1/8–32 vuruş), beat jump, quantize, dalga formunu sürükleyerek ya da üstünde iki parmakla kaydırarak scratch (sürüklerken imleç ortadaki iğnede durur, parçanın sonuna kadar gidilir; bırakınca **QNT** açıksa en yakın vuruşa oturur, QNT kapalıyken ya da ⌥ basılıyken bırakılan yerde kalır; alttaki genel görünüm şeridinde seçilen yer için de aynı kural geçerlidir), vuruş ızgarası düzeltme |
-| Mixer | 4 kanal (A, B, synth, giriş): gain, 3 bant EQ (tam kısınca bandı siler), filtre, fader, crossfader tarafı, kulaklık ön dinleme, master limiter, set kaydı (`~/Music/Puls`) |
-| FX 1 / FX 2 | Her birinde 3 efekt: filter, delay, reverb, flanger, phaser, chorus, gater, crush, repeat, drive, pitch (sesi hızını değiştirmeden bir oktava kadar inceltir ya da kalınlaştırır), EQ (bir bandı yükseltir ya da kısar: AMOUNT ortada düz, solda −24 dB'ye kadar keser, sağda +12 dB'ye kadar yükseltir; FREQ bandın yeri, 40 Hz – 16 kHz; bir ünitedeki üç EQ üç bantlı bir ekolayzer olur), COMP (kompresör: AMOUNT ne kadar sıktığı, kaybettiği seviyeyi geri verir; SPEED yavaştan hızlıya yakalama ve bırakma), LIMIT (limiter: GAIN girişte +18 dB'ye kadar yükseltir, CEILING −12 dB ile 0 dB arası tavan; tepeler tavanı hiç geçmez). Tempoya kilitli olanlar master deck'i izler |
-| Synth | 8 sesli analog tarzı polysynth: 2 osilatör + sub + noise, unison, rezonanslı filtre, iki zarf, LFO, glide, arpej, hazır sesler. LFO başlığının yanındaki **SYNC** açıkken LFO tempoya kilitlenir: RATE hertz yerine ölçünün bir uzunluğu olur (4 BARS … 1/32, noktalı ve üçleme dahil) ve her devir ölçü çizgisinde başlar. **BODY** düğmesi sesi bir keman gövdesinin rezonanslarından geçirir (0'da kapalı): testere dalgasını yaylı çalgıya yaklaştırır. Düğmelerin altındaki ekran sesin nasıl oluştuğunu soldan sağa çizer: osilatörlerin dalgası, filtrenin geçirdiği (nota çalarken zarfla birlikte oynar), iki zarf ve üstlerinde notanın o anki yerini gösteren nokta, en sağda çıkan ses |
-| Enstrüman girişi | Gitar/bas, vokal ya da line: trim, gate, kompresör, amfi drive, ton, akort göstergesi |
-| Sahne | Üç sahne (NEON, FLOW, GEO), 8 makro ve her makroya bağlanabilen iki sinyal (ses, vuruş ya da herhangi bir düğme) |
-| MIDI | Klavye doğrudan synth'i çalar; düğme, fader, pad ve jog'lar **MIDI LEARN** ile bağlanır |
+| Deck A / B | Scrolling waveform, BPM and key analysis, sync, tempo fader (±8 / 16 / 50), key lock, 8 hot cues, loop (1/8 to 32 beats), beat jump, quantize, scratching by dragging the waveform or with two fingers on it (the pointer stays on the needle in the middle; let go with **QNT** on and it lands on the nearest beat, with QNT off or ⌥ held it stays where it was let go; the overview strip below follows the same rule), beat grid fixing |
+| Mixer | Five outs that are always there (A, B, SYNTH, PAD, INPUT) and up to 16 in all: gain, three-band EQ (fully down removes the band), filter, four effect sends, headphone cue, **S** (solo), fader, crossfader side; master limiter; recording the set to `~/Music/Puls` |
+| FX 1 to FX 4 | Three effects each: filter, delay, reverb, flanger, phaser, chorus, gater, crush, repeat, drive, pitch (moves the sound up or down by up to an octave without changing its speed), EQ (lifts or cuts one band: AMOUNT is flat in the middle, cuts down to −24 dB to the left and lifts up to +12 dB to the right; FREQ is where the band is, 40 Hz to 16 kHz; three EQs in one unit make a three-band equalizer), COMP (compressor: AMOUNT is how hard it squeezes, and it gives back the level it took; SPEED goes from slow to fast grab and release), LIMIT (limiter: GAIN lifts the sound going in by up to +18 dB, CEILING is the top, −12 dB to 0 dB, and no peak passes it). The ones that keep time follow the master deck. Hover an effect's name to read what it does |
+| Synth | Eight-voice analog-style synth: two oscillators plus sub and noise, unison, resonant filter, two envelopes, LFO, glide, arpeggiator, presets. With **SYNC** beside the LFO's title on, the LFO keeps time with the tempo: RATE becomes a length of the bar (4 BARS to 1/32, dotted and triplets too) and each cycle starts on the bar line. **BODY** passes the sound through the resonances of a violin body (off at 0). The display under the knobs draws how the sound is made, left to right: the oscillators' wave, what the filter lets through (moving with its envelope while a note plays), both envelopes with a dot where the note is, and the sound that comes out. **PIANO** shows or hides the on-screen keyboard |
+| Instrument input | Guitar/bass, vocal or line: trim, gate, compressor, amp drive, tone, tuner, and a loop recorder |
+| Stage | Three scenes (NEON, FLOW, GEO), 8 macros, each macro driven by up to two signals (the sound, the beat or any control) |
+| MIDI | A keyboard plays the synth directly; knobs, faders, pads and jog wheels are bound with **LEARN** |
 
-## Arayüzün dili ve görünümü
+**Keyboard.** `A S D F G H J K L` and `W E T Y U O P` play notes, `Z` `X` move the octave, `1 2 3 4` are
+deck A's play, cue, sync and loop, `7 8 9 0` deck B's, `←` `→` move the crossfader, `[` `]` change the
+scene, `Tab` hides the controls (the stage fills the window), `V` switches the visuals behind the controls
+off and on. On a knob: drag, `Shift` for fine steps, double-click for its default. While typing in a text
+field, **Esc** or a click outside gives the keyboard back to the synth.
 
-Arayüz İngilizcedir: bütün düğmeler, ipuçları, menüler, öğreticinin altyazıları ve hazır performans
-dosyaları. (Bu belge Türkçe kalır.) Eski Türkçe adlarla yazılmış kod dosyaları çalışmaya devam eder:
-`drums.kit('Sert')`, `scene('AKIŞ')`, `tab('kod')` yeni adlarla aynı işi görür.
+**The top bar.** On the left the name and the tempo; on the right three menus and three keys. **PLAY**: the
+show and the tutorial (which one, captions, pointers); while one plays a **■ STOP** key appears beside it.
+**STAGE**: the look of the stage (NEON, FLOW, GEO), hiding the controls (Tab), and the stage on a second
+display. **LAYOUT**: arranging the blocks, putting blocks on the surface, saved arrangements, MIDI learn and
+Ableton Link. What is pressed all the time stays a key: **SEQ**, **☰** (the drawer) and **REC**. Something
+that stays on (arranging, MIDI learn, a second screen) shows as a key of its own while it is on.
 
-Bloklar yukarıdan aydınlatılmış koyu cam levhalar gibi çizilir: arkadaki sahne bulanık görünür, üst
-kenarda parlak bir çizgi durur, levha arkasına gölge düşer. Düğmeler, pad'ler ve fader başlıkları da
-aynı ışıkla çizilir. Sahne kapalıyken (V) arkada düz siyah yerine loş, renkli bir zemin durur.
-`PULS_NOBLUR=1` bulanıklığı kapatır (yük ölçmek için).
+**The drawer.** **☰** takes the tabs (LIBRARY, STAGE, CODE, ROUTING, MIDI, SETTINGS) off the surface into a
+drawer at the right edge, so the whole surface is for decks, instruments and pads. It opens by itself when a
+tab is needed (LEARN, for example); **DOCK** puts the tabs back as a block.
 
-## Ekran düzeni
+**Looks.** **SETTINGS → LOOK** changes how the surface is drawn, and is remembered: GLASS (dark glass lit from
+above, the stage blurred behind it), FLAT (no blur, glow or shadow), NEON (lit lines on black), WARM (warm
+grey metal like a hardware desk), MONO (one amber colour). The controls are in the same place in all of them.
+`PULS_NOBLUR=1` switches the blur off, for measuring load.
 
-- **Tek ekran:** arayüz ve sahne aynı pencerede. `Tab` arayüzü gizler, sahne tam pencere kalır.
-- **İki ekran:** **2ND SCREEN** sahneyi ayrı pencerede açar. İkinci bir ekran takılıysa onu tümüyle kaplar.
+**Screens.** One screen: the controls and the stage share the window. **2nd screen** (STAGE menu) opens the
+stage in a window of its own, filling a second display when one is attached.
 
-## Klavye
+**Ableton Link.** **Ableton Link** in the LAYOUT menu shares tempo and bar position with Link apps on the same
+network (Ableton Live, Traktor, another Puls). While a deck plays Puls sets the tempo; with no deck playing it
+follows the shared tempo. The source is in `Vendor/link` (GPL v2 or later).
 
-| Tuş | İş |
-| --- | --- |
-| `A S D F G H J K L` ve `W E T Y U O P` | Synth notaları |
-| `Z` `X` | Oktav aşağı / yukarı |
-| `1 2 3 4` | Deck A: çal, cue, sync, loop |
-| `7 8 9 0` | Deck B: çal, cue, sync, loop |
-| `←` `→` | Crossfader |
-| `[` `]` | Önceki / sonraki sahne |
-| `Tab` | Arayüzü gizle / göster |
+**Writing your own scene.** **SCENES FOLDER** (STAGE tab) opens a folder with `ornek.metal` in it. Every
+`.metal` file there is a scene: you write one `scene(...)` function and get the sound, the beat, the macros,
+the controls being moved and the notes being played. **RELOAD** tries it without restarting the app.
 
-Düğmelerde: sürükle, `Shift` ile ince ayar, çift tıkla varsayılana dön.
+**Library.** **ADD FOLDER** adds a music folder. Tempo and key are found in the background (waiting while a
+deck plays) and kept once found. Double-click a row to load it into a free deck; A and B pick the deck; a row
+can also be dragged onto a deck. Each row shows the key's colour and name (8A = Am; the same and neighbouring
+colours mix well), the track's hot cues in their colours, and a yellow line when its grid was fixed by hand.
+While a deck plays, tracks in a matching key get a green dot and tracks of a close tempo a green BPM.
 
-## Öğretici
+**Fixing the beat grid.** If the analysis put the beats in the wrong place, press **FIX GRID** on the deck.
+Dragging the waveform then moves the lines instead of the track and shows every beat's number (yellow 1 is
+the bar's start). **1 HERE** makes the needle's place the start of a bar, **◀1 / 1▶** move the bar's start
+by a beat, **BPM − / +** fix the tempo in steps of 0.01 (the beat under the needle stays put), **RESET** goes
+back to the analysis. The fix is kept with the track.
 
-Üst çubuktaki **PLAY** menüsünden **▶ Tutorial** dört dakikalık bir parçayı kendi kendine çalar ve ne yaptığını
-ekranda yazar; o anda oynayan kontrol sarı çerçeveyle gösterilir. Uygulamayı ilk kez gören
-biri için en hızlı yol budur. CODE'daki **EXPLAIN** kapalıyken dosyalar yalnızca çalar.
+**SYNC and KEY.** **SYNC** matches a deck's tempo and beat to the other deck. It does not matter which deck it
+is on or which started first: the second track lands on the other's beat the moment PLAY is pressed (the deck
+not heard yet moves, the playing one does not). Two decks at different tempos with SYNC off drift apart: both
+deck headers then show an orange warning and the SYNC keys an orange frame. The two demo tracks are at 124 and
+126 BPM on purpose, to try it. **KEY** (key lock) keeps the pitch while the tempo changes; it lines the slices
+it plays up with the track's own hits, so kicks stay within 0.1 ms of where the deck counts them.
 
-PLAY menüsündeki **Which tutorial** öğreticiyi seçtirir: `tutorial` tam turdur; `tutorial-blocks` kısa bir
-turdur ve şunları gösterir: LAYOUT menüsündeki düzenleme ile blokları taşımak ve boyutlandırmak, aynı menüden blok eklemek, kendi klavye
-bloğuyla yeni bir enstrüman, blok başlığındaki out seçici, mixer'daki + OUT, dizideki LANE menüsü,
-pad'lerin NOTES yüzü ve keypad blokları. Gösterirken eklediği enstrümanı, out'u ve blokları sonunda
-geri alır.
+**Waveform colours.** Three shapes on top of each other: red bass, green mids, blue highs. Each one's height is
+how much of that band there is at that moment, so a break is where the red pulls back and a build where the
+blue grows. The overview strip below uses the same shapes; what has played is darkened.
 
-### Kendi dosyanı gösteri ya da öğretici yapmak
+## Where things are in this repository
 
-Dosyanın ilk on iki satırından birine, tek başına bir yorum satırı olarak `// @show` ya da
-`// @tutorial` yaz. Dosya PLAY menüsündeki **Which show** ya da **Which tutorial** listesinde görünür ve oradan seçilip başlatılır.
-(`show` ve `tutorial` adlı iki dosya, bu satır olmadan da adlarından tanınır.) Böyle bir dosya
-ölçü başını beklemeden hemen başlar ve aynı anda yalnızca biri çalar.
-
-## Dizi (sequencer)
-
-Üst çubuktaki **SEQ**, alt panellerin yerine sequencer'ı açar. Her şey **iz** (track) olarak durur: davulun bir
-izi, her enstrümanın bir izi. Her izin kendi dört deseni (A, B, C, D), kendi boyu (1, 2 ya da 4 ölçü) ve
-kendi anahtarı vardır: davul A'da kalırken bas C'ye geçebilir.
-
-- **Sayfalar.** Üst satırda **ALL**, **DRUMS** ve her enstrümanın adı. Bir enstrümanın sayfası yalnız onu
-  gösterir (tam boy piyano rulosu), DRUMS sayfası yalnız davulu (her ses bir satır).
-  **ALL** bütün izleri birer satırda, aynı ölçü cetvelinde gösterir: solda izin anahtarı, desenleri ve boyu,
-  sağda ne çaldığı. Kısa iz uzun olanın yanında soluk olarak tekrar eder; çalan izlerin üstünde çalma çizgisi
-  yürür. Bir satıra tıklamak o izin sayfasını açar.
-- **Pad'lerle aynı şey.** Sayfa ile pad'ler birlikte gider. Sequencer'da bir sayfa açınca pad'ler oraya
-  geçer, pad'leri başka bir hedefe geçirince sayfa da döner. ALL açıkken sayfa yerinde kalır. Pad
-  bloğundaki **▶ SEQ** sequencer'ın **▶ PLAY**'i ile aynı düğmedir; pad'deki GROOVE menüsü DRUMS sayfasında
-  da durur.
-- Bir hücreye tıkla: vuruş ya da nota koyar; yine tıkla: kaldırır. Notayı sağa sürükle: uzar.
-- **Desen.** Bir izin sayfasındaki **PATTERN A B C D** yalnız o izi değiştirir. Çalarken basarsan iz kendi
-  çalan deseninin sonunda geçer, ötekiler yerinde kalır (▶ çalanı, … sırada bekleyeni gösterir).
-  ALL'daki **EVERY TRACK A B C D** sahne gibidir: bütün izleri aynı harfe geçirir; çalarken hepsi birlikte,
-  en uzun çalan desenin sonunda geçer. Girişlerin döngüleri davulun desenini izler.
-- Her izin anahtarı (**▶ ON / ■ OFF**) ve boyu (**BARS 1 2 4**) kendi sayfasında, ALL'da da kendi satırındadır.
-- **REC** açıkken çaldığın, çaldığın ize en yakın 1/16'ya yazılır: davul DRUMS'a, notalar pad'in ya da
-  klavyenin o an çaldığı enstrümana, o izin çalan desenine. REC düğmesi kaydın nereye gideceğini yazar
-  ("● REC → BASS").
-
-### Giriş döngüsü (looper)
-
-Gitar ya da vokal için: girişin kartındaki ve sequencer'daki kanalındaki **● LOOP**.
-
-- Basınca bir sonraki ölçü çizgisini bekler ("● IN 3"), seçili ölçü kadar (1, 2, 4) kaydeder ("● REC 5"),
-  sonra döngüye alır. Dizi duruyorsa kendisi başlatır: döngü dizinin ölçülerine göre kaydedilir.
-- Döngü çalarken aynı düğme **+ OVERDUB** olur: yeniden basana kadar çaldığın üstüne eklenir.
-- **NEW** döngüyü bir sonraki ölçü çizgisinden baştan kaydeder, **✕** boşaltır, baştaki anahtar susturur.
-- Her desenin kendi döngüsü vardır: A'da kıta, B'de nakarat. Desen değişince döngü de değişir.
-- Tempo değişirse döngü onunla hızlanır ya da yavaşlar ve ölçüde kalır (perdesi de değişir).
-- Kaydedilen, girişin kendi işlemlerinden (gate, kompresör, drive, ton) sonraki sestir. Döngüler oturumla
-  saklanır (`Donguler` klasöründe WAV).
-- Girişin `input.loop` düğmesi MIDI'ye öğretilebilir (pedal için).
-- **GERİ AL** son değişikliği ya da son kayıt turunu geri alır (⌘Z).
-- **ÇİZ** aracında bir notayı gövdesinden tutup taşır, sağ ucundan tutup uzatır ya da kısaltırsın.
-- **QUANTIZE** başlangıçları daha kaba bir ızgaraya çeker (en yakın 1/8, 1/4, 1/2). Seçim varsa yalnızca
-  seçilenleri, yoksa sayfadaki izin tamamını.
-- **SOFTER / HARDER** seçilenlerin (seçim yoksa sayfadaki izin) şiddetini değiştirir; sert nota daha dolu çizilir.
-- **ACROSS LANES** (bir enstrümanın sayfasında) öteki enstrümanların notalarını arkada soluk çizer; çerçeve
-  ve ⌘A onları da alır: birkaç enstrümanın partisi birlikte taşınır, uzar, hizalanır, silinir.
-- **COPY** sayfadaki izin desenini aynı izin başka bir harfine kopyalar; bir enstrümanın sayfasında aynı
-  notaları başka bir enstrümana da koyar. ALL'daki COPY bütün izleri birden kopyalar.
-- **CLEAR** sayfadaki izi ya da bütün izleri boşaltır (GERİ AL geri getirir).
-- **SEÇ** aracında sürükleyerek çerçeve içine alır ya da tek tek tıklarsın (Shift ekler; ⌘A hepsi).
-  Seçilenler birlikte taşınır (sürükle ya da ok tuşları; Shift ile bir vuruş, yukarı ve aşağı notaları
-  inceltir ve kalınlaştırır), **UZAT / KISALT** ile boyları değişir, **ÇOĞALT** (⌘D) hemen ardına bir kez
-  daha koyar, ⌘C kopyalar, ⌘V son tıkladığın adıma yapıştırır, Delete siler.
-
-## Kod ve Claude
-
-**CODE** sekmesindeki her dosya bir performanstır (JavaScript). Listedeki ▶ dosyayı bir sonraki
-ölçüde katman olarak başlatır; birkaç dosya aynı anda çalabilir. **?** yazılabileceklerin listesidir.
-
-Araç çubuğundaki **↗** kodu kendi penceresinde açar (yazmak için geniş alan; ikinci ekrana da taşınır).
-
-✨ kutusu bu Mac'te kurulu Claude Code'u kullanır (uygulama anahtar tutmaz, Claude'a araç verilmez):
-
-- **WRITE**: yazdığın isteği yapan bir dosya yazar; dosya editörde açılır, sen başlatana kadar çalmaz.
-- **SUGGEST**: masanın o anki hâline bakıp üç farklı seçenek sunar (ses ayarı, pad ve davul, klavye).
-  Her birini 🎧 ile yayına vermeden dinler, ▶ ile çalar, FILE ile saklarsın.
-
-## Ableton Link
-
-Tempo göstergesinin yanındaki **LINK**, aynı ağdaki Link uygulamalarıyla (Ableton Live, Traktor,
-başka bir Puls) tempo ve ölçü paylaşır. Deck çalarken tempoyu Puls verir; deck çalmıyorken
-(synth, pad, dizi) Puls ortak tempoyu ve ölçüyü izler. Kaynak `Vendor/link` altındadır (GPL v2+).
-
-## Kontroller
-
-Düğme ve fader'ları sürükle ya da üstlerinde iki parmakla kaydır (Shift: ince ayar, çift tık:
-varsayılan). Elinle tuttuğun bir kontrolü çalan dosya geri çekmez. Bir yazı alanındayken **Esc**
-ya da dışarıya tık, klavyeyi synth'e geri verir. **REC** çıkan sesi `Müzik/Puls` altına kaydeder.
-
-## Kendi sahneni yazmak
-
-**STAGE › STAGE KLASÖRÜ** bir klasör açar ve içine `ornek.metal` koyar. Oradaki her `.metal`
-dosyası bir sahnedir: tek bir `scene(...)` fonksiyonu yazarsın; ses, vuruş, makrolar, oynatılan
-kontroller ve çalınan notalar hazır gelir. **YENİDEN YÜKLE** ile uygulamayı kapatmadan denersin.
-
-## Doğrulama
-
-```bash
-.build/release/Puls --selftest
+```
+Package.swift              the Swift package: the app and its three C bridges
+Sources/Puls/              the app
+  App/                     where it starts: the window, the command-line flags
+  Audio/                   the audio device, the mixer, decks, loading and analysing tracks, plug-in hosting
+  DSP/                     the sound itself: synth, drums, effects, input strip, loop recorder, filters
+  Model/                   the state of the desk: every control, decks, pads, sequencer, layout, MIDI, Link, sessions
+  Scripting/               performance files (the JavaScript engine, the built-in shows and tutorials),
+                           the tutor that points at controls, pre-listening, and Claude
+  UI/                      the SwiftUI interface, block by block
+  Visual/                  the stage: Metal shaders and renderer, and the bus that carries the controls to it
+  Testing/                 the self-test and the screen test (they run inside the app: see Tests)
+Sources/CLink/             a plain C face for Ableton Link
+Sources/CVST3/             a plain C face for hosting VST3 plug-ins
+Sources/CSupport/          a few Objective-C helpers
+Tests/                     swift test, the small VST3 plug-ins the tests load, and the renders' fingerprint
+Resources/                 what goes into the app bundle: Info.plist and the icon
+scripts/                   build the app, run the tests, measure coverage, build the test plug-ins, make the icon
+Vendor/                    others' code, kept as it came: Ableton Link, asio, Steinberg's VST3 SDK
+docs/                      pictures, the logo and its drafts, and the plans
 ```
 
-Ses çekirdeğini hoparlörsüz dener: tempo ve ızgara bulma, deck'in dosyayı bire bir çalması,
-key lock'un perdeyi koruması, sync fazı, loop, synth, arpej, on efekt, giriş kanalı, işlemci yükü.
+Every control goes through one path (`Param.set`, `Trigger.press`): the mouse, the keyboard, MIDI and
+performance files all land in the same place, and the sound and the stage both hear about it there.
 
-```bash
-.build/release/Puls --shots build/shots
-```
+## The sequencer
 
-Üç sahneyi pencere açmadan PNG olarak çizer.
+**SEQ** in the top bar opens the sequencer in place of the bottom row. Everything in it is a **track**: one
+for the drums and one for every instrument. Every track has its own four patterns (A, B, C, D), its own length
+(1, 2 or 4 bars) and its own switch: the drums can stay on A while the bass goes to C.
 
-```bash
-.build/release/Puls --render-show build/gosteri.wav
-```
+![An instrument's page: its notes alone, in a piano roll](docs/images/sequencer-synth.png)
 
-Gösteriyi hoparlörsüz çalıp dosyaya yazar; iki ölçüde bir ses seviyesini ve kanalların dengesini basar.
-Sonuna `--tutorial` eklenirse öğreticiyi, `--file=show-psy-violin` gibi bir adla hazır dosyalardan
-herhangi birini çizer. `--render-file parca.js cikti.wav` ise diskteki herhangi bir performans dosyasını çizer.
+- **Pages.** The top row has **ALL**, **DRUMS** and every instrument's name. An instrument's page shows that
+  instrument alone in a full piano roll; the DRUMS page shows the drums alone, a row for every sound. **ALL**
+  shows every track as a row on one bar ruler: on the left the track's switch, patterns and length, on the
+  right what it plays. A shorter track repeats faintly beside a longer one, and the playhead runs over the
+  tracks that are playing. A click on a row opens that track's page.
+- **The pads go with it.** The page and the pads move together: opening a page sends the pads there, and moving
+  the pads to another target turns the page. On ALL the page stays where it is. **▶ SEQ** on the pads is the
+  same key as the sequencer's **▶ PLAY**, and the pads' GROOVE menu is on the DRUMS page too.
+- Click a cell to put a hit or a note there; click again to take it away. Drag a note to the right to lengthen it.
+- **Patterns.** **PATTERN A B C D** on a track's page changes that track alone. Pressed while playing, the track
+  changes at the end of its own playing pattern and the others stay where they are (▶ marks the one playing,
+  … the one waiting). **EVERY TRACK A B C D** on ALL is like a scene: every track goes to the same letter, all
+  together at the end of the longest playing pattern. The inputs' loops follow the drums' pattern.
+- Each track's switch (**▶ ON / ■ OFF**) and length (**BARS 1 2 4**) are on its page and on its row in ALL.
+- **REC**: while it is on and the sequencer runs, what you play is written to the nearest sixteenth of the track
+  you play: drums to DRUMS, notes to the instrument the pads or the keyboard are playing, in the pattern that
+  track is playing. The key says where it goes ("● REC → BASS").
+- **DRAW** carries a note by its body and lengthens or shortens it by its right end. **SELECT** picks things by
+  dragging a frame or clicking them one by one (Shift adds, ⌘A takes everything on the page). What is picked
+  moves together (drag, or the arrow keys; Shift moves a beat, or an octave up and down), **LONGER / SHORTER**
+  change the notes' length, **DUPLICATE** (⌘D) puts it once more right after itself, ⌘C copies, ⌘V pastes at
+  the step you last clicked, Delete removes.
+- **QUANTIZE** pulls starts onto a coarser grid (the nearest 1/8, 1/4 or 1/2): what is picked, or with nothing
+  picked the whole track on the page. **SOFTER / HARDER** change the velocity the same way; a harder note is
+  drawn fuller.
+- **ACROSS LANES** (on an instrument's page) draws the other instruments' notes pale behind this one, and a
+  frame and ⌘A take them too, so the parts of several instruments move, stretch and snap together.
+- **COPY** copies the track's pattern to another letter of the same track, or on an instrument's page the same
+  notes to another instrument; COPY on ALL copies every track at once. **CLEAR** empties the track or every
+  track; **UNDO** (⌘Z) takes back the last change or the last recording pass.
+- A track for an instrument is made when its page is first opened, and goes when the instrument is removed.
 
-```bash
-.build/release/Puls --mute --uitest
-```
+### The input's loop recorder
 
-Test penceresinin ekranda görünmesi gerekir: üstünü tümüyle kapatan bir pencere ya da tam ekran bir uygulama
-varsa macOS onu çizmez, tıklamalar yere düşer; test bunu tek satırda söyleyip durur. Öne gelerek çalışması için
-(birkaç dakika ekranı kaplar):
+For guitar or vocals: **● LOOP** on the input's card, and on its row in the sequencer.
 
-```bash
-open -n --stdout /tmp/puls-uitest.log --stderr /tmp/puls-uitest.log build/Puls.app --args --mute --uitest --front
-```
+- Pressed, it waits for the next bar line ("● IN 3"), records the chosen number of bars (1, 2, 4) ("● REC 5"),
+  then loops it. If the sequencer is stopped it starts it: the loop is recorded against its bars.
+- While the loop plays the same key is **+ OVERDUB**: what you play is laid on top until you press it again.
+- **NEW** records the loop again from the next bar line, **✕** empties it, the switch in front mutes it.
+- Every pattern has its own loop: a verse on A, a chorus on B. When the drums' pattern changes, the loop changes.
+- If the tempo changes the loop follows it and stays on the bar (its pitch changes too).
+- What is recorded is the sound after the input's own processing (gate, compressor, drive, tone). Loops are kept
+  with the session (WAV files in the `Donguler` folder). The input's `input.loop` key can be learned by MIDI,
+  for a foot pedal.
 
-Kendi veri klasörünü kullanır (`Puls-Deneme`), senin oturumuna dokunmaz; ekran görüntüsü için açılan
-kopyalara da `--sandbox` verilir. Gerçek kontrolleri fare olaylarıyla oynatır (düğme, fader, PLAY, kaydırma, dizi ızgarası) ve her
-birinin cevap verdiğini denetler. Pencere açar ama öne gelmez.
+## Pads
 
-```bash
-.build/release/Puls --link-probe 131
-```
+**The target row** chooses what the pads play with one press: DRUMS, every instrument, SPLIT, FX, STAGE. Each
+target wears its own colour and remembers how it was left (LATCH, REPEAT, speed, GATE, root note, scale); the
+gear at the end holds what is set once (scale, root note, arpeggiator direction). **◀ ▶** step to the next
+target and can be bound to a button with MIDI LEARN. The block the pads are playing wears an orange frame with
+**PADS PLAY THIS** on it.
 
-Başka bir Link uygulaması gibi ağa katılır, gördüğü tempoyu yazar ve tempoyu 131 yapar; `--link`
-ile açılmış bir Puls'un bunu izlediğini görmek içindir.
+**The play keys** are large and show their value: LATCH, REPEAT, GATE, ARP. A press switches one; pressing and
+sliding up or down changes its value. **LATCH** keeps a note or an effect going after the pad is let go; press
+the pad again to end it. **REPEAT** strikes a held drum or note again and again in time: its value is hits per
+bar (1/bar to 32/bar), and on an instrument the same list has ready sequences (Offbeat, Gallop, Rolling bass,
+Octaves, Octave run, Fifth and octave, Bass line, Minor climb), sixteen steps played from the pad's note. LATCH
+and REPEAT together keep striking after the pad is let go. **GATE** is how long a repeated note lasts. A note
+latched on one target goes on playing when the pads move to another; that target wears a dot, and "Stop every
+latched note" in the gear silences them all.
 
-```bash
-swift test
-```
+Lower on a pad plays harder, higher softer. On an instrument the octave keys are on the left of the pads, and
+the strip on the right changes with the target: CUT (filter cutoff) on a synth, VEL on a plug-in instrument,
+HIT on the drums, AMT on the effects. **KEY** and **SCALE** pick the instrument's key: every pad is a note of
+the scale (Chromatic, Major, Minor, two pentatonics, Dorian, Harmonic minor), so nothing sounds wrong, and the
+root notes are white. **1 2 3 4** beside them are the instrument's kept moments (the held notes, REPEAT, GATE,
+key and scale): a press on an empty one keeps what is playing, on a full one goes back to it; **KEEP** writes
+over or empties one. In a narrow block this line is drawn short.
 
-## Pad'ler
+**SPLIT** divides the pads: the bottom two rows are drums, the top two the chosen instrument's notes (or FX 1
+and FX 2). An FX pad is on while held; sliding the finger up raises the effect, letting go puts it back.
+Right-click: on a drum its character, level and colour; on a note the pad's own note, a chord (fifth, major,
+minor, octave) and its level.
 
-Dört yüz: **SEQ** (seçili sesin 16 adımı; her adımın altındaki noktalar o adımda çalan diğer sesleri
-gösterir, **BIG ↗** sequencer ekranını açar), **DRUMS** (her pad bir ses), **FX** (efekt üniteleri),
-**STAGE** (sahneler ve kayıtlı anlar). Hot cue'lar pad'lerde değil, her deck'in kendi 1-8 düğmelerindedir: boş numara bulunduğun yeri
-kaydeder, dolu numara oraya atlar ve deck duruyorsa oradan çalmaya başlar.
+**Grooves.** **GROOVE** on the pads' drum face (and on the sequencer's DRUMS page) writes a whole drum groove
+into the drums' pattern on screen: the ready ones in folders by style (House, Techno, Psy, Breaks, Hip hop,
+Latin, Hand drums, Basics) or the ones you kept with "Keep this pattern as a groove of mine…". The key shows the
+groove's name; a star means its steps were changed by hand, "×2" and "÷2" that it plays twice as fast or slow.
+**◀ 2/4 ▶** beside the description line walk through the grooves of the same folder. Your own folders show as
+"(yours)"; a groove or a whole folder of yours can be deleted.
 
-**Bar yerinde kalır.** STEPS yüzünde bir barı aşan pattern'de pad'ler seçtiğin barı gösterir ve dizi
-çalarken oradan ayrılmaz; **BAR 1 2 …** düğmeleri barı değiştirir, çalan barın yanında nokta durur.
-**FOLLOW** açıkken pad'ler çalan barı izler.
+**The DRUMS block** is the whole drum machine: the kit, each of the sixteen sounds, your own samples, the out
+the drums go to, **▶ SEQ** (the sequencer's play key), **● REC**, and the selected sound's sixteen steps (click
+or paint by dragging). Its sixteen cells do not play; the pads do. A click on a cell selects that sound and shows
+its steps; the dot beside it switches the sound off (it stays in the pattern but is not heard). A click on the
+selected sound's name (**KICK ▾**) writes a ready rhythm for it: 1, 2, 4, 8 or 16 to the bar, offbeat, two and
+four. **BIG ↗** opens the sequencer. The instrument block on the left follows the pads: on a synth it shows that
+synth, on the drums it shows the drums in the same place (**SYNTH ▸** goes back to the synth panel).
 
-**SPLIT** yüzü pad'i ikiye böler: alt iki sıra davul, üst iki sıra seçtiğin enstrümanın notaları (ya da
-FX 1 ve FX 2). **LATCH** açıkken nota ya da efekt bırakınca sürer, pad'e yeniden basınca biter.
-**REPEAT** basılı tutulan davulu ve notayı tempoyla tekrarlar. Pad'in altına yakın basmak sert, üstüne
-yakın basmak yumuşak çalar. Bir enstrümanın notalarını çalarken pad'in üstünde o synth'in **ARP**'ı (yönü ve hızıyla)
-ve **CUT** (filtre cutoff) kaydırıcısı durur; **GATE** tekrarlanan notanın uzunluğudur. LATCH ile REPEAT
-birlikte açıkken nota bıraktıktan sonra da tempoyla vurur. FX pad'i basılıyken açıktır; parmağı yukarı kaydırmak efekti artırır,
-bırakınca eski hâline döner. Sağ tık: davulda karakter, seviye ve renk; notada pad'in kendi notası,
-akoru (beşli, majör, minör, oktav) ve seviyesi.
+**Kits.** **KIT** changes all sixteen sounds at once: Classic, Deep, Hard, Minimal, Bright, Metallic, Ethnic.
+**Ethnic** turns the snare and the six middle pads into hand drums (all made by the app, not recordings). A single
+sound's character is picked by right-clicking its pad: Classic, Deep, Bright, Hard, Short, Metallic, Hand. Every
+character is brought to the same level as the plain sound, and the sounds of a kit are balanced by how loud they
+sound to the ear (K-weighted), not by their peaks, so changing one does not upset the balance; `Puls
+--drum-levels` measures every kit. From a script: `drums.kit('Hard')`, `drums.sound('hat', 'Metallic')`.
 
-**DRUMS bloğu** davulun tamamıdır ve pad'in yanında durur: kit, on altı sesin her biri, kendi örneğin,
-davulun gittiği out, **▶ SEQ** (sequencer'ın PLAY'i), **● REC** (dizi çalarken pad'den çaldığın yazılır ve dönmeye devam eder) ve seçili sesin on altı adımı (tıkla ya da sürükleyerek boya; bar düğmeleri
-burada da var). PAD üç bölümdür. **Hedef sırası** neyi çalacağını tek basışta seçer (DRUMS, her enstrüman, SPLIT, FX,
-STAGE), her hedef kendi rengini taşır ve bırakıldığı ayarı (LATCH, REPEAT, hız, GATE, kök nota, gam)
-hatırlar; sondaki dişli seyrek değişenleri tutar (gam, kök nota, arp yönü). **Çalma düğmeleri** büyük
-ve değerini yazar: LATCH, REPEAT, GATE, ARP; basınca açılır kapanır, basıp yukarı aşağı kaydırınca değeri
-değişir. **Pad'lerin** solunda oktav düğmeleri, sağında hedefe göre anlam değiştiren bir şerit durur:
-synth'te CUT (cutoff), eklentili enstrümanda VEL, davulda HIT (vuruş gücü), efektte AMT (halkalı efektin
-miktarı). Efekt yüzünde her satırın ünitesi solda adıyla durur (ünitenin aç/kapa düğmesidir), her pad
-"ON/off" ve miktar çubuğu gösterir. Düğmelerin altındaki tek satır o yüzde bir basışın ne yaptığını söyler. **◀ ▶** bir sonrakine geçer ve MIDI LEARN ile bir düğmeye bağlanır. Pad'in
-çaldığı bloğun çerçevesi turuncu olur ve üstünde **PADS PLAY THIS** yazar. Desende kayıtlı enstrüman notası
-varsa DRUMS bloğu bunu söyler ve **CLEAR NOTES** ile yalnızca onları siler. Hücreleri pad hangi yüzde olursa olsun
-davulu çalar ve MIDI LEARN ile bir kontrol cihazı pad'ine bağlanır.
+**A real kit.** Under **KIT** the saved sounds that are drum kits (their name holds "kit" or "drum") are listed.
+Choosing one sends the drum machine's hits to that kit as notes: pads, steps, grooves, REPEAT and the sound
+switches stay the same, the sound comes from the plug-in's samples. A "DRUM KIT" instrument is made for it on the
+drums' out, and goes again when a built-in kit is chosen.
 
-**Enstrüman blokları.** Eklenen her enstrüman kendi küçük bloğunda açılır: sesi, out'u, dört düğmesi,
-**TAKE KEYS**, **TAKE PADS** ve büyük synth panelini ona çeviren **⤢ OPEN**.
+**Instrument blocks.** Every instrument added opens in a small block of its own: its sound, its out, four knobs,
+**TAKE KEYS**, **TAKE PADS**, and **⤢ OPEN**, which turns the big synth panel to it.
 
-**Üst çubuk.** Solda ad ve tempo; sağda üç menü ve üç düğme. **PLAY**: gösteri ve tutorial (hangisinin
-çalacağı, yazılar ve sarı çerçeve); biri çalarken yanında **■ STOP** düğmesi çıkar. **STAGE**: sahnenin
-görünüşü (NEON, FLOW, GEO), kontrolleri gizleme (Tab) ve ikinci ekran. **LAYOUT**: blokları düzenleme
-(Arrange the blocks), yüzeye blok ekleme, kayıtlı düzenler, MIDI learn ve Ableton Link. Düğme olarak kalanlar hep
-basılanlardır: **SEQ**, **☰** (çekmece) ve **REC**. Açık kalan bir şey (düzenleme, MIDI learn, ikinci ekran)
-kapatılabilsin diye menünün yanında düğme olarak görünür.
-Synth panelindeki **PIANO** düğmesi piyano klavyesini kaldırır ya da geri getirir.
+**Keypads.** **LAYOUT → New keypad** adds a keypad block beside the main pads (up to four): sixteen pads with an
+instrument, root and scale of their own, one on a bass and one on chords, say. A held pad sustains the note;
+sliding moves to the next pad.
 
-**Bara kaç vuruş.** Pad'de **REPEAT**'in değeri vuruş sayısıdır: 1/bar, 2/bar, 4/bar, 8/bar, 16/bar, 32/bar.
-Bir enstrümanın notalarında aynı listede hazır diziler de vardır (Offbeat, Gallop, Rolling bass, Octaves,
-Octave run, Fifth and octave, Bass line, Minor climb): pad'in notasından on altı adımlık bir kalıp çalar.
-DRUMS bloğunda seçili sesin adına (**KICK ▾**) tıklamak o davula hazır ritim yazar: bara 1, 2, 4, 8, 16
-vuruş, offbeat, 2 ve 4. LATCH ile kilitlenen nota, pad başka hedefe geçince çalmaya devam eder; hedefin
-üstünde bir nokta durur ve dişlideki "Stop every latched note" hepsini susturur.
+## Outs, instruments, inputs and routing
 
-**DRUMS'ta sesler.** Bloktaki on altı hücre çalmaz; davulu pad'ler çalar. Bir hücreye tıklamak o sesi seçer
-(adımları gösterilir), yanındaki nokta sesi kapatır ya da açar: kapalı ses desende durur ama duyulmaz, pad'den
-basınca da çıkmaz. Kayıt (REC) yalnızca büyük sequencer'dadır.
+Sound flows in three steps: **source → out → MASTER.** Things that play notes have one step before it:
+**controller → instrument → out → MASTER.**
 
-**Hazır yürüyüşler ve kayıtlı anlar.** Pad'in davul yüzündeki **GROOVE** düğmesi, ekrandaki desene bütün bir davul
-yürüyüşü yazar: hazır olanlar (House, Techno, Psy, Breakbeat, Boom bap, Half time, Dembow, Hand drums, Four on
-the floor) ya da senin "Keep this pattern as a groove of mine…" ile kaydettiklerin. Aynı menü sequencer'ın
-DRUMS sayfasında da durur. **PATTERN A B C D** davulun dört deseni arasında geçer (sequencer'ın DRUMS sayfası). GROOVE düğmesi seçili yürüyüşün
-adını yazar; adımlar elle değişince adın sonuna yıldız gelir, "×2" ve "÷2" iki kat hızlı ya da yavaş çaldığını söyler.
-Pad bir enstrümanı çalarken **1 2 3 4** o enstrümanın kayıtlı anlarıdır: tutulan notalar, REPEAT, dizi, GATE,
-kök nota ve gam. Boş yere basmak o anı kaydeder, dolu yere basmak ona geçer; **KEEP** menüsü üstüne yazar ya da
-boşaltır.
+- An **out** is a mixer channel: GAIN, EQ, FILTER, effect sends, headphone cue, **S** (solo), fader and
+  crossfader side. While any out is soloed only the soloed ones reach the master (with their effects); the
+  headphone cue goes on. Several can be soloed at once, and solo is not kept with the session. The first five
+  are always there (A, B, SYNTH, PAD, INPUT); **+ OUT** in the mixer's header adds another (up to 16). A click
+  on an added out's name shows what plays into it, and renames or removes it. Seven fit side by side; more are
+  paged with ▲ ▼.
+- An **instrument** is what notes play: a Puls synth with settings of its own, or a plug-in in its place (the
+  synth then makes no sound and costs nothing). The first is always there (SYNTH); **+ INSTRUMENT** adds more
+  (up to 16). The second synth's controls are `synth2.*`, the third's `synth3.*`.
+- An **input** takes sound from outside: the first eight inputs of the sound card are read. The first is always
+  there (INPUT); **+ INPUT** adds more (up to four): a microphone on one, a guitar on another. Each picks the card
+  input it listens to (IN 1, IN 2…), its kind (guitar/bass, vocal, line) and its out. OPEN INPUT opens them all.
+- The **drum kit** is a source too (DRUMS) and picks its out.
+- The **ROUTING** tab shows them all in one list: instruments (what plays them, which out, **KEYS**), inputs, the
+  other sources (DECK A, DECK B, DRUMS) and the outs (each one's effect plug-in, MASTER included). Sources sent
+  to one out are added up there; whatever went to an out that is removed goes back to its usual place.
 
-**Yürüyüş klasörleri.** GROOVE menüsü türlere göre klasörlüdür: House, Techno, Psy, Breaks, Hip hop, Latin,
-Hand drums (Ethnic kit), Basics; her klasörde üç dört çeşit vardır. Açıklama satırının sağındaki **◀ 2/4 ▶**,
-desendeki yürüyüşün geldiği klasörde bir öncekine ve sonrakine geçer: aynı türün içinde yürürsün. "Keep this
-pattern in a folder of mine…" klasör ve ad sorar; yeni bir klasör adı yeni klasör açar. Kendi klasörlerin
-menüde "(yours)" diye durur, ◀ ▶ onlarda da çalışır; içinden tek yürüyüş ya da bütün klasör silinebilir.
+The main SYNTH and INPUT blocks turn to any instrument or input with the "1 / 2 ▾" menu in their header, so a new
+instrument needs no room. To see two at once, the **LAYOUT** menu opens a synth panel or a keyboard-only
+**Keyboard** block for any instrument, and a panel for any input; **LAYOUT → New instrument with its own
+keyboard block** opens a new instrument with its keyboard beside the others.
 
-**Tek enstrüman bloğu.** Soldaki enstrüman bloğu pad'i izler: pad bir synth'e geçince blok o synth'i gösterir,
-davula geçince aynı yerde davulu (kit, sesler, adımlar) gösterir. Ayrı bir DRUMS bloğu açıksa pad davula
-geçtiğinde kapanır; **LAYOUT** menüsünden yine açılabilir. Davul görünümündeki **SYNTH ▸** synth paneline döner.
+**KEYS HERE / TAKE KEYS**: the computer keyboard and MIDI notes play one instrument; a press on an instrument's
+on-screen keyboard, or TAKE KEYS in its header, hands them to it. **→ OUT ▾** in the header of every synth,
+keyboard and input block (and on the pads' DRUMS face) sends the sound to another mixer channel, or opens a new
+out and sends it there.
 
-**Kit dengesi.** Bir kitin sesleri tepe değerine göre değil, kulağın tarttığı yüksekliğe göre (K ağırlıklı, en
-yüksek 0,1 saniye) dengelenir: bir sesin karakteri değişince yeri oynamaz, sürülmüş bir snare temizinden yüksek
-çıkmaz. Kick ve baslar önde, snare'ler onların altında, clap ve tomlar ardından, hi-hat ve shaker en geride durur;
-hiçbir ses tam ölçeği aşmaz. `Puls --drum-levels` her kitin on altı sesini ölçüp yazar. Arpejörün hızlarına 1/2
-ve 1/1 eklendi.
+**LEARN** (top bar's LAYOUT menu, and the MIDI tab) binds a control to a MIDI control or a computer key: press
+LEARN, click the control on screen, then move the MIDI control or press a key (Esc leaves). A key bound to a knob
+or fader turns it fully up while held and lets it back when released. Bound keys are listed in the MIDI tab; a
+click there removes one.
 
-**Gerçek kit.** DRUMS'taki **KIT** menüsünün altında kayıtlı seslerden davul kiti olanlar (adı "kit" ya da
-"drum" içerenler) listelenir. Biri seçilince davul makinesinin vuruşları o kite nota olarak gider: pad'ler, adımlar,
-yürüyüşler, REPEAT ve ses aç/kapat aynı kalır, ses eklentideki örneklerden gelir. Kit için "DRUM KIT" adında
-bir enstrüman açılır ve davulun gittiği out'a bağlanır; yerleşik bir kit seçince o enstrüman kalkar. Çoğu kit
-standart davul notalarına dizilidir; fabrika kütüphanesinin Epic Drums kitleri için ayrı harita vardır.
-Eklentiyle çalan her enstrümanın panelinde **LEVEL − +** vardır; eklenti çalarken synth'in kendi ses düğmeleri
-soluk ve kapalıdır (arpejör, LATCH ve OCTAVE çalışır). Pad'de **KEY** ve **SCALE** kendi düğmeleridir.
+## Moving and sizing blocks
 
-## Testler
+The screen is made of blocks in rows and columns (decks, mixer, two effect panels, synth, pads, input, tabs,
+sequencer). Every block can go anywhere and be any size:
 
-Tek komut hepsini çalıştırır; hiçbiri performansçının verisine dokunmaz (hepsi `Puls-Deneme` klasörünü kullanır)
-ve dışarı ses vermez:
+- **Size:** drag the line between two blocks (a small bar sits in its middle); both sides grow and shrink together.
+  The line stops before a block gets too small to use. A block in a small place is drawn smaller.
+- **Moving:** take a block by the six dots at its top left and drag it. Dropped on another block's left, right,
+  top or bottom it goes there; dropped on its middle the two swap places; dropped on the very edge of the window
+  it becomes a full row or column. Where it will land shows in yellow while dragging.
+- **The block's menu:** a click on the same dots opens it: **Zoom (fill the whole surface)** (↙ ALL BLOCKS in the
+  top bar puts it back), **Close**, **Back to the standard arrangement**.
+- **LAYOUT → Arrange the blocks**: while it is on (✓ DONE shows in the top bar) every block can be taken from
+  anywhere. Closed blocks are listed by name in the LAYOUT menu; choosing one brings it back.
+- **The sequencer** opens in place of the bottom row and gives it back when closed; moved elsewhere, the bottom row
+  returns and the two stay side by side.
+- **LAYOUT → Arrangements** keeps the current arrangement under a name and brings it back with one click.
+
+The arrangement is kept when the app is closed and opened again. The plan behind it is in
+`docs/plans/blocks-instruments-outs.md` (in Turkish).
+
+## Code files and Claude
+
+Every file in the **CODE** tab is a performance (JavaScript). ▶ in the list starts a file as a layer at the next
+bar; several can play at once. **?** lists what can be written. **↗** opens the code in a window of its own (room
+to write, and it can go to a second display).
+
+`inst('BASS')` gives an instrument of that name (adding it if there is none); `bass.note`, `bass.seq`,
+`bass.patch`, `bass.set('cutoff', 0.4)`, `bass.to('LOW')` (adding that out if needed). `out('LOW').set('fader',
+0.8)`, `out('LOW').take('drums')`. `synth` is still the first instrument, so old files play as they did. Files
+written with the old Turkish names still work: `drums.kit('Sert')`, `scene('AKIŞ')`, `tab('kod')`.
+
+For tutorials: `desk.keys(inst('LEAD'))` puts that instrument's keyboard block on the surface, `desk.keypad()` adds
+a keypad, `desk.arrange(true)` turns block arranging on (these work while EXPLAIN is on), and `desk.undo()` takes
+away the instruments, outs and blocks the file added. `seq.page('all')`, `seq.page('drums')` or `seq.page('BASS')`
+turns the sequencer to that page (the pads go there too); `seq.pattern('B')` puts every track on B.
+
+The ✨ box uses the Claude Code installed on this Mac (the app holds no key, and Claude gets no tools):
+
+- **WRITE** writes a file that does what you asked; it opens in the editor and does not play until you start it.
+- **SUGGEST** looks at the desk as it is and offers three different options (a sound, the pads and drums, the
+  keyboard). Each can be heard first with 🎧 without going to the speakers, played with ▶, or kept with FILE.
+  Claude is also told about the instruments, the outs and the sequencer's tracks.
+
+## Plug-ins (Audio Unit and VST3)
+
+**Sampled sounds on this Mac.** With nothing to download, the **♪ … ▾** menu in every instrument block's header
+(and the plug-in menu in ROUTING) offers the 128 instruments of the sound bank that comes with macOS under
+**Sampled sounds on this Mac**: Violin, Cello, String Ensemble, Grand Piano, Flute, Sitar and the others. With
+GarageBand installed, those of its instruments Apple's sampler can play show under **GarageBand instruments**. The
+sound chosen plays in the place of that instrument's synth: the keyboard, pads, arpeggiator, sequencer and files
+send their notes to it. **Puls synth** brings the synth back. From a file: `inst('VIOLIN').sound('violin')`.
+
+**Saved sounds.** In a plug-in such as Kontakt, load an instrument in its own window (**WINDOW** in ROUTING), then
+keep that state under a name with **Save this sound…** in the same ♪ menu: the plug-in, what is loaded in it and its
+settings. Saved sounds are at the top of the menu under **Your saved sounds**, come to any instrument with one
+click, and are called by name from files: `inst('VIOLIN').sound('Solo Violin')`. Their files are in the `Sounds`
+folder of the app's data folder. An effect plug-in is kept the same way and goes on an out or the master:
+`mixer.insert('master', 'Master Compressor')`. On this Mac: **Kontakt 8 Player** with **Spitfire Symphony
+Orchestra: Discover** (`Solo Violin`) and **Jacob Collier Audience Choir** (`Choir Aa`, `Choir Ee`, `Choir Oo`,
+`Choir Mm`). With a sampled plug-in loaded, `--render-show` and `--render-file` play in real time (the samples are
+read from disk).
+
+**ROUTING** lists the Audio Units on this Mac (macOS's own included) and the VST3 plug-ins. A plug-in chosen on the
+**INSTRUMENT** row plays in the place of the synth; the rows under it are the effect plug-ins each channel and the
+master pass through (before the channel's EQ and the effect units). **WINDOW** opens a plug-in's own panel; a VST3
+without one gets plain sliders. Choices and plug-in settings are kept with the session.
+
+VST3 plug-ins are looked for in `/Library/Audio/Plug-Ins/VST3` and `~/Library/Audio/Plug-Ins/VST3` (`PULS_VST3`
+adds a folder). Each bundle is looked at in a separate helper process, so a plug-in that crashes or does not answer
+in 20 seconds cannot take Puls down; it is listed as one that could not be opened. What is found is remembered until
+the bundle changes; **RESCAN** looks again. The VST3 side uses Steinberg's VST3 SDK (3.8.1, MIT, `Vendor/vst3`);
+the bridge is `Sources/CVST3`.
+
+## Tests
+
+One command runs them all. None of them touches the performer's data (they use the `Puls-Deneme` folder) or sends
+sound out:
 
 ```bash
 scripts/test.sh
@@ -337,294 +411,81 @@ scripts/test.sh
 scripts/test.sh quick
 ```
 
-| Takım | Ne dener | Nasıl çalışır |
-|---|---|---|
-| Kendi testi | Ses motoru, analiz, senkron, synth, efektler, betikler; sequencer kanalları (kendi boyu, kendi anahtarı, çalınan enstrümanın şeridine kayıt), giriş döngüsü (örneği örneğine geri çalma, tempo, bindirme); yürüyüş kütüphanesi ve tablolar, kit dengesi, her sesin adına benzemesi (parlaklık ve uzunluk), her yürüyüşün ölçülen sesi, oturum dosyası uyumu, anahtar çarkı, Claude yanıtlarının okunması, farenin aritmetiği, örnekleyicilerin birlikte açılması | `Puls --selftest` |
-| Duman testi | Uygulamanın tamamı açılır, bir setin ilk hareketleri yapılır (ses yükle, pad'i çevir, yürüyüş seç, çekmece, sequencer) ve hâlâ ayakta mı diye bakılır | `Puls --smoke --mute` |
-| Kayıtlar | Yerleşik gösteri ve öğretici çevrimdışı çalınır; ses, son kabul edilenle örnek örnek aynı olmalıdır (`Tests/renders.sha256`) | `Puls --render-show` |
-| Sahne | Üç sahne ekran dışında çizilir; her biri çıkmalı ve birbirinden farklı olmalıdır | `Puls --shots` |
-| Araçlar | Komut satırı araçlarının her biri küçük bir işte bir kez: demo parça yazma ve analiz, atak bulma, kit ölçümü, eklenti paketi okuma, kod dosyası çalma, Link, ve Claude'a sahte bir programla sorma | `Puls --analyze` vb. |
-| Ekran testi | Gerçek pencere: yerleşim, taşma, düğme ve faderler, deck (cue, loop, ızgara), pad'ler ve pad'de farenin anlamı, davul, kayıt, hedef geçişleri, MIDI öğrenme, altı sekme, kod dosyaları, oturumun gidiş dönüşü, enstrümandaki sesin ömrü, ön dinleme, Claude'a sorma (sahte programla), gerçek fare tıklamaları | `Puls --mute --uitest` |
-| swift test | Kendi testinin XCTest içinde, hata ayıklama derlemesiyle çalışması | `swift test` |
+`quick` leaves out the screen test and `swift test` (about a minute).
 
-Sesi bilerek değiştiren bir işten sonra kayıtların parmak izi şu komutla yenilenir:
+**Where the tests are.** Most of them live inside the app, in `Sources/Puls/Testing`, because they need what only
+the running app has: the real audio engine, the real window and its controls. `SelfTest.swift` runs with `Puls
+--selftest`, `UITest.swift` with `Puls --mute --uitest`. `Tests/PulsTests` holds the small `swift test` wrapper that
+runs the self-test inside XCTest. GitHub does not run them: there is no CI, so a commit on GitHub shows no test
+result; they run on this Mac.
+
+| Suite | What it tries | How it runs |
+|---|---|---|
+| Self-test | The audio engine, analysis, sync, synth (LFO sync included), effects (EQ, compressor, limiter), scripts; the sequencer's tracks (own length, own switch, own pattern, the scene switch, the page and the pads together, recording to the played instrument), the loop recorder, solo; the groove library, kit balance, session files, Claude's answers, the mouse arithmetic | `Puls --selftest` |
+| Smoke test | The whole app opens, goes through a set's first moves (load a sound, turn the pads, pick a groove, the drawer, the sequencer) and must still be standing | `Puls --smoke --mute` |
+| Renders | The built-in show and tutorial are played offline; the sound must be sample for sample what was last accepted (`Tests/renders.sha256`) | `Puls --render-show` |
+| Stage | The three scenes are drawn off screen; each must come out and differ from the others | `Puls --shots` |
+| Tools | Each command-line tool once on something small: writing and analysing a demo track, finding hits, measuring kits, reading a plug-in bundle, playing a code file, Link, asking a stand-in Claude | `Puls --analyze` etc. |
+| Screen test | The real window: layout, overflow, knobs and faders, decks, pads, drums, recording, targets, MIDI learn, the six tabs, code files, sessions, pre-listening, the menus and the sequencer's pages by real clicks | `Puls --mute --uitest` |
+| swift test | The self-test inside XCTest, in a debug build | `swift test` |
+
+The screen test needs its window to be visible: a window or a full-screen app covering it whole means macOS does
+not draw it and clicks land nowhere; the test says so in one line and stops. To run it in front (it takes the
+screen for a few minutes):
+
+```bash
+open -n --stdout /tmp/puls-uitest.log --stderr /tmp/puls-uitest.log build/Puls.app --args --mute --uitest --front
+```
+
+After a change meant to alter the sound, the renders' fingerprint is renewed with:
 
 ```bash
 scripts/test.sh accept
 ```
 
-Testlerin kodun ne kadarını çalıştırdığını şu komut ölçer (birkaç dakika sürer, dosya dosya döker):
+How much of the code the tests run (takes a few minutes, file by file):
 
 ```bash
 scripts/coverage.sh
 ```
 
-2026-12-17 ölçümü: satırların %79,3'ü, fonksiyonların %72,7'si. Ses motoru %93–100; en az kapsananlar Claude
-bağlantısı (ağ ister), komut satırı araçları ve ön dinleme yardımcı süreci.
+On 2026-12-17 it was 79.3% of lines and 72.7% of functions; the audio engine 93–100%.
 
-`quick` ekran testini ve `swift test`i atlar (yaklaşık bir dakika). Ekran testinin adımları sabit süre yerine
-beklenen şey olana kadar bekler; bu yüzden yavaş bir derlemede ya da meşgul bir makinede de geçer.
-
-Sesin kendisi de ölçülür: kendi testi kütüphanedeki her yürüyüşü mikserin tamamından iki bar çevrimdışı çalar ve
-çıkan sesin tepesine, kulağın tarttığı yüksekliğe (LKFS) ve enerjinin bas, orta ve tiz arasındaki paylaşımına
-bakar: hiçbiri kırpılmamalı, yürüyüşler birbirinden 6,5 dB'den fazla ayrılmamalı, zillerin payı duyulur olmalı.
-`PULS_GROOVES=1 Puls --selftest` tabloyu yazar; `Puls --drum-levels` her kitin on altı sesini ölçer.
-
-Ekran testinin her adımı, ses motorunun bir önceki adımdan beri ilerlemiş olmasını bekler ve sonunda kaç adımda
-ne kadar beklediğini yazar. Çalma düğmeleri, hedef sırası ve oktav gerçek fare olayıyla tıklanır; pad ve şerit
-SwiftUI hareketiyle çalıştığı için süreç içinden üretilen fare olayına yanıt vermez, onlar tetikleyicileri
-üzerinden basılır ve sonuç ayrı bir satırda bildirilir.
-
-**Çekmece.** Üst çubuktaki **☰** sekmeleri (LIBRARY, STAGE, CODE, ROUTING, MIDI, SETTINGS) yüzeyden alıp
-sağ kenarda bir çekmeceye koyar. Kapalıyken bütün yüzey deck'lere, enstrümanlara ve pad'lere kalır;
-açıkken bloklar soluna sığar. Bir sekme istendiğinde (ör. LEARN) kendiliğinden açılır; **DOCK** sekmeleri
-yeniden blok yapar.
-
-### Davul kitleri
-
-DRUMS yüzündeki **KIT** menüsü on altı sesi birden değiştirir: Classic, Deep, Hard, Minimal, Bright,
-Metallic, Ethnic. **Ethnic** SNARE'i ve ortadaki altı pad'i el davullarına çevirir (hepsi uygulamanın kendi
-ürettiği seslerdir, kayıt değildir): SNARE yumuşak bir bendir vuruşu, SNARE 2 çerçeve davulu, PERC darbukanın "tek"i, TOM 1 "düm"ü, TOM 2
-el davulunun açık tonu, RIM kuru "ka", SHAKER zil; kick ve ziller olduğu gibi kalır.
-Tek pad için karakter adı **Hand**'dir. Tek bir sesi değiştirmek için pad'e sağ tıkla (ya da SEQ yüzünde ses adına bas) ve
-karakterini seç: Classic, Deep, Bright, Hard, Short, Metallic, Hand. Her karakter pad'in düz sesiyle aynı
-düzeye getirilir, yani kit değiştirmek dengeyi bozmaz. Kendi yüklediğin sesler yerinde kalır.
-Script'ten: `drums.kit('Hard')`, `drums.sound('hat', 'Metallic')`.
-
-## Kitaplık
-
-**KLASÖR EKLE** ile müzik klasörünü ekle. Parçaların temposu ve key'i arka planda bulunur (bir deck
-çalarken bekler) ve bir kez bulunduktan sonra saklanır. Bir satıra çift tık boş deck'e yükler; A ve B
-düğmeleri deck'i seçer; satırı deck'in üstüne de sürükleyebilirsin.
-
-Her satırda tonun rengi ve adı (8A = Am; aynı ve komşu renkler uyumlu karışır), parçanın hot cue'ları
-kendi renkleriyle ve ızgarası elle düzeltildiyse sarı bir çizgi görünür. Bir deck çalarken uyumlu
-tondaki parçaların başında yeşil nokta olur, yakın tempolu parçaların BPM'i yeşil yazar.
-
-## Vuruş ızgarasını düzeltmek
-
-Analiz vuruşları yanlış yere koyduysa deck'teki **FIX GRID**'e bas. Dalga formunu sürüklemek
-artık parçayı değil çizgileri kaydırır ve her vuruş numarasını gösterir (sarı 1 ölçü başı).
-**1 HERE** iğnenin durduğu yeri ölçü başı yapar, **◀1 / 1▶** ölçü başını bir vuruş kaydırır,
-**BPM − / +** tempoyu 0,01 adımla düzeltir (iğnenin altındaki vuruş yerinde kalır), **RESET** analize
-döner. Düzeltme parçayla birlikte saklanır.
-
-## Blokları taşımak, boyutlandırmak ve görünümler
-
-Ekran, satır ve sütunlara bölünmüş bloklardan oluşur (deck'ler, mixer, iki efekt paneli, synth, pad'ler,
-enstrüman girişi, sekmeler, dizi). Her blok her yere gidebilir ve boyutu değişebilir:
-
-- **Boyut:** iki blok arasındaki çizgiyi (ortasında küçük bir çubuk durur) sürükle; iki yan birlikte büyür
-  ve küçülür. Çizgi, bir bloğu kullanılamayacak kadar küçültmeden durur. Dar yere düşen blok küçülerek çizilir.
-- **Taşıma:** bloğun sol üst köşesindeki altı noktadan tutup sürükle. Başka bir bloğun soluna, sağına,
-  üstüne ya da altına bırakınca oraya yerleşir; ortasına bırakınca ikisi yer değiştirir; ekranın en
-  kenarına bırakınca boydan boya bir satır ya da sütun olur. Sürüklerken bloğun düşeceği yer sarı görünür.
-- **Menü:** aynı noktalara tıklayınca bloğun menüsü açılır: **Büyüt** (blok tüm alanı kaplar; üst çubuktaki
-  **↙ ALL BLOCKS** geri getirir), **Kapat**, **Varsayılan düzene dön**.
-- **LAYOUT menüsü:** kapatılan bloklar burada adlarıyla durur; birini seçmek onu geri getirir.
-- **Dizi:** SEQ'ye basınca alt satırın yerine açılır, kapatınca alt satır geri gelir. Diziyi başka bir yere
-  taşırsan alt satır kendiliğinden yerine döner ve ikisi birlikte durur.
-- **VIEW:** kurduğun düzeni (yerler ve boyutlar) bir adla saklar, sonra tek tıkla geri getirir. Eski
-  sürümde kaydedilmiş görünümler de açılır.
-
-Düzen uygulama kapanıp açılınca korunur. Plan: `docs/plan-bloklar-enstrumanlar-outlar.md` (bu, A1 aşamasıdır).
-
-## Out'lar, enstrümanlar, girişler ve yönlendirme
-
-Ses üç adımda akar: **kaynak → out → MASTER.** Nota çalan şeyler için başta bir adım daha var:
-**kontrolcü → enstrüman → out → MASTER.**
-
-- **Out** bir mikser kanalıdır: GAIN, EQ, FILTER, FX gönderimleri, kulaklık, **S** (solo), fader ve crossfader
-  tarafı. **S** basılı out'lar varken master'a yalnız onlar gider (efektleriyle); kulaklıkta ön dinleme sürer.
-  Birden çok out solo olabilir; solo oturumla saklanmaz.
-  İlk beşi hep vardır (A, B, SYNTH, PAD, INPUT). Mikserin başlığındaki **+ OUT** yenisini ekler (en çok 12).
-  Eklenen bir out'un adına tıklayınca ona neyin çaldığı görünür; oradan yeniden adlandırılır ya da silinir.
-  Yedi kanala kadar yan yana sığar; fazlası ▲ ▼ ile sayfa sayfa gösterilir.
-- **Enstrüman** notayla çalınan şeydir: kendi ayarlarıyla bir Puls synth, ya da onun yerine çalan bir eklenti
-  (o zaman synth'in kendisi ses üretmez, yük de getirmez). İlki hep vardır (SYNTH); **+ INSTRUMENT** yenisini
-  ekler (en çok 8). İkinci synth'in düğmeleri `synth2.*`, üçüncününki `synth3.*` adını alır. Dört nota tutan
-  bir synth gerçek zamanın yaklaşık %0,4'ü kadar işlemci harcar.
-- **Giriş** dışarıdan ses alır: ses kartının ilk sekiz girişi okunur. İlk giriş hep vardır (INPUT);
-  **+ INPUT** yenisini ekler (en çok 4): bir kanalda mikrofon, öbüründe gitar. Her giriş hangi kart girişini
-  dinlediğini (IN 1, IN 2…), türünü (gitar / bas, vokal, hat) ve out'unu seçer. OPEN INPUT hepsini birlikte açar.
-- **Davul kiti** de bir kaynaktır (DRUMS) ve out'unu seçer.
-- **ROUTING** sekmesi hepsini tek listede gösterir: enstrümanlar (ne ile çaldığı, hangi out'a gittiği, **KEYS**),
-  girişler, öbür kaynaklar (DECK A, DECK B, DRUMS) ve out'lar (her birinin efekt eklentisi, MASTER dahil).
-  Aynı out'a gönderilen kaynaklar orada toplanır. Silinen bir out'a gidenler varsayılan yerine döner.
-
-### Bloklar
-
-Ana SYNTH bloğu ve ana INPUT bloğu başlığındaki "1 / 2 ▾" menüsüyle herhangi bir enstrümana ya da girişe
-döner; yeni bir enstrüman eklemek yer istemez. İkisini aynı anda görmek için üst çubuktaki **LAYOUT** menüsü her
-enstrüman için ayrı bir synth paneli ya da yalnız klavyeden oluşan bir **Keyboard** bloğu, her giriş için ayrı
-bir panel açar. Yeni blok kendi türünden bir bloğun yanına, boyutuna uygun bir payla yerleşir.
-
-**KEYS HERE / TAKE KEYS**: bilgisayar klavyesi ve MIDI notaları tek bir enstrümanı çalar. Bir enstrümanın
-ekran klavyesine basmak ya da başlığındaki TAKE KEYS'e tıklamak tuşları ona verir.
-
-**Out'u bloktan seçmek:** her synth, klavye ve giriş bloğunun başlığında, pad'lerin DRUMS yüzünde de
-**→ OUT ▾** düğmesi var: sesi başka bir mikser kanalına gönderir ya da yeni bir out açıp oraya bağlar.
-ROUTING sekmesi aynı şeyi tek listede gösterir.
-
-**İki klavye yan yana:** **LAYOUT → New instrument with its own keyboard block** yeni bir enstrümanı
-klavyesiyle açar; klavye blokları birbirinin yanına dizilir.
-
-**Düzenleme:** **LAYOUT → Arrange the blocks** açıkken (üst çubukta **✓ DONE** görünür) her blok her yerinden tutulur: başka bir bloğun kenarına
-bırakınca oraya yerleşir, ortasına bırakınca ikisi yer değiştirir, pencerenin kenarına bırakınca boydan
-boya olur. Bloğa tıklamak menüsünü açar (büyüt, kapat). Bitince DONE.
-
-### Pad'ler bir kontrolcü
-
-Pad'lerin **NOTES** yüzü onları seçtiğin enstrümanın klavyesi yapar: sol alttaki pad kök notadır, on altı pad
-seçtiğin gamı tırmanır (Chromatic, Major, Minor, iki pentatonik, Dorian, Harmonic minor), yani her pad
-tondadır; kök notalar beyazdır. LEARN ile bağlanmış donanım pad'leri de aynı notaları çalar. DRUMS yüzü davul
-kitini çalar.
-
-**LAYOUT → New keypad** ana pad'lerin yanına ayrı bir keypad bloğu ekler (en çok 4): on altı pad, kendi
-enstrümanı, kökü ve gamıyla. Biri basta, biri akorlarda durabilir. Pad'e basılı tutunca nota sürer,
-kaydırınca öbür pad'e geçer.
-
-### Dizide izler
-
-Dizide her enstrümanın kendi izi vardır ve hepsi birlikte duyulur. Bir enstrümanın sayfası açıldığında izi
-yoksa açılır. Elle çaldığın, o an çaldığın enstrümanın izine kaydedilir; böylece dizi bir synth'te bas
-çalarken sen başka birini elle çalarsın. Bir enstrüman silinince izi de gider.
-
-### Kod dosyalarında
-
-`inst('BASS')` o adda bir enstrüman verir (yoksa ekler); `bass.note`, `bass.seq`, `bass.patch`,
-`bass.set('cutoff', 0.4)`, `bass.to('LOW')` (o adda out yoksa ekler ve oraya gönderir).
-`out('LOW').set('fader', 0.8)`, `out('LOW').take('drums')`. `synth` hâlâ ilk enstrümandır; eski dosyalar
-olduğu gibi çalışır. Claude'a enstrümanlar, out'lar ve dizinin izleri de bildirilir.
-
-Öğreticiler için: `desk.keys(inst('LEAD'))` o enstrümanın klavye bloğunu yüzeye koyar, `desk.keypad()` bir
-keypad ekler, `desk.arrange(true)` blok düzenlemeyi açar (bunlar EXPLAIN açıkken çalışır); `desk.undo()` dosyanın o
-çalışmada eklediği enstrümanları, out'ları ve blokları geri alır. `seq.page('all')`, `seq.page('drums')` ya da
-`seq.page('BASS')` sequencer'ı o sayfaya çevirir (pad'ler de oraya geçer); `seq.pattern('B')` bütün izleri B'ye geçirir.
-
-## Görünümler
-
-**SETTINGS → LOOK** yüzeyin görünümünü değiştirir; seçim hatırlanır. Kontrollerin yeri hepsinde aynıdır.
-
-| Görünüm | Ne |
-|---|---|
-| GLASS | Yukarıdan aydınlatılmış koyu cam; sahne arkadan bulanık görünür |
-| FLAT | Mat ve sade: bulanıklık, parlama ve gölge yok |
-| NEON | Siyah üstünde ışıklı çizgiler; düğmeler açılana kadar yalnızca çerçeve |
-| WARM | Donanım masası gibi: sıcak gri metal, krem yazı, yumuşak renkler |
-| MONO | Tek renk: kehribar bir terminal |
-
-Pencere öndeyken, gösteri çalarken beşinde de işlemci yükü aynı aralıkta ölçüldü (%27-33).
-
-## LEARN: MIDI ve klavye tuşları
-
-Üst çubuktaki **LEARN** (MIDI sekmesinde de var) bir kontrolü bir MIDI düğmesine ya da bilgisayar klavyesinin
-bir tuşuna bağlar: LEARN'e bas, ekranda kontrole tıkla, sonra MIDI kontrolünü oynat ya da bir tuşa bas. Esc
-öğrenmeden çıkar. Bağlanan tuş bir düğmeye basar; bir knob ya da fader'a bağlıysa basılıyken onu sonuna
-kadar açar, bırakınca eski yerine döndürür. Bağlı tuş, o tuşun önceki işinin (nota, kısayol) yerine geçer.
-Bağlı tuşlar MIDI sekmesinde görünür; üstüne tıklayınca bağlantı kalkar.
-
-## Eklentiler (Audio Unit ve VST3)
-
-### Mac'te hazır duran örneklenmiş sesler (keman, piyano, yaylılar...)
-
-Hiçbir şey indirmeden: her enstrümanın blok başlığındaki **♪ … ▾** menüsü (ve ROUTING'deki eklenti menüsü)
-**Sampled sounds on this Mac** başlığı altında macOS ile gelen ses bankasının 128 çalgısını sunar: Violin,
-Cello, String Ensemble, Grand Piano, Flute, Sitar ve ötekiler; en çok aranılanlar üstte, tamamı
-**All 128 sounds** altında aileler hâlinde. GarageBand kuruluysa onun çalgılarından Apple'ın örnekleyicisinin
-çalabildikleri de **GarageBand instruments** altında görünür (yaylı grubu, nefesliler, baslar; piyanoları
-bu yolla açılmıyor). Seçtiğin ses o enstrümanın synth'inin yerine çalar: klavye, pad'ler, arpej, dizi ve
-dosyalar notalarını ona gönderir. **Puls synth** seçeneği synth'i geri getirir. Seçim oturumla saklanır.
-Kod dosyasından: `inst('VIOLIN').sound('violin')`, `sound('strings')`, `sound('piano')`, `sound('synth')`.
-Bunlar gerçek kayıtlardır ama stüdyo kütüphanesi kalitesinde değildir; daha iyisi için bir enstrüman
-eklentisi (VST3 / Audio Unit) kurup ROUTING'den seçersin.
-
-### Kayıtlı sesler (bir eklenti ve içinde kurduğun her şey, bir ad altında)
-
-Kontakt gibi bir eklentide çalgıyı kendi penceresinden (ROUTING'deki **WIN**) yüklersin. Sonra aynı
-**♪ … ▾** menüsünde **Save this sound…** ile o hâli bir adla saklarsın: eklenti, içine yüklenen çalgı ve
-ayarları. Kayıtlı ses menünün en üstünde **Your saved sounds** altında görünür; tek tıkla herhangi bir
-enstrümana gelir, kod dosyasından da adıyla çağrılır: `inst('VIOLIN').sound('Solo Violin')`. Dosyaları
-uygulamanın veri klasöründeki `Sounds` klasöründedir. Bir efekt eklentisi de aynı yolla saklanır ve bir out'a ya da
-master'a takılır; kod dosyasından: `mixer.insert('master', 'Master Compressor')`.
-
-Bu Mac'te kurulu olan: **Kontakt 8 Player** (Native Instruments, ücretsiz) ve içinde **Spitfire Symphony
-Orchestra: Discover** (ücretsiz; solo keman, yaylı grupları, nefesliler, piyano, arp, vurmalılar).
-`Solo Violin` adıyla kayıtlı ses bunun solo kemanıdır. Komplete Start paketinden (ücretsiz) **Jacob Collier Audience Choir** de kurulu: `Choir Aa`, `Choir Ee`,
-`Choir Oo` ve `Choir Mm` adlarıyla dört kayıtlı ses, aynı koronun dört hecesidir (Kontakt penceresindeki
-hece alanında noktayı sürükleyerek aralarında kayılır). Örneklenmiş bir eklenti yüklüyken
-`--render-show` / `--render-file` parçayı gerçek zamanında çalar (örnekler diskten okunarak çalındığı için).
-
-**ROUTING** sekmesi bu Mac'te kurulu Audio Unit'leri (macOS'in kendi efekt ve enstrümanları dahil) ve
-VST3 eklentilerini listeler. En üstteki **INSTRUMENT** satırına bir eklenti seçersen klavye, arpej ve dizi
-Puls'un kendi synth'i yerine onu çalar. Altındaki satırlar her kanalın ve master'ın sesinin geçeceği efekt
-eklentisidir (kanalın EQ'sundan ve FX ünitelerinden önce). **WINDOW** eklentinin kendi ayar ekranını açar;
-kendi ekranı olmayan bir VST3 için düğmeleri sade kaydırıcılar olarak gösterilir. Seçimler ve eklentilerin
-ayarları oturumla birlikte saklanır.
-
-VST3 eklentileri `/Library/Audio/Plug-Ins/VST3` ve `~/Library/Audio/Plug-Ins/VST3` klasörlerinde aranır
-(`PULS_VST3` ortam değişkeni bir klasör daha ekler). Her eklenti paketine ayrı bir yardımcı süreçte
-bakılır; bakılırken çöken ya da 20 saniyede yanıt vermeyen bir eklenti Puls'u kapatamaz, yalnızca
-"Açılamayan" diye adı yazılır. Bulunanlar paket değişene kadar hatırlanır; **RESCAN** hepsine
-yeniden bakar. Seçilen eklentinin kendisi Puls'un içinde çalışır.
-
-VST3 tarafı Steinberg'in VST3 SDK'sıyla (3.8.1, MIT lisansı, `Vendor/vst3`) yazıldı; köprü
-`Sources/CVST3` altındadır. Testler `Tests/vst3` altındaki üç küçük eklentiyi kullanır:
+Other checks:
 
 ```bash
-/Users/vedataydinugur/Developer/puls/scripts/build-vst3-fixture.sh
+.build/release/Puls --shots build/shots
 ```
 
-Bu betik onları `build/vst3` altına kurar; kurulu değillerse VST3 testleri atlanır.
+draws the three scenes to PNG files without opening a window.
 
-## SYNC ve KEY
-
-**SYNC** bir deck'in temposunu ve vuruşunu diğer deck'e uydurur. Hangi deck'te açık olduğu ve hangisinin
-önce çaldırıldığı fark etmez: ikinci parça PLAY'e basıldığı anda öbürünün vuruşuna oturur (henüz
-duyulmamış olan deck adım atar, çalmakta olan parça yerinden oynamaz). İki deck farklı tempoda çalarken
-hiçbirinde SYNC açık değilse vuruşlar birbirinin üstünden kayar; o zaman iki deck'in başlığında turuncu
-bir uyarı çıkar ve SYNC düğmeleri turuncu çerçeve alır. İki demo parça bilerek farklı tempodadır
-(124 ve 126 BPM), SYNC'i denemek için.
-
-**KEY** (key lock) tempo değişirken perdeyi korur. Bunu parçayı kısa dilimler hâlinde yeniden dizerek
-yapar; dilimlerin yeri 12 ms'ye kadar oynayabildiği için kick'ler eskiden öbür deck'in kick'inden hafif
-ayrı düşüyordu. Artık parçadaki vuruş başlangıçları (kick, snare, hi-hat) ve ızgaranın vuruşları
-bulunur, vuruşu taşıyan dilim tam deck'in saydığı yerden başlar: sapma 0,1 ms'nin altındadır ve her
-vuruş tam bir kez duyulur.
-
-## Dalga formunun renkleri
-
-Dalga formu üst üste üç şekilden oluşur: kırmızı bas, yeşil orta frekanslar, mavi tizler. Her şeklin
-yüksekliği o bandın o andaki miktarıdır (parçanın kendi olağan düzeyine göre), yani bir break kırmızının
-çekildiği, bir yükseliş mavinin büyüdüğü yerdir. Alttaki genel bakış şeridi aynı üç şekli ve aynı renkleri
-kullanır; parçanın neresinde bas olduğu bir bakışta görülür. Çalınmış kısım kararır.
-
-## Kısa notlar
-
-- **V** tuşu ve STAGE sekmesindeki düğme, kontrollerin arkasındaki görseli açıp kapatır.
-- **REPEAT** efekti: açtığın anda son çalınan dilimi yakalar ve kapatana kadar tekrar eder; TIME dilimin
-  uzunluğu, AMOUNT ne kadar duyulacağı. Her efektin ne yaptığı, adının üstünde bekleyince yazar.
-
-## Hareketli parçalar nasıl çizilir
-
-Dalga formu, metre, düğme yüzü gibi sık yenilenen her parça bir "ada"dır: arayüzdeki yeri yalnızca bir
-yer tutucudur, kendi SwiftUI dünyası pencerenin ayrı bir katmanında (`IslandLayer`) durur. Böylece
-saniyede 60 kez yenilenen bir dalga formu arayüzün geri kalanına yerleşim hesabı yaptırmaz. Sürekli
-çizilen parçalar (dalga formu, metre, klavye, pad'ler) ayrıca üç ortak yüzeyde toplanır (`Drawn`,
-`DrawingBoard`: saniyede 60, 30 ve 10 kare); her birinin kendi SwiftUI dünyası olması, çizimin kendisinden
-çok daha pahalıydı. `PULS_FPS=1` saniyedeki dalga formu çizimini ve yerinden oynatılan ada sayısını yazar. Zamanla
-yenilenen her `Canvas`, çizim kapanışının içinde `timeline.date`'i okumak zorundadır; okumazsa sistem
-çizimi değişmemiş sayar ve görüntü donar. `--uitest` bunu "dalga formu akıyor" satırıyla denetler.
-
-## Kod
-
-```
-Sources/Puls/DSP      filtreler, efektler, synth, giriş kanalı
-Sources/Puls/Audio    parça yükleme ve analiz, deck, mixer, ses donanımı
-Sources/Puls/Model    kontroller, deck mantığı, MIDI, kitaplık, oturum
-Sources/Puls/Visual   sahne veri yolu, shader'lar, Metal çizici
-Sources/Puls/UI       SwiftUI arayüzü
+```bash
+.build/release/Puls --render-show build/show.wav
 ```
 
-Her kontrol tek bir yoldan (`Param.set`, `Trigger.press`) geçer: fare, klavye ve MIDI aynı yere
-düşer, ses de sahne de oradan haberdar olur.
+plays the show without speakers into a file and prints the level and the balance every two bars; `--tutorial`
+renders the tutorial, `--file=show-psy-violin` any built-in file, and `--render-file piece.js out.wav` any
+performance file on disk.
+
+```bash
+.build/release/Puls --link-probe 131
+```
+
+joins the network like another Link app, prints the tempo it sees and sets it to 131, to see a Puls opened with
+`--link` follow it.
+
+The VST3 tests load three small plug-ins built from `Tests/VST3Fixtures`; without them the VST3 checks are skipped:
+
+```bash
+./scripts/build-vst3-fixture.sh
+```
+
+## How moving parts are drawn
+
+Everything that redraws often (waveforms, meters, knob faces) is an "island": its place in the interface is only a
+placeholder, and its own SwiftUI world lives in a separate layer of the window (`IslandLayer`). A waveform redrawn
+60 times a second then costs the rest of the interface no layout. Continuously drawn parts (waveforms, meters,
+keyboard, pads) are also gathered onto three shared surfaces (`Drawn`, `DrawingBoard`: 60, 30 and 10 frames a
+second), because one SwiftUI world each cost more than the drawing. `PULS_FPS=1` prints waveform draws and island
+moves per second. Every timed `Canvas` must read `timeline.date` inside its drawing closure, or the system takes the
+drawing for unchanged and the picture freezes; `--uitest` checks this with its "waveform is moving" line.

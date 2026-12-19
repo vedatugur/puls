@@ -628,6 +628,48 @@ enum SelfTest {
                 seq.state = SeqState()
                 app.removeInstrument(other.index)
             }
+            // What the pads hold goes into the sequencer. A note latched on an instrument, with the sequencer
+            // stopped: after a whole bar the instrument's track shows it as a live note while the pads go on
+            // playing it; when the pad lets go, the note stays in the track and the sequencer plays it from
+            // there. Drums latched with REPEAT: the same, over the drums' pattern.
+            seq.state = SeqState()
+            app.pads.setRunning(false)
+            if let other = app.addInstrument(name: "HOLD") {
+                let pads = app.pads
+                let latchWas = pads.latch, repeatWas = pads.repeatOn, rateWas = pads.repeatRate
+                pads.go(to: .instrument(other.index))
+                pads.latch = true; pads.setRepeat(on: false)
+                pads.triggers[0].press(); pads.triggers[0].release()
+                let held = pads.latched(instrument: other.index)
+                advance(beats: 13)
+                let shown = seq.lane(for: other.index).map { seq.notes(ofLane: $0) } ?? []
+                let live = held && pads.latched(instrument: other.index) && !seq.running && shown.count == 1 && shown.first?.live == true && shown.first?.length == 16
+                pads.triggers[0].press(); pads.triggers[0].release()                // the pad lets go
+                advance(beats: 1)
+                let kept = seq.lane(for: other.index).map { seq.notes(ofLane: $0) } ?? []
+                let handed = !pads.latched(instrument: other.index) && seq.running && kept.count == 1 && kept.first?.live == false
+                advance(beats: 4)
+                let sounding = other.synth.engine.isNoteActive(kept.first?.note ?? -1)
+                // The drums: a kick latched with REPEAT four to the bar.
+                app.pads.setRunning(false)
+                seq.state = SeqState()
+                pads.go(to: .drums)
+                pads.latch = true; pads.setRepeat(on: true, rate: 2)
+                pads.triggers[0].press(); pads.triggers[0].release()
+                let drum = pads.drumLatched.first ?? -1
+                advance(beats: 13)
+                let liveKicks = (seq.liveDrums[max(0, drum)] ?? []).sorted()
+                pads.triggers[0].press(); pads.triggers[0].release()                // let go of the kick
+                advance(beats: 1)
+                let kicks = (0..<16).filter { seq.drum(max(0, drum), $0) > 0 }
+                let drumsTook = drum >= 0 && liveKicks == [0, 4, 8, 12] && !pads.drumsLatched && seq.running && kicks == [0, 4, 8, 12] && seq.liveDrums.isEmpty
+                check("what the pads hold goes into the sequencer", live && handed && sounding && drumsTook,
+                      "nota: tutarken izde canlı \(live), bırakınca izde kaldı \(handed) (\(kept.map { "\($0.step)+\($0.length)" })), sequencer'dan duyuluyor \(sounding); davul \(drum): tutarken \(liveKicks), bırakınca \(kicks), pad bıraktı \(!pads.drumsLatched)")
+                app.pads.setRunning(false)
+                pads.latch = latchWas; pads.setRepeat(on: repeatWas, rate: rateWas)
+                seq.state = SeqState()
+                app.removeInstrument(other.index)
+            }
             seq.state = SeqState()
             advance(beats: 1)
         }
@@ -1182,6 +1224,28 @@ enum SelfTest {
         var tail: Float = 0
         for i in 0..<block { tail = max(tail, abs(l[i])) }
         check("synth release", tail < 0.001, "kuyruk \(tail)")
+        // A note the sequencer ends does not end the same note a hand holds: a pad holding C3 while the
+        // sequencer plays and ends its own C3 goes on; with no hand, the sequencer's C3 ends.
+        do {
+            let e = Synth(sr: Float(sr))
+            let hand = SynthModel(engine: e, index: 91)
+            var c = BeatClock()
+            func run(_ beats: Double) {
+                for _ in 0..<Int(beats / (Double(block) * c.beatsPerSample)) { e.render(l, r, block, clock: c); c.transport += Double(block) * c.beatsPerSample }
+            }
+            hand.noteDown(key: SynthModel.padKeys + 1, note: 48)
+            e.schedule(note: 48, velocity: 0.8, at: c.transport + 0.1, length: 0.25)
+            run(1)
+            let kept = e.isNoteActive(48)
+            hand.noteUp(key: SynthModel.padKeys + 1)
+            run(1)
+            e.schedule(note: 48, velocity: 0.8, at: c.transport + 0.1, length: 0.25)
+            run(0.2)
+            let started = e.isNoteActive(48)
+            run(3)
+            check("a note the sequencer ends leaves the hand's", kept && started && !e.isNoteActive(48), "elle tutulan sürdü: \(kept), yalnız sequencer'ınki başladı: \(started), bitti: \(!e.isNoteActive(48))")
+            Registry.shared.remove(prefix: SynthModel.prefix(91) + ".")
+        }
         // The LFO synced to the tempo: one cycle a bar, at the start of its cycle on every bar line, and
         // twice as fast in hertz when the tempo doubles; free, it does not follow the transport at all.
         do {
@@ -1418,7 +1482,7 @@ enum SelfTest {
             }
             print("      bu Mac'te \(effects.count) efekt, \(instruments.count) enstrüman eklentisi var")
 
-            // VST3, tried with the two small plug-ins of Tests/vst3 (built by scripts/build-vst3-fixture.sh):
+            // VST3, tried with the two small plug-ins of Tests/VST3Fixtures (built by scripts/build-vst3-fixture.sh):
             // an effect that multiplies the sound by its one knob, and an instrument that plays a sine.
             let fixture = FileManager.default.currentDirectoryPath + "/build/vst3/PulsTest.vst3"
             if FileManager.default.fileExists(atPath: fixture) {

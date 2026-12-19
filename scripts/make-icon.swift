@@ -1,4 +1,4 @@
-// Builds scripts/AppIcon.icns from a still of the NEON scene: swift scripts/make-icon.swift <scene.png>
+// Builds Resources/AppIcon.icns from a still of the NEON scene: swift scripts/make-icon.swift <scene.png>
 import AppKit
 
 let args = CommandLine.arguments

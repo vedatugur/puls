@@ -184,7 +184,9 @@ final class Synth {
                 let e = timed[i]
                 timedCount -= 1
                 timed[i] = timed[timedCount]
-                if e.vel > 0 { startVoice(Int(e.note), e.vel) } else { releaseVoice(Int(e.note)) }
+                // A note the sequencer ends is let go only if no hand holds the same note (a key, a pad):
+                // the sequencer's note and the hand's are one voice, and the hand's must go on.
+                if e.vel > 0 { startVoice(Int(e.note), e.vel) } else if !isHeldByHand(Int(e.note)) { releaseVoice(Int(e.note)) }
             } else {
                 i += 1
             }
@@ -194,6 +196,12 @@ final class Synth {
     func noteOn(_ note: Int, velocity: Float) { push(Event(kind: 1, note: Int32(note), vel: velocity)) }
     func noteOff(_ note: Int) { push(Event(kind: 0, note: Int32(note), vel: 0)) }
     func allNotesOff() { push(Event(kind: 2, note: 0, vel: 0)) }
+
+    /// The notes a hand holds now (keys, pads), one bit each: written on the main thread, read here.
+    var handLow: UInt64 = 0, handHigh: UInt64 = 0
+    @inline(__always) private func isHeldByHand(_ note: Int) -> Bool {
+        note < 64 ? (handLow >> UInt64(note)) & 1 == 1 : (handHigh >> UInt64(note - 64)) & 1 == 1
+    }
 
     func isNoteActive(_ note: Int) -> Bool {
         note < 64 ? (activeLow >> UInt64(note)) & 1 == 1 : (activeHigh >> UInt64(note - 64)) & 1 == 1

@@ -13,6 +13,9 @@ struct SeqNote: Codable, Equatable {
     var vel: Float = 0.85
     /// One step of the transport to stay silent on: the performer just played this note by hand.
     var skip = Int.min
+    /// Not kept: a note the pads are playing right now (held with LATCH), shown in the track but not played
+    /// by the sequencer until the pads let go of it.
+    var live = false
 
     enum CodingKeys: String, CodingKey { case step, length, note, vel }
 }
@@ -919,8 +922,221 @@ final class Sequencer {
 
     // MARK: Playing
 
+    // MARK: What is heard
+
+    /// What every instrument has sounded in the last four bars, a sixteenth at a time, whatever played
+    /// it: the sequencer, notes held on the pads, the arpeggiator, a code file, the keyboard. ALL draws it
+    /// for a track whose sound does not come from the sequencer, and TO SEQ writes it into the track.
+    static let heardSteps = 64
+    @ObservationIgnored private var heard: [Int: [(low: UInt64, high: UInt64)]] = [:]
+    @ObservationIgnored private var heardStep = Int.min
+    @ObservationIgnored private(set) var heardAt = 0
+    /// The drum hits heard in the same four bars, a sixteenth at a time: which pads struck.
+    @ObservationIgnored private var heardDrums = [UInt16](repeating: 0, count: Sequencer.heardSteps)
+    @ObservationIgnored private var drumsSeen = [Int](repeating: 0, count: DrumMachine.padCount)
+    /// Since which step the pads have held something latched on an instrument (by its index; -1 the drums).
+    @ObservationIgnored private var latchedSince: [Int: Int] = [:]
+    /// The instruments whose track shows what the pads hold (live notes), and the drum hits the pads
+    /// hold, shown over the drums' pattern: pad to steps.
+    @ObservationIgnored private var mirroring: Set<Int> = []
+    @ObservationIgnored private(set) var liveDrums: [Int: Set<Int>] = [:]
+
+    private func listen() {
+        let step = Int((app.mixer.transport * 4).rounded(.down))
+        let n = Sequencer.heardSteps
+        for instrument in app.instruments {
+            let e = instrument.synth.engine
+            var ring = heard[instrument.index] ?? Array(repeating: (0, 0), count: n)
+            if heardStep == Int.min || step < heardStep || step - heardStep > n {
+                ring = Array(repeating: (0, 0), count: n)
+            } else if step > heardStep {
+                // New steps start empty; a note still sounding is seen again this very frame.
+                for s in (heardStep + 1)...step { ring[((s % n) + n) % n] = (0, 0) }
+            }
+            let i = ((step % n) + n) % n
+            ring[i] = (ring[i].low | e.activeLow, ring[i].high | e.activeHigh)
+            heard[instrument.index] = ring
+        }
+        // The drums: every pad that struck since the last look, on the step it is now (a repeat lands on
+        // the grid, so the step it is heard on is the step it belongs to).
+        let di = ((step % n) + n) % n
+        if heardStep == Int.min || step < heardStep || step - heardStep > n {
+            heardDrums = [UInt16](repeating: 0, count: n)
+        } else if step > heardStep {
+            for s in (heardStep + 1)...step { heardDrums[((s % n) + n) % n] = 0 }
+        }
+        for pad in 0..<DrumMachine.padCount where drums.hits[pad] != drumsSeen[pad] {
+            drumsSeen[pad] = drums.hits[pad]
+            if heardStep != Int.min { heardDrums[di] |= UInt16(1) << UInt16(pad) }
+        }
+        heardStep = step
+        heardAt = step
+    }
+
+    /// What the pads hold latched is shown in the sequencer and stays there. While the pads hold it they
+    /// go on playing it (their octave, repeat and arpeggiator answer at once), and every time a whole
+    /// length of the track has been heard the track shows that loop as live notes (the drums' as live hits).
+    /// When the pads let go, the last loop stays in the track and the sequencer plays it from there,
+    /// starting if it was stopped.
+    private func takeOverLatched() {
+        func due(_ key: Int, holding: Bool, length: Int) -> Bool {
+            guard holding else { latchedSince[key] = nil; return false }
+            let since = latchedSince[key] ?? heardAt
+            latchedSince[key] = since
+            return length > 0 && heardAt % length == 0 && heardAt - since >= length
+        }
+        var handed = false
+        for instrument in app.instruments {
+            let i = instrument.index
+            let holding = app.pads.latched(instrument: i)
+            let length = lane(for: i).map { steps(lane: $0, pattern(ofLane: $0)) } ?? bars[edit] * DrumMachine.stepCount
+            if due(i, holding: holding, length: length), lastMirror[i] != heardAt {
+                lastMirror[i] = heardAt
+                mirror(i)
+            }
+            if !holding, mirroring.contains(i) {
+                mirroring.remove(i)
+                if let l = lane(for: i) {
+                    for p in 0..<DrumMachine.patternCount { for k in store[l].notes[p].indices { store[l].notes[p][k].live = false } }
+                    if !(store[l].on ?? true) { setLaneOn(l, true) }
+                    publish()
+                    app.saveSoon()
+                }
+                handed = true
+            }
+        }
+        let drumsHolding = app.pads.drumsLatched
+        if due(-1, holding: drumsHolding, length: steps(edit)), lastMirror[-1] != heardAt {
+            lastMirror[-1] = heardAt
+            mirrorDrums()
+        }
+        if !drumsHolding, !liveDrums.isEmpty {
+            var undone = false
+            for (pad, steps) in liveDrums { for k in steps where drums.step(edit, pad, k) == 0 {
+                if !undone { pushUndo(); undone = true }
+                drums.setStep(edit, pad, k, 100)
+            } }
+            liveDrums = [:]
+            if !drumsOn { setDrumsOn(true) }
+            app.pads.gridVersion += 1
+            app.saveSoon()
+            handed = true
+        }
+        guard handed else { return }
+        if !running {
+            app.pads.setRunning(true)
+            // From this very step, in time with what the pads were playing.
+            lastStep = heardAt - 1
+        } else {
+            refill(from: heardAt + 1)
+        }
+    }
+    @ObservationIgnored private var lastMirror: [Int: Int] = [:]
+
+    /// Shows the last loop the pads played on an instrument as live notes in its track: the live notes
+    /// of before give way, the track's own notes stay.
+    private func mirror(_ instrument: Int) {
+        let i = ensureLane(for: instrument)
+        guard store[i].instrument == instrument else { return }
+        let p = pattern(ofLane: i), length = steps(lane: i, p)
+        let own = store[i].notes[p].filter { !$0.live }
+        let heard = heardNotes(instrument, length: length).filter { n in !own.contains { $0.note == n.note && $0.step == n.step } }
+        if !mirroring.contains(instrument) { pushUndo(); mirroring.insert(instrument) }
+        store[i].notes[p] = own + heard.map { var n = $0; n.live = true; return n }
+        publish()
+        app.pads.gridVersion += 1
+    }
+
+    /// Shows the last loop of latched drums over the drums' pattern.
+    private func mirrorDrums() {
+        let length = steps(edit), n = Sequencer.heardSteps
+        guard length <= n else { return }
+        let start = (heardAt / length) * length - length
+        var live: [Int: Set<Int>] = [:]
+        for k in 0..<length {
+            let bits = heardDrums[(((start + k) % n) + n) % n]
+            for pad in 0..<DrumMachine.padCount where bits & (UInt16(1) << UInt16(pad)) != 0 && drums.step(edit, pad, k) == 0 { live[pad, default: []].insert(k) }
+        }
+        liveDrums = live
+        app.pads.gridVersion += 1
+    }
+
+    /// Whether a track shows notes the pads are playing now.
+    func showsLive(_ instrument: Int) -> Bool { mirroring.contains(instrument) }
+
+    /// Hands the lanes' notes for the steps from `start` up to what was already scheduled, once more.
+    private func refill(from start: Int) {
+        guard lastStep >= start else { return }
+        let swing = Double(drums.swing)
+        for s in start...lastStep {
+            let beat = Double(s) * 0.25 + (s & 1 == 1 ? swing * 0.25 : 0)
+            for (i, lane) in store.enumerated() where lane.on ?? true {
+                let p = pattern(ofLane: i, atStep: s), length = steps(lane: i, p)
+                let index = ((s % length) + length) % length
+                for n in lane.notes[p] where n.step == index && !n.live {
+                    let e = engine(lane.instrument)
+                    if !e.isNoteActive(n.note) { e.schedule(note: n.note, velocity: n.vel, at: beat, length: Double(n.length) * 0.25 * 0.92) }
+                }
+            }
+        }
+    }
+
+    /// Whether an instrument has sounded anything in the last four bars.
+    func hasHeard(_ instrument: Int) -> Bool { heard[instrument]?.contains { $0.low != 0 || $0.high != 0 } ?? false }
+
+    /// Whether what an instrument sounds now comes from somewhere other than the sequencer and is not
+    /// shown in its track either: the sequencer is stopped, or the track is empty or switched off.
+    func soundsFromElsewhere(_ instrument: Int) -> Bool {
+        guard hasHeard(instrument), !mirroring.contains(instrument) else { return false }
+        guard running, let i = lane(for: instrument), store[i].on ?? true else { return true }
+        return store[i].notes[store[i].playing].isEmpty
+    }
+
+    /// What an instrument sounded over the last `length` steps, as notes from the step it starts on:
+    /// the last whole stretch of that length that ended on a line of its length, or the one ending now.
+    func heardNotes(_ instrument: Int, length: Int) -> [SeqNote] {
+        guard let ring = heard[instrument], length > 0, length <= Sequencer.heardSteps else { return [] }
+        let n = Sequencer.heardSteps
+        func bits(_ s: Int) -> (low: UInt64, high: UInt64) { ring[((s % n) + n) % n] }
+        func on(_ b: (low: UInt64, high: UInt64), _ note: Int) -> Bool { note < 64 ? (b.low >> UInt64(note)) & 1 == 1 : (b.high >> UInt64(note - 64)) & 1 == 1 }
+        func notes(from start: Int) -> [SeqNote] {
+            var out: [SeqNote] = []
+            for note in 0..<128 {
+                var began: Int?
+                for k in 0...length {
+                    let sounding = k < length && on(bits(start + k), note)
+                    if sounding, began == nil { began = k }
+                    if !sounding, let b = began { out.append(SeqNote(step: b, length: k - b, note: note)); began = nil }
+                }
+            }
+            return out.sorted { $0.step < $1.step }
+        }
+        let lastLine = (heardAt / length) * length
+        let whole = notes(from: lastLine - length)
+        return whole.isEmpty ? notes(from: heardAt - length + 1) : whole
+    }
+
+    /// TO SEQ: writes what an instrument sounded (from the keyboard, a file, an arpeggiator held by the
+    /// synth's own latch) into its track, in the pattern on screen for it, replacing what that pattern held.
+    @discardableResult
+    func writeHeard(_ instrument: Int) -> Int {
+        let i = ensureLane(for: instrument)
+        guard store[i].instrument == instrument else { return 0 }
+        let p = pattern(ofLane: i), length = steps(lane: i, p)
+        let notes = heardNotes(instrument, length: length)
+        guard !notes.isEmpty else { return 0 }
+        pushUndo()
+        store[i].notes[p] = notes
+        publish()
+        app.pads.gridVersion += 1
+        app.saveSoon()
+        return notes.count
+    }
+
     /// Called every frame: follows the audio thread and hands the coming notes to the synth.
     func tick() {
+        listen()
+        takeOverLatched()
         if playing != drums.pattern { playing = drums.pattern }
         if let q = queued, pending == nil, q == drums.pattern { queued = nil }
         guard running else {
@@ -962,7 +1178,7 @@ final class Sequencer {
                 let length = steps(lane: i, p)
                 let index = ((s % length) + length) % length
                 var target: Synth?
-                for n in lane.notes[p] where n.step == index && n.skip != s {
+                for n in lane.notes[p] where n.step == index && n.skip != s && !n.live {
                     if target == nil { target = engine(lane.instrument) }
                     target?.schedule(note: n.note, velocity: n.vel, at: beat, length: Double(n.length) * 0.25 * 0.92)
                 }
@@ -1002,8 +1218,10 @@ final class Sequencer {
             var s = SeqState()
             s.bars = bars
             s.drumsOn = drumsOn
-            s.notes = store[0].notes
-            s.lanes = store
+            // What the pads are holding right now is shown, not kept: it is kept once they let go of it.
+            let kept = store.map { lane -> SeqLane in var l = lane; l.notes = l.notes.map { $0.filter { !$0.live } }; return l }
+            s.notes = kept[0].notes
+            s.lanes = kept
             s.lane = lane
             s.edit = edit
             s.base = base

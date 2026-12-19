@@ -1019,6 +1019,17 @@ final class PadsModel {
         if !drumLatched.isEmpty { drumLatched = [] }
     }
 
+    // MARK: What the pads hold, for the sequencer
+
+    /// Whether the pads hold latched notes on an instrument: on the target in hand, or left on another.
+    func latched(instrument: Int) -> Bool {
+        if latch, playing.values.contains(where: { $0.instrument == instrument }) { return true }
+        return parked.values.contains { group in group.notes.values.contains { $0.instrument == instrument } }
+    }
+
+    /// Whether drums are latched (going on repeating with no hand on them).
+    var drumsLatched: Bool { !drumLatched.isEmpty }
+
     /// A control of an instrument changed under notes the pads hold on it: they are struck again so
     /// the change is heard at once. Groups that repeat strike again by themselves and are left alone.
     func restrike(instrument: Int) {

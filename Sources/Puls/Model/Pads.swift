@@ -61,7 +61,7 @@ final class PadsModel {
             case .stage: "Top row: scenes; below: saved snapshots. Press and the desk goes to that state"
             case .notes: "Each pad is a note, in key."
             case .split: "Top rows: notes or effects. Bottom rows: drums."
-            case .loops: "Empty pad: keeps the KEEPS FROM track's loop. Hold: plays it. Tap: switches to it."
+            case .loops: "Empty pad: keeps what KEEPS FROM plays now. Hold a full pad: it plays. LATCH: press on, press off."
             case .cue: ""
             }
         }
@@ -1008,6 +1008,8 @@ final class PadsModel {
 
     func setRunning(_ on: Bool) {
         running = on
+        // PLAY pressed: an ordinary run, whatever started it before.
+        app.seq.soloFromLoops = false
         // The sequencer runs; the drums follow it unless their own channel is switched off.
         app.mixer.seqRunning = on
         drums.running = on && app.seq.drumsOn

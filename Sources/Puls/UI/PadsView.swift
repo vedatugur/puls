@@ -63,7 +63,9 @@ struct PadsView: View {
                     .help(pads.mode.hint)
                 } else {
                     HStack(spacing: 3) {
-                        Text(pads.mode.hint).font(.system(size: 9, weight: .medium)).foregroundStyle(Theme.dim).lineLimit(1).minimumScaleFactor(0.6)
+                        // On LOOPS the line says for a moment what a press kept, or why it kept nothing.
+                        let note = pads.mode == .loops ? app.seq.loopNote : ""
+                        Text(note.isEmpty ? pads.mode.hint : note).font(.system(size: 9, weight: .medium)).foregroundStyle(note.isEmpty ? Theme.dim : Color.yellow).lineLimit(1).minimumScaleFactor(0.6)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         if pads.mode == .drum { GrooveSteps() }
                     }
@@ -1270,7 +1272,10 @@ struct PadCell: View {
                             Button(instrument.name) { seq.keepLoop(at: sound, track: .lane(seq.ensureLane(for: instrument.index))) }
                         }
                     }
-                    if seq.padLoops[sound] != nil { Button("Empty this pad") { seq.clearLoop(at: sound) } }
+                    if let loop = seq.padLoops[sound] {
+                        Button("Write it into " + (loop.instrument.flatMap { app.instrument($0)?.name } ?? "DRUMS") + "'s pattern for good") { seq.commitLoop(sound) }
+                        Button("Empty this pad") { seq.clearLoop(at: sound) }
+                    }
                 } else if face == .drum {
                     DrumSoundMenu(sound: sound)
                 } else if face == .notes {

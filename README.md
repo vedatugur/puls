@@ -239,13 +239,20 @@ target and can be bound to a button with MIDI LEARN. The block the pads are play
 **PADS PLAY THIS** on it.
 
 **LOOPS.** On the LOOPS face every pad keeps one track's loop, whatever the instrument: the drums' or any
-instrument's pattern, wearing that instrument's colour and its name ("BASS 2"). A press on an empty pad keeps
-the loop of the track shown in **KEEPS FROM** (the sequencer's page unless another is picked there), in the
-pattern it is on; right-click a pad to keep any track's loop on it, or to empty it. Holding a full pad plays its
-loop in that track's place from the next sixteenth, in its place in the bar (the sequencer starts if it stood
-still); letting go puts the track back as it was. A tap (shorter than 0.3 s), or a hold with **LATCH** on, makes
-the loop the track's pattern and leaves it there (UNDO takes it back). Two pads held together change two tracks.
-The loops are kept with the session.
+instrument's, wearing that instrument's colour and its name ("BASS 2").
+
+- **Keeping:** a press on an empty pad keeps what the **KEEPS FROM** track plays now: its pattern, what the pads
+  hold on it, or, when neither has anything, the last loop heard from it (a riff played on the pads or the
+  keyboard). A track that plays nothing is not kept, and the line under the keys says so. KEEPS FROM is the
+  sequencer's page unless another track is picked there; right-click a pad to keep any track's loop on it.
+- **Playing:** holding a full pad plays its loop in that track's place from the next sixteenth, in its place in
+  the bar; letting go puts the track back. With **LATCH** on, one press starts it and the next press stops it.
+  Two pads held together change two tracks. Nothing is written into a pattern by playing a pad.
+- **The sequencer:** if it stood still, a held loop plays alone (the drums and the other tracks stay silent) and
+  the sequencer stops again when the last loop ends. If it was running, the loop plays in its track's place
+  and the rest goes on.
+- **For good:** right-click a pad and "Write it into …'s pattern for good" puts the loop into the track's pattern
+  (UNDO takes it back); "Empty this pad" clears it. Loops are kept with the session.
 
 **The play keys** are large and show their value: LATCH, REPEAT, GATE, ARP. A press switches one; pressing and
 sliding up or down changes its value. **LATCH** keeps a note or an effect going after the pad is let go; press

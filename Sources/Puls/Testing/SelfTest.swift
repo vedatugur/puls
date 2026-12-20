@@ -662,9 +662,11 @@ enum SelfTest {
                 check("the drums do not push the rest of the mix down, and a chord is heard beside them", together.cut < 1.5 && gap < 14,
                       String(format: "limiter davulla %.1f dB kısıyor; akor %.1f dBFS, davul %.1f dBFS, fark %.1f dB", together.cut, 20 * log10(max(1e-6, alone.rms)), 20 * log10(max(1e-6, drumsAlone.rms)), gap))
             }
-            // The LOOPS pads. The drums' four-on-the-floor kept on pad 1, then pattern A changed to snares:
-            // held, pad 1 plays the kicks in A's place and the snares rest; let go, the snares are back and A
-            // is as it was; tapped, A becomes the kicks. An instrument's loop on pad 2 the same way.
+            // The LOOPS pads. The drums' four-on-the-floor kept on pad 1, then pattern A changed to snares.
+            // With the sequencer standing still, holding pad 1 plays the kicks alone and letting go stops it
+            // again; with LATCH a press starts it and a second press stops it; with the sequencer running it
+            // plays in A's place and A comes back. Nothing is written into A unless asked. An empty pad keeps
+            // what an instrument was heard playing; a silent track is not kept.
             do {
                 seq.state = SeqState()
                 app.pads.setRunning(false)
@@ -681,38 +683,56 @@ enum SelfTest {
                 var k0 = drums.hits[0], s0 = drums.hits[4]
                 seq.loopDown(0)
                 advance(beats: 4)
-                let heldPlays = drums.hits[0] - k0 == 4 && drums.hits[4] == s0 && seq.loopPlaying(0) && seq.running
-                seq.loopUp(0, heldFor: 2)
-                advance(beats: 0.6)
-                k0 = drums.hits[0]; s0 = drums.hits[4]
-                advance(beats: 4)
-                let back = drums.hits[0] == k0 && drums.hits[4] - s0 == 2 && seq.drum(0, 0) == 0 && seq.drum(4, 4) > 0 && !seq.loopPlaying(0)
-                seq.loopDown(0); seq.loopUp(0, heldFor: 0.1)
-                advance(beats: 0.6)
-                let tapped = seq.drum(0, 0) > 0 && seq.drum(0, 4) > 0 && seq.drum(4, 4) == 0
-                // An instrument: an A2 kept on pad 2, the lane changed to an E3; held, the A2 is heard.
-                seq.addNote(note: 45, step: 0, length: 2)
-                seq.keepLoop(at: 1, track: .lane(0))
-                seq.clearLane(); seq.addNote(note: 52, step: 0, length: 2)
-                advance(beats: (4 - mixer.transport.truncatingRemainder(dividingBy: 4)) - 0.4)
-                seq.loopDown(1)
-                var heardA = false, heardE = false
-                for _ in 0..<Int(4 * 60 / mixer.manualBPM * mixer.sr) / block {
-                    engine.tick(); seq.tick(); mixer.render(block, l, r, cueL: nil, cueR: nil)
-                    if mixer.synth.isNoteActive(45) { heardA = true }
-                    if mixer.synth.isNoteActive(52) { heardE = true }
-                }
-                seq.loopUp(1, heldFor: 2)
+                let alone = drums.hits[0] - k0 == 4 && drums.hits[4] == s0 && seq.loopPlaying(0) && seq.running
+                seq.loopUp(0)
                 advance(beats: 1)
-                let laneBack = heardA && !heardE && seq.notes(ofLane: 0).map(\.note) == [52]
-                // Kept with the session.
+                let stoppedAgain = !seq.running && !seq.loopPlaying(0) && seq.drum(0, 0) == 0 && seq.drum(4, 4) > 0
+                // LATCH: on with one press, off with the next.
+                app.pads.latch = true
+                seq.loopDown(0); seq.loopUp(0)
+                k0 = drums.hits[0]
+                advance(beats: 4)
+                let latched = seq.loopPlaying(0) && drums.hits[0] - k0 == 4
+                seq.loopDown(0); seq.loopUp(0)
+                let latchOff = !seq.loopPlaying(0) && !seq.running
+                app.pads.latch = false
+                // Running: the loop plays in A's place and A comes back; the sequencer goes on.
+                app.pads.setRunning(true)
+                advance(beats: (4 - mixer.transport.truncatingRemainder(dividingBy: 4)) - 0.1)
+                k0 = drums.hits[0]; s0 = drums.hits[4]
+                seq.loopDown(0)
+                advance(beats: 4)
+                let inPlace = drums.hits[0] - k0 == 4 && drums.hits[4] == s0
+                seq.loopUp(0)
+                advance(beats: 0.6)
+                s0 = drums.hits[4]
+                advance(beats: 4)
+                let back = drums.hits[4] - s0 == 2 && seq.running && seq.drum(0, 0) == 0
+                app.pads.setRunning(false)
+                // An instrument heard playing (here from outside the sequencer) is kept from what was heard.
+                mixer.synth.noteOn(57, velocity: 0.8)
+                advance(beats: 5)
+                seq.keepLoop(at: 1, track: .lane(seq.ensureLane(for: 0)))
+                mixer.synth.noteOff(57)
+                advance(beats: 1)
+                let heard = seq.padLoops[1]?.notes.contains { $0.note == 57 } == true
+                // A track that has played nothing is not kept, and the face says why.
+                var refused = false
+                if let quiet = app.addInstrument(name: "QUIET") {
+                    seq.keepLoop(at: 2, track: .lane(seq.ensureLane(for: quiet.index)))
+                    refused = seq.padLoops[2] == nil && seq.loopNote.contains("QUIET")
+                    app.removeInstrument(quiet.index)
+                }
+                // Written for good only when asked.
+                seq.commitLoop(0)
+                let committed = seq.drum(0, 0) > 0 && seq.drum(4, 4) == 0
                 let saved = seq.state
                 seq.state = SeqState()
                 seq.state = saved
-                let stays = seq.padLoops[0]?.name == "DRUMS 1" && seq.padLoops[1]?.notes.map(\.note) == [45]
-                check("the LOOPS pads keep a loop of any track, play it while held and keep it on a tap",
-                      kept && heldPlays && back && tapped && laneBack && stays,
-                      "saklandı \(kept), tutarken çaldı \(heldPlays), bırakınca döndü \(back), dokununca kaldı \(tapped), enstrüman \(laneBack) (A2 \(heardA), E3 \(heardE)), oturumda \(stays)")
+                let stays = seq.padLoops[0]?.name == "DRUMS 1" && seq.padLoops[1] != nil
+                check("the LOOPS pads: kept from what plays, played while held or latched, the drums silent otherwise, written only when asked",
+                      kept && alone && stoppedAgain && latched && latchOff && inPlace && back && heard && refused && committed && stays,
+                      "saklandı \(kept), dururken yalnız döngü \(alone), bırakınca durdu \(stoppedAgain), LATCH açık \(latched) kapalı \(latchOff), çalarken yerinde \(inPlace), geri döndü \(back), duyulandan saklandı \(heard), sessiz iz saklanmadı \(refused), istenince yazıldı \(committed), oturumda \(stays)")
                 app.pads.setRunning(false)
                 app.pads.latch = latchWas
                 seq.state = SeqState()

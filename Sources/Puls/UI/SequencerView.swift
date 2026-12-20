@@ -225,6 +225,7 @@ struct SequencerView: View {
             if drums {
                 // Whole grooves for the drums, the same menu as on the pads.
                 GrooveMenu().frame(maxWidth: 260)
+                LiveDrumsKeepKey()
                 Chip(text: "ALL PADS", on: seq.allPads) { seq.allPads.toggle() }.fixedSize()
                     .help("Off: the eight most used drums and any that have hits. On: all sixteen pads.")
             } else {
@@ -575,7 +576,7 @@ struct SequencerCanvas: View {
                             ctx.stroke(Path(roundedRect: r, cornerRadius: 2.5), with: .color(.white.opacity(0.85)), lineWidth: 1.5)
                         }
                     }
-                    ctx.draw(Text("LIVE · the drums the pads hold; they stay here when you let go").font(Theme.label(8.5)).foregroundStyle(Color.white.opacity(0.85)),
+                    ctx.draw(Text("LIVE · the drums the pads hold · ⤓ KEEP writes them in; turning the pads off clears them").font(Theme.label(8.5)).foregroundStyle(Color.white.opacity(0.85)),
                              at: CGPoint(x: size.width - 6, y: SeqLayout.rulerH / 2), anchor: .trailing)
                 }
                 for (row, pad) in l.pads.enumerated() {
@@ -609,7 +610,7 @@ struct SequencerCanvas: View {
                             .font(Theme.label(9)).foregroundStyle(Color.white.opacity(0.85)), at: CGPoint(x: left + 6, y: l.rollTop + 8), anchor: .leading)
                     }
                     if notes.contains(where: \.live) {
-                        ctx.draw(Text("LIVE · what the pads hold; it stays here and the sequencer plays it when you let go").font(Theme.label(8.5)).foregroundStyle(Color.white.opacity(0.85)),
+                        ctx.draw(Text("LIVE · what the pads hold · ⤓ KEEP writes it in; turning the pad off clears it").font(Theme.label(8.5)).foregroundStyle(Color.white.opacity(0.85)),
                                  at: CGPoint(x: size.width - 6, y: SeqLayout.rulerH / 2), anchor: .trailing)
                     }
                     for n in notes where n.live {
@@ -666,9 +667,27 @@ struct LiveCaptureKey: View {
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 0.25)) { _ in
-            if app.seq.soundsFromElsewhere(index) {
+            if app.seq.showsLive(index) {
+                Chip(text: "⤓ KEEP", tint: .yellow) { app.seq.keepLive(index) }.fixedSize()
+                    .help("Write what the pads are holding on this instrument into this pattern: the pads let go of it and the sequencer plays it from here. Without KEEP, turning the pad off silences it and clears it from here.")
+            } else if app.seq.soundsFromElsewhere(index) {
                 Chip(text: "⤓ TO SEQ", tint: Zone.synth.color) { app.seq.writeHeard(index) }.fixedSize()
                     .help("This instrument is playing from outside the sequencer (" + SeqAllView.source(app, index) + "). Write what it played in the last pattern's length into this pattern, so the sequencer plays it. UNDO takes it back.")
+            }
+        }
+        .fixedSize()
+    }
+}
+
+/// KEEP on the DRUMS page: shown while the pads hold latched drums, which the page draws as outlines.
+struct LiveDrumsKeepKey: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+            if !app.seq.liveDrums.isEmpty {
+                Chip(text: "⤓ KEEP", tint: .yellow) { app.seq.keepLiveDrums() }.fixedSize()
+                    .help("Write the drums the pads are holding into this pattern: the pads let go of them and the sequencer plays them. Without KEEP, turning the pads off silences them and clears them from here.")
             }
         }
         .fixedSize()
@@ -687,7 +706,7 @@ struct SeqAllView: View {
     /// Where an instrument's sound comes from when it is not the sequencer, in a few words.
     static func source(_ app: AppModel, _ index: Int) -> String {
         var from: [String] = []
-        if app.pads.latched(instrument: index) { from.append("held on the pads, going into the sequencer at the bar line") }
+        if app.pads.latched(instrument: index) { from.append("held on the pads") }
         if app.instrument(index)?.synth.arp.isOn == true { from.append("arpeggiator") }
         if from.isEmpty { from.append(app.engine.running ? "a code file or the keyboard" : "the keyboard or the pads") }
         return from.joined(separator: " · ")
@@ -737,9 +756,13 @@ struct SeqAllView: View {
         let x = (window.x - frame.minX) / (frame.width / size.width)
         let r = Int(y / (rowH + SeqAllView.spacing))
         guard r >= 0, r < rows.count else { return }
-        if case .instrument(let i) = rows[r], x > size.width - SeqAllView.captureW, seq.soundsFromElsewhere(i) {
-            seq.writeHeard(i)
-            return
+        if x > size.width - SeqAllView.captureW {
+            switch rows[r] {
+            case .instrument(let i) where seq.showsLive(i): seq.keepLive(i); return
+            case .instrument(let i) where seq.soundsFromElsewhere(i): seq.writeHeard(i); return
+            case .drums where !seq.liveDrums.isEmpty: seq.keepLiveDrums(); return
+            default: break
+            }
         }
         switch rows[r] {
         case .drums: seq.page = .drums
@@ -808,6 +831,13 @@ struct SeqAllCanvas: View {
     let app: AppModel
     let rowH: CGFloat
 
+    /// A key drawn at the right end of a row; a press there is taken by `SeqAllView.open`.
+    static func key(_ ctx: inout GraphicsContext, _ text: String, _ tint: Color, size: CGSize, y: CGFloat, rowH: CGFloat) {
+        let key = CGRect(x: size.width - SeqAllView.captureW + 4, y: y + rowH / 2 - 10, width: SeqAllView.captureW - 8, height: 20)
+        ctx.fill(Path(roundedRect: key, cornerRadius: 5), with: .color(tint))
+        ctx.draw(Text(text).font(Theme.label(9.5)).foregroundStyle(.black), at: CGPoint(x: key.midX, y: key.midY), anchor: .center)
+    }
+
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30)) { timeline in
             Canvas { ctx, size in
@@ -857,7 +887,8 @@ struct SeqAllCanvas: View {
                                     ctx.stroke(Path(r), with: .color(.white.opacity(0.85)), lineWidth: 1)
                                 }
                             }
-                            ctx.draw(Text("LIVE · held on the pads").font(Theme.label(8.5)).foregroundStyle(Color.white.opacity(0.85)), at: CGPoint(x: size.width - 6, y: y + 8), anchor: .trailing)
+                            ctx.draw(Text("LIVE · held on the pads").font(Theme.label(8.5)).foregroundStyle(Color.white.opacity(0.85)), at: CGPoint(x: size.width - SeqAllView.captureW - 4, y: y + 8), anchor: .trailing)
+                            SeqAllCanvas.key(&ctx, "⤓ KEEP", .yellow, size: size, y: y, rowH: rowH)
                         }
                         if !seq.drumsOn { ctx.fill(Path(roundedRect: box, cornerRadius: 4), with: .color(.black.opacity(0.45))) }
                         sounding = seq.playhead(.drums) != nil
@@ -880,9 +911,7 @@ struct SeqAllCanvas: View {
                             }
                             ctx.draw(Text("LIVE · " + SeqAllView.source(app, index) + " · not in the sequencer").font(Theme.label(8.5)).foregroundStyle(Color.white.opacity(0.85)),
                                      at: CGPoint(x: 8, y: y + 8), anchor: .leading)
-                            let key = CGRect(x: size.width - SeqAllView.captureW + 4, y: y + rowH / 2 - 10, width: SeqAllView.captureW - 8, height: 20)
-                            ctx.fill(Path(roundedRect: key, cornerRadius: 5), with: .color(Zone.synth.color))
-                            ctx.draw(Text("⤓ TO SEQ").font(Theme.label(9.5)).foregroundStyle(.black), at: CGPoint(x: key.midX, y: key.midY), anchor: .center)
+                            SeqAllCanvas.key(&ctx, "⤓ TO SEQ", Zone.synth.color, size: size, y: y, rowH: rowH)
                             break
                         }
                         guard let lane = seq.lane(for: index) else { break }
@@ -901,7 +930,8 @@ struct SeqAllCanvas: View {
                             }
                         }
                         if seq.showsLive(index) {
-                            ctx.draw(Text("LIVE · held on the pads; stays here when you let go").font(Theme.label(8.5)).foregroundStyle(Color.white.opacity(0.85)), at: CGPoint(x: size.width - 6, y: y + 8), anchor: .trailing)
+                            ctx.draw(Text("LIVE · held on the pads").font(Theme.label(8.5)).foregroundStyle(Color.white.opacity(0.85)), at: CGPoint(x: size.width - SeqAllView.captureW - 4, y: y + 8), anchor: .trailing)
+                            SeqAllCanvas.key(&ctx, "⤓ KEEP", .yellow, size: size, y: y, rowH: rowH)
                         }
                         if lane < seq.laneOn.count, !seq.laneOn[lane] { ctx.fill(Path(roundedRect: box, cornerRadius: 4), with: .color(.black.opacity(0.45))) }
                         sounding = seq.playhead(.lane(lane)) != nil

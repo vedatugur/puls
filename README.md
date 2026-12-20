@@ -186,6 +186,12 @@ for the drums and one for every instrument. Every track has its own four pattern
 - **The pads go with it.** The page and the pads move together: opening a page sends the pads there, and moving
   the pads to another target turns the page. On ALL the page stays where it is. **▶ SEQ** on the pads is the
   same key as the sequencer's **▶ PLAY**, and the pads' GROOVE menu is on the DRUMS page too.
+- **What the pads hold shows here.** Notes or drums held on the pads with LATCH go on playing from the pads
+  (their octave, REPEAT and ARP answer at once), and after a whole loop of the track the track shows them as
+  outlined LIVE notes, on its page and in ALL. Turning the pad off silences them and clears them from the track.
+  **⤓ KEEP** (on the page, and at the right end of the row in ALL) writes them into the track: the pads let go
+  and the sequencer plays them from there, starting if it stood still. What plays from elsewhere (the keyboard,
+  a file) shows as LIVE in ALL with **⤓ TO SEQ**, which writes the last loop of it into the track.
 - Click a cell to put a hit or a note there; click again to take it away. Drag a note to the right to lengthen it.
 - **Patterns.** **PATTERN A B C D** on a track's page changes that track alone. Pressed while playing, the track
   changes at the end of its own playing pattern and the others stay where they are (▶ marks the one playing,

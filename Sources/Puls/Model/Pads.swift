@@ -1051,6 +1051,24 @@ final class PadsModel {
     /// Whether drums are latched (going on repeating with no hand on them).
     var drumsLatched: Bool { !drumLatched.isEmpty }
 
+    /// Lets go of the notes the pads hold on an instrument (latched, or left on another target): the
+    /// sequencer has taken them over with KEEP.
+    func releaseLatched(instrument: Int) {
+        for (pad, held) in playing where held.instrument == instrument { endNotes(pad) }
+        for (key, group) in parked {
+            let mine = group.notes.filter { $0.value.instrument == instrument }
+            guard !mine.isEmpty else { continue }
+            for held in mine.values { for k in held.keys { app.instrument(instrument)?.synth.noteUp(key: k) } }
+            var left = group
+            for pad in mine.keys { left.notes[pad] = nil }
+            parked[key] = left.notes.isEmpty ? nil : left
+        }
+        gridVersion += 1
+    }
+
+    /// Lets go of the latched drums: the sequencer has taken them over with KEEP.
+    func releaseLatchedDrums() { clearDrumLatch(); gridVersion += 1 }
+
     /// A control of an instrument changed under notes the pads hold on it: they are struck again so
     /// the change is heard at once. Groups that repeat strike again by themselves and are left alone.
     func restrike(instrument: Int) {

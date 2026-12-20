@@ -987,11 +987,11 @@ final class Sequencer {
         heardAt = step
     }
 
-    /// What the pads hold latched is shown in the sequencer and stays there. While the pads hold it they
-    /// go on playing it (their octave, repeat and arpeggiator answer at once), and every time a whole
-    /// length of the track has been heard the track shows that loop as live notes (the drums' as live hits).
-    /// When the pads let go, the last loop stays in the track and the sequencer plays it from there,
-    /// starting if it was stopped.
+    /// What the pads hold latched is shown in the sequencer while they hold it. They go on playing it
+    /// (their octave, repeat and arpeggiator answer at once), and every time a whole length of the track
+    /// has been heard the track shows that loop as live notes (the drums' as live hits). When the pads let
+    /// go of it, it is gone from the track as well: turning a pad off silences it. KEEP (`keepLive`) is
+    /// what writes it into the track for the sequencer to play.
     private func takeOverLatched() {
         func due(_ key: Int, holding: Bool, length: Int) -> Bool {
             guard holding else { latchedSince[key] = nil; return false }
@@ -1011,12 +1011,9 @@ final class Sequencer {
             if !holding, mirroring.contains(i) {
                 mirroring.remove(i)
                 if let l = lane(for: i) {
-                    for p in 0..<DrumMachine.patternCount { for k in store[l].notes[p].indices { store[l].notes[p][k].live = false } }
-                    if !(store[l].on ?? true) { setLaneOn(l, true) }
+                    for p in 0..<DrumMachine.patternCount { store[l].notes[p].removeAll { $0.live } }
                     publish()
-                    app.saveSoon()
                 }
-                handed = true
             }
         }
         let drumsHolding = app.pads.drumsLatched
@@ -1025,18 +1022,38 @@ final class Sequencer {
             mirrorDrums()
         }
         if !drumsHolding, !liveDrums.isEmpty {
-            var undone = false
-            for (pad, steps) in liveDrums { for k in steps where drums.step(edit, pad, k) == 0 {
-                if !undone { pushUndo(); undone = true }
-                drums.setStep(edit, pad, k, 100)
-            } }
             liveDrums = [:]
-            if !drumsOn { setDrumsOn(true) }
             app.pads.gridVersion += 1
-            app.saveSoon()
-            handed = true
         }
-        guard handed else { return }
+        _ = handed
+    }
+
+    /// KEEP: what the pads hold on an instrument is written into its track, the pads let go of it, and the
+    /// sequencer plays it from there (starting if it stood still), in time with what the pads were playing.
+    func keepLive(_ instrument: Int) {
+        guard mirroring.contains(instrument), let l = lane(for: instrument) else { return }
+        mirroring.remove(instrument)
+        for p in 0..<DrumMachine.patternCount { for k in store[l].notes[p].indices { store[l].notes[p][k].live = false } }
+        if !(store[l].on ?? true) { setLaneOn(l, true) }
+        publish()
+        app.pads.releaseLatched(instrument: instrument)
+        handOver()
+        app.saveSoon()
+    }
+
+    /// KEEP on the drums: the hits the pads hold go into the drums' pattern, and the sequencer plays them.
+    func keepLiveDrums() {
+        guard !liveDrums.isEmpty else { return }
+        pushUndo()
+        for (pad, steps) in liveDrums { for k in steps where drums.step(edit, pad, k) == 0 { drums.setStep(edit, pad, k, 100) } }
+        liveDrums = [:]
+        if !drumsOn { setDrumsOn(true) }
+        app.pads.releaseLatchedDrums()
+        handOver()
+        app.saveSoon()
+    }
+
+    private func handOver() {
         if !running {
             app.pads.setRunning(true)
             // From this very step, in time with what the pads were playing.
@@ -1044,6 +1061,7 @@ final class Sequencer {
         } else {
             refill(from: heardAt + 1)
         }
+        app.pads.gridVersion += 1
     }
     @ObservationIgnored private var lastMirror: [Int: Int] = [:]
 

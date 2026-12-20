@@ -717,28 +717,31 @@ enum SelfTest {
                 app.pads.latch = latchWas
                 seq.state = SeqState()
             }
-            // What the pads hold goes into the sequencer. A note latched on an instrument, with the sequencer
-            // stopped: after a whole bar the instrument's track shows it as a live note while the pads go on
-            // playing it; when the pad lets go, the note stays in the track and the sequencer plays it from
-            // there. Drums latched with REPEAT: the same, over the drums' pattern.
+            // What the pads hold shows in the sequencer. A note latched on an instrument: after a whole bar its
+            // track shows it as a live note while the pads go on playing it. Turned off on the pad, it is gone
+            // from the track and silent. Latched again and kept with KEEP, it is in the track, the pads let go
+            // and the sequencer plays it. The drums the same, with REPEAT.
             seq.state = SeqState()
             app.pads.setRunning(false)
             if let other = app.addInstrument(name: "HOLD") {
                 let pads = app.pads
                 let latchWas = pads.latch, repeatWas = pads.repeatOn, rateWas = pads.repeatRate
+                func track() -> [SeqNote] { seq.lane(for: other.index).map { seq.notes(ofLane: $0) } ?? [] }
                 pads.go(to: .instrument(other.index))
                 pads.latch = true; pads.setRepeat(on: false)
                 pads.triggers[0].press(); pads.triggers[0].release()
-                let held = pads.latched(instrument: other.index)
                 advance(beats: 13)
-                let shown = seq.lane(for: other.index).map { seq.notes(ofLane: $0) } ?? []
-                let live = held && pads.latched(instrument: other.index) && !seq.running && shown.count == 1 && shown.first?.live == true && shown.first?.length == 16
-                pads.triggers[0].press(); pads.triggers[0].release()                // the pad lets go
+                let live = pads.latched(instrument: other.index) && track().count == 1 && track().first?.live == true && !seq.running
+                pads.triggers[0].press(); pads.triggers[0].release()                // the pad turned off
+                advance(beats: 2)
+                let off = track().isEmpty && !seq.running && !other.synth.engine.isNoteActive(other.synth.engine.activeLow == 0 ? 0 : 48) && other.synth.engine.activeLow == 0 && other.synth.engine.activeHigh == 0
+                pads.triggers[0].press(); pads.triggers[0].release()                // on again
+                advance(beats: 13)
+                seq.keepLive(other.index)
                 advance(beats: 1)
-                let kept = seq.lane(for: other.index).map { seq.notes(ofLane: $0) } ?? []
-                let handed = !pads.latched(instrument: other.index) && seq.running && kept.count == 1 && kept.first?.live == false
+                let kept = track().count == 1 && track().first?.live == false && !pads.latched(instrument: other.index) && seq.running
                 advance(beats: 4)
-                let sounding = other.synth.engine.isNoteActive(kept.first?.note ?? -1)
+                let sounding = other.synth.engine.isNoteActive(track().first?.note ?? -1)
                 // The drums: a kick latched with REPEAT four to the bar.
                 app.pads.setRunning(false)
                 seq.state = SeqState()
@@ -748,12 +751,17 @@ enum SelfTest {
                 let drum = pads.drumLatched.first ?? -1
                 advance(beats: 13)
                 let liveKicks = (seq.liveDrums[max(0, drum)] ?? []).sorted()
-                pads.triggers[0].press(); pads.triggers[0].release()                // let go of the kick
+                pads.triggers[0].press(); pads.triggers[0].release()                // turned off
+                advance(beats: 1)
+                let drumsOff = seq.liveDrums.isEmpty && (0..<16).allSatisfy { seq.drum(max(0, drum), $0) == 0 }
+                pads.triggers[0].press(); pads.triggers[0].release()                // on again
+                advance(beats: 13)
+                seq.keepLiveDrums()
                 advance(beats: 1)
                 let kicks = (0..<16).filter { seq.drum(max(0, drum), $0) > 0 }
-                let drumsTook = drum >= 0 && liveKicks == [0, 4, 8, 12] && !pads.drumsLatched && seq.running && kicks == [0, 4, 8, 12] && seq.liveDrums.isEmpty
-                check("what the pads hold goes into the sequencer", live && handed && sounding && drumsTook,
-                      "nota: tutarken izde canlı \(live), bırakınca izde kaldı \(handed) (\(kept.map { "\($0.step)+\($0.length)" })), sequencer'dan duyuluyor \(sounding); davul \(drum): tutarken \(liveKicks), bırakınca \(kicks), pad bıraktı \(!pads.drumsLatched)")
+                let drumsKept = drum >= 0 && liveKicks == [0, 4, 8, 12] && drumsOff && kicks == [0, 4, 8, 12] && !pads.drumsLatched && seq.running
+                check("what the pads hold shows in the sequencer; off silences it, KEEP writes it in", live && off && kept && sounding && drumsKept,
+                      "nota: tutarken canlı \(live), kapatınca gitti \(off), KEEP ile kaldı \(kept), sequencer'dan duyuluyor \(sounding); davul: tutarken \(liveKicks), kapatınca gitti \(drumsOff), KEEP ile \(kicks)")
                 app.pads.setRunning(false)
                 pads.latch = latchWas; pads.setRepeat(on: repeatWas, rate: rateWas)
                 seq.state = SeqState()

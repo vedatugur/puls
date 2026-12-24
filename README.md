@@ -18,10 +18,17 @@ visuals behind the controls.
 - [Code files and Claude](#code-files-and-claude)
 - [Plug-ins (Audio Unit and VST3)](#plug-ins-audio-unit-and-vst3)
 - [Tests](#tests)
+- [Making a release](#making-a-release)
 - [How moving parts are drawn](#how-moving-parts-are-drawn)
 - [License](#license)
 
 ## Running it
+
+**Ready to open:** take the newest zip from [Releases](https://github.com/vedatugur/puls/releases). It runs on Macs with
+Apple Silicon or Intel, with macOS 15 or later. Puls is not signed with a paid Apple developer account, so the
+first time macOS refuses to open it: go to **System Settings → Privacy & Security** and press **Open Anyway**.
+
+**From the source:**
 
 Needs macOS 15 or later and the Xcode command-line tools. No outside libraries are fetched: what the app
 uses from others is in `Vendor/`.
@@ -162,7 +169,8 @@ Sources/CVST3/             a plain C face for hosting VST3 plug-ins
 Sources/CSupport/          a few Objective-C helpers
 Tests/                     swift test, the small VST3 plug-ins the tests load, and the renders' fingerprint
 Resources/                 what goes into the app bundle: Info.plist and the icon
-scripts/                   build the app, run the tests, measure coverage, build the test plug-ins, make the icon
+.github/workflows/         build and try the app on every push, publish a release for a version tag
+scripts/                   build the app, package a release, run the tests, measure coverage, build the test plug-ins, make the icon
 Vendor/                    others' code, kept as it came: Ableton Link, asio, Steinberg's VST3 SDK
 docs/                      pictures, the logo and its drafts, and the plans
 ```
@@ -439,8 +447,9 @@ scripts/test.sh quick
 **Where the tests are.** Most of them live inside the app, in `Sources/Puls/Testing`, because they need what only
 the running app has: the real audio engine, the real window and its controls. `SelfTest.swift` runs with `Puls
 --selftest`, `UITest.swift` with `Puls --mute --uitest`. `Tests/PulsTests` holds the small `swift test` wrapper that
-runs the self-test inside XCTest. GitHub does not run them: there is no CI, so a commit on GitHub shows no test
-result; they run on this Mac.
+runs the self-test inside XCTest. On GitHub every push to
+main builds the app and runs all but the screen test and `swift test` on it, on an Apple Silicon and on an
+Intel Mac with macOS 15 (`.github/workflows/build.yml`).
 
 | Suite | What it tries | How it runs |
 |---|---|---|
@@ -501,6 +510,23 @@ The VST3 tests load three small plug-ins built from `Tests/VST3Fixtures`; withou
 
 ```bash
 ./scripts/build-vst3-fixture.sh
+```
+
+## Making a release
+
+Push a version tag on main:
+
+```bash
+git tag v0.1.0 && git push origin v0.1.0
+```
+
+GitHub then builds one app for both processors with that version in it, tries that same zip on an Apple Silicon and
+an Intel Mac, and only if both pass puts it on the Releases page with its checksum and the changes since the
+release before (from the `feat`, `fix` and `perf` commits). A tag such as `v0.2.0-beta.1` becomes a pre-release.
+The same zip can be made here, without publishing anything:
+
+```bash
+scripts/package.sh 0.1.0
 ```
 
 ## How moving parts are drawn

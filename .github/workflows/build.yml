@@ -1,0 +1,87 @@
+# Builds the app as it is given to others and tries it: on every push to main, on every pull request, and
+# for every release (release.yml calls it). The app is built once, for Apple Silicon and Intel, and that
+# same zip is then opened on a real Mac of each kind with the oldest macOS it promises to run on.
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        description: The version to put in the app, without the v
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type == 'branch' }}
+
+jobs:
+  app:
+    name: Build the app
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      VERSION: ${{ inputs.version || '0.0.0-dev' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the build number is the count of commits
+          persist-credentials: false
+      - name: Take the newest Xcode 27
+        run: |
+          xcode=$(ls -d /Applications/Xcode_27*.app | grep -v _Release_Candidate | sort -V | tail -1)
+          echo "DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
+          DEVELOPER_DIR="$xcode/Contents/Developer" xcodebuild -version
+      - name: Package
+        run: scripts/package.sh "$VERSION"
+      - name: Build the test plug-ins
+        run: scripts/build-vst3-fixture.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: puls
+          path: build/release/Puls-*.zip*
+          if-no-files-found: error
+          retention-days: 14
+      - name: Zip the test plug-ins
+        run: ditto -c -k build/vst3 build/vst3.zip # an artifact of loose files loses their permissions
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-plug-ins
+          path: build/vst3.zip
+          retention-days: 1
+
+  try:
+    name: Try it on ${{ matrix.mac }}
+    needs: app
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { mac: Apple Silicon, runner: macos-15 }
+          - { mac: Intel, runner: macos-15-intel }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: got
+          merge-multiple: true
+      - name: Unpack, checking the sum
+        run: |
+          (cd got && shasum -a 256 -c Puls-*.zip.sha256)
+          ditto -x -k got/Puls-*.zip got
+          ditto -x -k got/vst3.zip build/vst3
+          codesign --verify --strict got/Puls.app
+          sw_vers; uname -m
+      - name: Test
+        run: PULS_BIN="$PWD/got/Puls.app/Contents/MacOS/Puls" scripts/test.sh quick

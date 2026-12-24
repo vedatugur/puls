@@ -55,7 +55,7 @@ final class StageRenderer: NSObject, MTKViewDelegate {
     private var lastFlash = 0
     private var lastDrumFlash = 0
     private var lastBar = -1
-    private var half16 = [Float16](repeating: 0, count: 512)
+    private var half16 = [UInt16](repeating: 0, count: 512)
 
     static let uniformCount = 7 + 12 + 16 + 16 + 16
 
@@ -248,7 +248,14 @@ final class StageRenderer: NSObject, MTKViewDelegate {
 
     private func upload(_ values: [Float], to tex: MTLTexture?, count: Int) {
         guard let tex else { return }
-        for i in 0..<count { half16[i] = Float16(values[i]) }
+        // To half floats through Accelerate: Swift has no Float16 on an Intel Mac.
+        values.withUnsafeBytes { from in
+            half16.withUnsafeMutableBytes { to in
+                var a = vImage_Buffer(data: UnsafeMutableRawPointer(mutating: from.baseAddress!), height: 1, width: vImagePixelCount(count), rowBytes: count * 4)
+                var b = vImage_Buffer(data: to.baseAddress!, height: 1, width: vImagePixelCount(count), rowBytes: count * 2)
+                vImageConvert_PlanarFtoPlanar16F(&a, &b, 0)
+            }
+        }
         half16.withUnsafeBytes { raw in
             tex.replace(region: MTLRegionMake2D(0, 0, count, 1), mipmapLevel: 0, withBytes: raw.baseAddress!, bytesPerRow: count * 2)
         }
@@ -408,7 +415,11 @@ final class StageRenderer: NSObject, MTKViewDelegate {
         var out: [String] = []
         let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
         d.usage = [.renderTarget, .shaderRead]
+        #if arch(x86_64)
+        d.storageMode = .managed      // an Intel Mac's graphics card has memory of its own
+        #else
         d.storageMode = .shared
+        #endif
         guard let final = device.makeTexture(descriptor: d) else { return ["no texture"] }
         let bus = VisualBus.shared
         bus.windowSize = CGSize(width: width, height: height)
@@ -439,6 +450,9 @@ final class StageRenderer: NSObject, MTKViewDelegate {
                     rp.colorAttachments[0].storeAction = .store
                     composite(to: rp, format: .bgra8Unorm, aspect: Double(width) / Double(height), dim: 1, cmd)
                 }
+                #if arch(x86_64)
+                if fr == frames - 1, let blit = cmd.makeBlitCommandEncoder() { blit.synchronize(resource: final); blit.endEncoding() }
+                #endif
                 cmd.commit()
                 if fr == frames - 1 { cmd.waitUntilCompleted() }
                 _ = t

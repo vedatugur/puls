@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 DIR=build/vst3
 rm -rf $DIR
 mkdir -p $DIR/obj
-FLAGS=(-std=c++17 -arch arm64 -O1 -DRELEASE=1 -DNDEBUG -I Vendor/vst3 -Wno-everything -fvisibility=hidden)
+FLAGS=(-std=c++17 -arch arm64 -arch x86_64 -O1 -DRELEASE=1 -DNDEBUG -I Vendor/vst3 -Wno-everything -fvisibility=hidden)
 clang++ $FLAGS -c Tests/VST3Fixtures/sdk.cpp -o $DIR/obj/sdk.o
 clang++ $FLAGS -c Tests/VST3Fixtures/single.cpp -o $DIR/obj/single.o
 clang++ $FLAGS -c Tests/VST3Fixtures/fixture.cpp -o $DIR/obj/fixture.o
@@ -18,7 +18,7 @@ bundle() {  # name, objects…
   local name=$1; shift
   local out=$DIR/$name.vst3
   mkdir -p "$out/Contents/MacOS"
-  clang++ -arch arm64 -bundle $DIR/obj/sdk.o "$@" -framework CoreFoundation -framework Cocoa \
+  clang++ -arch arm64 -arch x86_64 -bundle $DIR/obj/sdk.o "$@" -framework CoreFoundation -framework Cocoa \
     -exported_symbols_list Vendor/vst3/public.sdk/source/main/macexport.exp -o "$out/Contents/MacOS/$name"
   cat > "$out/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

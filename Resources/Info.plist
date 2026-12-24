@@ -15,8 +15,8 @@
     <key>NSHighResolutionCapable</key><true/>
     <key>NSPrincipalClass</key><string>NSApplication</string>
     <key>NSLocalNetworkUsageDescription</key>
-	<string>Puls, LINK açıkken aynı ağdaki Ableton Link uygulamalarıyla tempo ve ölçü paylaşır.</string>
-	<key>NSMicrophoneUsageDescription</key><string>Puls, enstrümanını ya da mikrofonunu efektlerden geçirip çalmak için ses girişini kullanır.</string>
+	<string>With LINK on, Puls shares its tempo and bar with the Ableton Link apps on this network.</string>
+	<key>NSMicrophoneUsageDescription</key><string>Puls uses the sound input to play your instrument or microphone through its effects.</string>
     <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
 </dict>
 </plist>

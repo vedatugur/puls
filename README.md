@@ -449,7 +449,8 @@ the running app has: the real audio engine, the real window and its controls. `S
 --selftest`, `UITest.swift` with `Puls --mute --uitest`. `Tests/PulsTests` holds the small `swift test` wrapper that
 runs the self-test inside XCTest. On GitHub every push to
 main builds the app and runs all but the screen test and `swift test` on it, on an Apple Silicon and on an
-Intel Mac with macOS 15 (`.github/workflows/build.yml`).
+Intel Mac with macOS 15 (`.github/workflows/build.yml`). GitHub's Intel Mac is a virtual one that cannot
+draw a SwiftUI window, so there the sound, the renders, the stage and the tools are tried but the window is not.
 
 | Suite | What it tries | How it runs |
 |---|---|---|

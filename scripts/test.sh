@@ -35,8 +35,15 @@ echo "$(echo "$out" | grep -c '^PASS') checks passed"
 
 step "smoke"
 out=$(perl -e 'alarm 90; exec @ARGV' "$BIN" --smoke --mute 2>&1); code=$?
-echo "$out" | grep -E "^SMOKE" || echo "SMOKE FAILED: the app did not stay up (no SMOKE line; look in ~/Library/Logs/DiagnosticReports)"
-[ $code -eq 0 ] || failed=1
+if [ "$(sysctl -n kern.hv_vmm_present)" = 1 ] && [ "$(uname -m)" = x86_64 ] && echo "$out" | grep -q "MTLLoader sliceIDForDevice.*Target device architecture is nil"; then
+    # A virtual Intel Mac (GitHub's) has a stand-in for a graphics card that Apple's own drawing library
+    # under SwiftUI (RenderBox) does not know, and it stops any window it draws. Nothing of Puls is in it, and
+    # nothing about the window is learned: any other end still fails.
+    echo "SMOKE NOT TRIED: this virtual Intel Mac cannot draw a SwiftUI window"
+else
+    echo "$out" | grep -E "^SMOKE" || { echo "SMOKE FAILED: the app did not stay up; its last words:"; echo "$out" | tail -5; }
+    [ $code -eq 0 ] || failed=1
+fi
 
 step "renders"
 # The built-in show and tutorial, rendered offline, must come out sample for sample as they were last

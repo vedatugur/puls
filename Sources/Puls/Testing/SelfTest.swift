@@ -695,7 +695,41 @@ enum SelfTest {
                 let latched = seq.loopPlaying(0) && drums.hits[0] - k0 == 4
                 seq.loopDown(0); seq.loopUp(0)
                 let latchOff = !seq.loopPlaying(0) && !seq.running
+                // LATCH, from one loop to another of the same track and back: every press is heard at once. A loop
+                // held over a latched one (LATCH off again) gives way to it when let go, and one press ends that.
+                seq.keepLoop(at: 3, track: .drums)
+                let line = seq.ensureLane(for: 0), page = seq.page
+                for (pad, note) in [(4, 45), (5, 48)] {
+                    seq.selectLane(line); seq.clearNotes(); seq.addNote(note: note, step: 0, length: 2)
+                    seq.keepLoop(at: pad, track: .lane(line))
+                }
+                seq.clearNotes(); seq.page = page
+                app.pads.latch = true
+                func tap(_ pad: Int) { seq.loopDown(pad); seq.loopUp(pad); advance(beats: 0.5) }
+                var there: [Bool] = []
+                for (one, two) in [(0, 3), (4, 5)] {
+                    tap(one); tap(two); there.append(seq.loopPlaying(two) && !seq.loopPlaying(one))
+                    tap(one); there.append(seq.loopPlaying(one) && !seq.loopPlaying(two))
+                    app.pads.latch = false
+                    seq.loopDown(two); advance(beats: 0.5); there.append(seq.loopPlaying(two))
+                    seq.loopUp(two); advance(beats: 0.5); there.append(seq.loopPlaying(one) && seq.running)
+                    tap(one); there.append(!seq.loopPlaying(one) && !seq.running)
+                    app.pads.latch = true
+                }
+                check("LATCH on the LOOPS pads: from one loop to another and back with one press each", there.allSatisfy { $0 }, "\(there)")
                 app.pads.latch = false
+                // A note that lasts the whole bar is heard from the moment its pad goes down, not from the next
+                // bar on, and ends when the pad is let go.
+                seq.selectLane(line); seq.clearNotes(); seq.addNote(note: 52, step: 0, length: 16)
+                seq.keepLoop(at: 5, track: .lane(line)); seq.clearNotes(); seq.page = page
+                app.pads.setRunning(true)
+                advance(beats: 5.4 - mixer.transport.truncatingRemainder(dividingBy: 4))
+                seq.loopDown(5); advance(beats: 0.4)
+                let late = mixer.synth.isNoteActive(52)
+                seq.loopUp(5); advance(beats: 0.4)
+                check("a long note on a LOOPS pad is heard at once, whenever the pad is pressed", late && !mixer.synth.isNoteActive(52), "basınca \(late), bırakınca sustu \(!mixer.synth.isNoteActive(52))")
+                app.pads.setRunning(false)
+                for pad in 3...5 { seq.clearLoop(at: pad) }
                 // Running: the loop plays in A's place and A comes back; the sequencer goes on.
                 app.pads.setRunning(true)
                 advance(beats: (4 - mixer.transport.truncatingRemainder(dividingBy: 4)) - 0.1)
@@ -2006,6 +2040,90 @@ enum SelfTest {
                   "eklendi ve gönderildi: \(made), kendi düğmesi: \(knob), nota çaldı: \(played), out'un fader'ı ve davulun yönü: \(fader)")
         }
 
+        // Kits of the performer's own: kept by name, gone back to (their own sound file too, at once the second
+        // time), only one drum changed at a time, kept with the session, a ready-made kit's name never taken.
+        do {
+            let app = AppModel.shared, pads = app.pads
+            let was = (pads.setup, pads.variants, pads.samplePaths)
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent("puls-kit-\(ProcessInfo.processInfo.processIdentifier).wav")
+            if let format = AVAudioFormat(standardFormatWithSampleRate: app.mixer.sr, channels: 2), let tone = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4800), let ch = tone.floatChannelData {
+                tone.frameLength = 4800
+                for i in 0..<4800 { ch[0][i] = sinf(Float(i) * 0.05) * 0.5; ch[1][i] = ch[0][i] }
+                try? AVAudioFile(forWriting: file, settings: format.settings).write(from: tone)
+            }
+            func settle(_ done: () -> Bool) { let end = Date().addingTimeInterval(5); while !done(), Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) } }
+            pads.setKit(0)
+            pads.setVariant(0, 3, audition: false)
+            let oneOnly = pads.variants[0] == 3 && pads.variants.dropFirst().elementsEqual(DrumKit.kits[0].pads.dropFirst())
+            let one = pads.keepKit("Kit 1")
+            pads.setVariant(0, 1, audition: false); pads.setVariant(4, 5, audition: false)
+            pads.load(file, on: 7)
+            settle { pads.samplePaths[7] == file.path }
+            let two = pads.keepKit("Kit 2")
+            let named = pads.kitName == "Kit 2"
+            pads.useKit(pads.myKits[0])
+            let first = pads.variants[0] == 3 && pads.variants[4] == DrumKit.kits[0].pads[4] && pads.samplePaths[7].isEmpty && pads.kitName == "Kit 1"
+            pads.useKit(pads.myKits[1])
+            let second = pads.variants[0] == 1 && pads.variants[4] == 5 && pads.samplePaths[7] == file.path && !pads.custom[7].isEmpty
+            let guarded = pads.keepKit("hard") == "hard (mine)" && pads.keepKit("  ") == nil && pads.myKits.count == 3
+            let saved = try? JSONDecoder().decode(PadsModel.Setup.self, from: JSONEncoder().encode(pads.setup))
+            pads.deleteKit("Kit 1")
+            let gone = pads.myKits.map(\.name) == ["Kit 2", "hard (mine)"]
+            if let saved { pads.setup = saved }
+            let back = pads.myKits.map(\.name) == ["Kit 1", "Kit 2", "hard (mine)"]
+            check("kits of one's own: kept, changed between, saved, deleted", one == "Kit 1" && two == "Kit 2" && oneOnly && named && first && second && guarded && gone && back,
+                  "tek ses \(oneOnly), adı \(named), birinci \(first), ikinci \(second), korunan ad \(guarded), silindi \(gone), oturumda \(back)")
+            for pad in 0..<DrumMachine.padCount where was.2[pad].isEmpty && !pads.samplePaths[pad].isEmpty { pads.resetSound(pad) }
+            pads.variants = was.1; pads.setup = was.0
+            try? FileManager.default.removeItem(at: file)
+        }
+
+        // The synthwave tutorial borrows the desk: played through (in a debug build only its first bars, then
+        // stopped), it says no error, keeps loops of its own, and leaves the session exactly as it was.
+        do {
+            let app = AppModel.shared, engine = app.engine
+            engine.stopAll()
+            app.seq.state = SeqState()
+            app.seq.setDrum(0, 0, 100); app.seq.setDrum(4, 4, 90)
+            app.seq.keepLoop(at: 2, track: .drums)
+            _ = app.pads.keepKit("Night 1")
+            app.pads.setVariant(0, 2, audition: false)
+            app.setManualBPM(97)
+            app.strips[0].fader.set(0.37)
+            func now() -> Data? { let e = JSONEncoder(); e.outputFormatting = .sortedKeys; return try? e.encode(app.sessionNow()) }
+            let before = now(), lines = engine.console.count
+            engine.run(DefaultScripts.nightDrive, name: DefaultScripts.nightDriveName, onTheBar: false)
+            var most = 0, held = false
+            #if DEBUG
+            let last = 36.0
+            #else
+            let last = 400.0
+            #endif
+            for _ in 0..<200_000 where engine.isRunning(DefaultScripts.nightDriveName) {
+                engine.tick(); app.seq.tick(); app.snapshots.tick(transport: app.mixer.transport)
+                app.mixer.render(block, l, r, cueL: nil, cueR: nil)
+                most = max(most, app.seq.padLoops.compactMap { $0 }.count)
+                held = held || app.engine.holdsDesk
+                if engine.beat(of: DefaultScripts.nightDriveName) > last { break }
+            }
+            let through = !engine.isRunning(DefaultScripts.nightDriveName)
+            engine.stop(DefaultScripts.nightDriveName)
+            let errors = engine.console.suffix(max(0, engine.console.count - lines)).filter { $0.hasPrefix("✕") || $0.hasPrefix("?") }
+            let after = now()
+            #if DEBUG
+            let whole = most >= 1
+            #else
+            let whole = through && most == 12
+            #endif
+            var differs: [String] = []
+            if before != after, let a = before.flatMap({ try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }), let b = after.flatMap({ try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }) {
+                differs = a.keys.filter { !((a[$0] as? NSObject)?.isEqual(b[$0]) ?? false) }.sorted()
+            }
+            check("the synthwave tutorial plays through and gives the desk back as it was", whole && held && errors.isEmpty && before == after,
+                  "sonuna kadar \(through), en çok \(most) döngü, hata: \(errors.joined(separator: " | ")), değişen: \(differs.joined(separator: ", "))")
+            app.seq.state = SeqState(); app.pads.deleteKit("Night 1"); app.pads.setKit(0); app.strips[0].fader.set(app.strips[0].fader.def)
+        }
+
         // Shows and tutorials: a file says which it is, the built-in ones are found, the one that is run is the
         // one that plays and lights its own chip, Captions off draws no caption without changing what is said
         // or when, and a tutorial takes away again what it added to the desk.
@@ -2017,7 +2135,7 @@ enum SelfTest {
             let tagged = ScriptKind.of(name: "benim", source: "// my piece\n// @show\nbpm(120);") == .show
                 && ScriptKind.of(name: "tur", source: "//@Tutorial\n") == .tutorial
                 && ScriptKind.of(name: "katman", source: "bpm(120); // @show is not a heading here\n") == nil
-            check("show ve öğretici dosyaları bulunur", shows == [DefaultScripts.showName, DefaultScripts.psyName] && tutorials == [DefaultScripts.tutorialName, DefaultScripts.blocksTourName] && tagged,
+            check("show ve öğretici dosyaları bulunur", shows == [DefaultScripts.showName, DefaultScripts.psyName] && tutorials == [DefaultScripts.tutorialName, DefaultScripts.blocksTourName, DefaultScripts.nightDriveName] && tagged,
                   "show: \(shows.joined(separator: ", ")); öğretici: \(tutorials.joined(separator: ", ")); başlık satırı okunur: \(tagged)")
 
             let was = (app.tutor.guiding, app.tutor.captions, app.tutor.pointers)

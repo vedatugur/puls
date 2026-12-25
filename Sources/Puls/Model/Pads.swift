@@ -159,6 +159,7 @@ final class PadsModel {
         var grooveNames: [String] = []
         var kitInstrument: Int?
         var kitSound = ""
+        var kits: [OwnKit] = []
         var snaps: [String: [Snap?]] = [:]
         var memory: [String: Memory] = [:]
         var notes: [Int] = [], chords: [Int] = [], noteLevels: [Float] = [], drumLevels: [Float] = [], tints: [Int] = []
@@ -169,7 +170,7 @@ final class PadsModel {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             func get<T: Decodable>(_ key: CodingKeys, _ fallback: T) -> T { (try? c.decodeIfPresent(T.self, forKey: key)) ?? fallback }
             splitFX = get(.splitFX, false); latch = get(.latch, false); follow = get(.follow, false); drumsShown = get(.drumsShown, false); gate = get(.gate, 0.5)
-            drumForce = get(.drumForce, 1); noteForce = get(.noteForce, 1); memory = get(.memory, [:]); pattern = get(.pattern, 0); off = get(.off, []); grooves = get(.grooves, []); grooveNames = get(.grooveNames, []); kitInstrument = try? c.decodeIfPresent(Int.self, forKey: .kitInstrument); kitSound = get(.kitSound, ""); snaps = get(.snaps, [:])
+            drumForce = get(.drumForce, 1); noteForce = get(.noteForce, 1); memory = get(.memory, [:]); pattern = get(.pattern, 0); off = get(.off, []); grooves = get(.grooves, []); grooveNames = get(.grooveNames, []); kitInstrument = try? c.decodeIfPresent(Int.self, forKey: .kitInstrument); kitSound = get(.kitSound, ""); snaps = get(.snaps, [:]); kits = get(.kits, [])
             notes = get(.notes, []); chords = get(.chords, []); noteLevels = get(.noteLevels, []); drumLevels = get(.drumLevels, []); tints = get(.tints, [])
         }
     }
@@ -178,7 +179,7 @@ final class PadsModel {
     var setup: Setup {
         get {
             var s = Setup()
-            s.splitFX = splitFX; s.latch = latch; s.follow = followBar; s.drumsShown = drumsShown; s.gate = noteGate; s.drumForce = drumForce; s.noteForce = noteForce; s.memory = memory; s.pattern = notePattern; s.off = drumOff; s.grooves = myGrooves; s.grooveNames = grooveNames; s.kitInstrument = kitInstrument; s.kitSound = kitSound; s.snaps = snaps
+            s.splitFX = splitFX; s.latch = latch; s.follow = followBar; s.drumsShown = drumsShown; s.gate = noteGate; s.drumForce = drumForce; s.noteForce = noteForce; s.memory = memory; s.pattern = notePattern; s.off = drumOff; s.grooves = myGrooves; s.grooveNames = grooveNames; s.kitInstrument = kitInstrument; s.kitSound = kitSound; s.snaps = snaps; s.kits = myKits
             s.notes = padNote; s.chords = padChord; s.noteLevels = noteLevel; s.drumLevels = drumLevel; s.tints = drumTint
             return s
         }
@@ -187,6 +188,7 @@ final class PadsModel {
             drumForce = min(1, max(0.2, newValue.drumForce)); noteForce = min(1, max(0.2, newValue.noteForce)); memory = newValue.memory; notePattern = min(PadsModel.patterns.count, max(0, newValue.pattern))
             if newValue.off.count == 16 { drumOff = newValue.off }
             myGrooves = newValue.grooves; snaps = newValue.snaps
+            myKits = newValue.kits.filter { $0.variants.count == DrumMachine.padCount && $0.samples.count == DrumMachine.padCount }
             if newValue.grooveNames.count == DrumMachine.patternCount { grooveNames = newValue.grooveNames }
             // The kit's instrument is there only if the session put it back.
             if let i = newValue.kitInstrument, app.instrument(i) != nil { kitSound = newValue.kitSound; kitInstrument = i }
@@ -1117,6 +1119,10 @@ final class PadsModel {
     /// Replaces a pad's sound with an audio file (the first ten seconds of it).
     func load(_ url: URL, on pad: Int) {
         let rate = app.mixer.sr
+        loading[pad] += 1
+        let turn = loading[pad]
+        // A sound read before is put on at once, so a change of kit in the middle of a beat is heard on the next hit.
+        if let ready = read[url.path], ready.sampleRate == rate { put(ready, url, on: pad); return }
         DispatchQueue.global(qos: .userInitiated).async {
             guard let track = try? TrackLoader.load(url: url, sampleRate: rate) else { return }
             let frames = min(track.frames, Int(rate * 10))
@@ -1124,15 +1130,28 @@ final class PadsModel {
             memcpy(cut.l, track.l, frames * 4)
             memcpy(cut.r, track.r, frames * 4)
             DispatchQueue.main.async {
-                self.drums.setSound(pad, cut)
-                self.samplePaths[pad] = url.path
-                self.custom[pad] = String(url.deletingPathExtension().lastPathComponent.prefix(10)).uppercased()
-                self.app.saveSoon()
+                self.read[url.path] = cut
+                // The pad was given something else while this one was being read.
+                if self.loading[pad] == turn { self.put(cut, url, on: pad) }
             }
         }
     }
 
+    /// The sounds of the performer's own read since the app started, by their file, and how many times each
+    /// pad was given a sound (only the last one counts).
+    @ObservationIgnored private var read: [String: TrackBuffer] = [:]
+    @ObservationIgnored private var loading = [Int](repeating: 0, count: DrumMachine.padCount)
+
+    private func put(_ sound: TrackBuffer, _ url: URL, on pad: Int) {
+        drums.setSound(pad, sound)
+        samplePaths[pad] = url.path
+        custom[pad] = String(url.deletingPathExtension().lastPathComponent.prefix(10)).uppercased()
+        kitVersion += 1
+        app.saveSoon()
+    }
+
     func resetSound(_ pad: Int) {
+        loading[pad] += 1
         drums.setSound(pad, nil)
         samplePaths[pad] = ""
         custom[pad] = ""
@@ -1155,7 +1174,112 @@ final class PadsModel {
 
     /// The kit the pads make up right now, or nil when the performer mixed their own.
     var kit: Int? { DrumKit.kits.firstIndex { $0.pads == drums.variants } }
-    var kitName: String { kitInstrument != nil ? kitSound : (kit.map { DrumKit.kits[$0].name } ?? "Your own mix") }
+    var kitName: String { myKit?.name ?? (kitInstrument != nil ? kitSound : (kit.map { DrumKit.kits[$0].name } ?? "Your own mix")) }
+
+    // MARK: The performer's own kits
+
+    /// A kit kept by name: the character of each drum, the performer's own sounds (by their file), and the
+    /// real kit that played, if one did.
+    struct OwnKit: Codable, Equatable { var name: String; var variants: [Int]; var samples: [String]; var sound = "" }
+    var myKits: [OwnKit] = []
+
+    /// The kept kit the drums are exactly on now.
+    var myKit: OwnKit? {
+        let now = kitNow("")
+        return myKits.first { $0.variants == now.variants && $0.samples == now.samples && $0.sound == now.sound }
+    }
+    private func kitNow(_ name: String) -> OwnKit { OwnKit(name: name, variants: drums.variants, samples: samplePaths, sound: kitInstrument != nil ? kitSound : "") }
+
+    /// Keeps the drums' sounds as they are now under a name; the same name again is written over. Answers the
+    /// name it was kept under (a ready-made kit's name is never taken).
+    @discardableResult
+    func keepKit(_ name: String) -> String? {
+        var clean = name.trimmingCharacters(in: .whitespaces)
+        guard !clean.isEmpty else { return nil }
+        if DrumKit.kits.contains(where: { $0.name.lowercased() == clean.lowercased() }) { clean += " (mine)" }
+        let made = kitNow(clean)
+        if let i = myKits.firstIndex(where: { $0.name.lowercased() == clean.lowercased() }) { myKits[i] = made } else { myKits.append(made) }
+        kitVersion += 1
+        app.saveSoon()
+        return clean
+    }
+
+    func deleteKit(_ name: String) {
+        myKits.removeAll { $0.name == name }
+        kitVersion += 1
+        app.saveSoon()
+    }
+
+    /// Puts the drums on a kept kit. Only the drums that differ change, so the beat goes on under it.
+    func useKit(_ kept: OwnKit) {
+        if kept.sound.isEmpty { useBuiltInKit() } else if kitInstrument == nil || kitSound != kept.sound { useRealKit(kept.sound) }
+        for pad in 0..<DrumMachine.padCount {
+            let file = kept.samples[pad]
+            // A file that is gone leaves the drum on its character.
+            let there = !file.isEmpty && FileManager.default.fileExists(atPath: file)
+            let had = !samplePaths[pad].isEmpty
+            if drums.variants[pad] != kept.variants[pad] { drums.setVariant(pad, kept.variants[pad], install: !had && !there) }
+            if there { if samplePaths[pad] != file { load(URL(fileURLWithPath: file), on: pad) } } else if had { resetSound(pad) }
+        }
+        kitVersion += 1
+        app.saveSoon()
+    }
+
+    // MARK: Lending the pads to a file
+
+    /// Everything of the pads, the sequencer and the tempo, to put back after a file borrowed them.
+    struct Lent {
+        var setup: Setup, seq: SeqState, mode: Mode, notes: (Int, Int, Int), repeats: (Bool, Int), kit: OwnKit, kitInstrument: Int?
+        var page: Sequencer.Page, keepFrom: Int??, open: Bool, bpm: Double, surface: Snapshot, last: String
+        var block: (page: Int, drums: Bool, keys: Int)
+    }
+
+    /// Takes note of how everything stands and clears the pads for a file: no loops, Puls's own Classic kit.
+    func lend() -> Lent {
+        setRunning(false)
+        app.seq.endLoops()
+        let lent = Lent(setup: setup, seq: app.seq.state, mode: mode, notes: (noteTarget, noteRoot, noteScale), repeats: (repeatOn, repeatRate), kit: kitNow(""), kitInstrument: kitInstrument,
+                        page: app.seq.page, keepFrom: app.seq.keepFrom, open: app.seq.open, bpm: app.manualBPM, surface: app.snapshots.capture(), last: app.snapshots.last,
+                        block: (app.synthPage, app.drumsInFront, app.keys))
+        releaseAll()
+        clearDrumLatch()
+        latch = false
+        drumOff = [Bool](repeating: false, count: 16)
+        kitInstrument = nil
+        useKit(OwnKit(name: "", variants: DrumKit.kits[0].pads, samples: [String](repeating: "", count: DrumMachine.padCount)))
+        app.seq.state = SeqState()
+        app.seq.keepFrom = nil
+        return lent
+    }
+
+    /// Puts it all back.
+    func giveBack(_ lent: Lent) {
+        setRunning(false)
+        app.seq.endLoops()
+        releaseAll()
+        mode = lent.mode
+        noteTarget = lent.notes.0; noteRoot = lent.notes.1; noteScale = lent.notes.2
+        app.seq.state = lent.seq
+        app.seq.page = lent.page
+        app.seq.keepFrom = lent.keepFrom
+        app.seq.open = lent.open
+        var kit = lent.kit
+        kit.sound = ""
+        useKit(kit)
+        kitSound = lent.setup.kitSound
+        kitInstrument = lent.kitInstrument
+        mode = lent.mode
+        setRepeat(on: lent.repeats.0, rate: lent.repeats.1)
+        setup = lent.setup
+        app.setManualBPM(lent.bpm)
+        app.snapshots.apply(lent.surface, beats: 0)
+        app.snapshots.last = lent.last
+        app.synthPage = lent.block.page
+        app.drumsInFront = lent.block.drums
+        app.setKeys(lent.block.keys)
+        kitVersion += 1
+        gridVersion += 1
+    }
 
     // MARK: A real kit: sampled drums in a plug-in
 

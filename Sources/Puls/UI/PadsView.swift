@@ -444,7 +444,7 @@ struct PadPlayRow: View {
         HStack(spacing: 4) {
             if pads.mode == .loops {
                 PlayKey(title: "LATCH", value: pads.latch ? "keeps" : "off", on: pads.latch) { pads.latch.toggle(); app.saveSoon() }.spot("pads.latch")
-                    .help("On: a held loop stays when you let go of its pad, as a tap does. Off: it plays only while held.")
+                    .help("On: a loop stays when you let go of its pad, until you press it again or press another loop of the same track. Off: it plays only while held, and a loop that stays on comes back after it.")
                 // Where an empty pad keeps from: the drums or an instrument (the track is made if it has none).
                 let sources: [Int?] = [nil] + app.instruments.map { Optional($0.index) }
                 let names = sources.map { $0.flatMap { app.instrument($0)?.name } ?? "DRUMS" }
@@ -908,14 +908,39 @@ struct DrumsBlock: View {
     /// Shown in the instrument block's place because the pads are on the drums: a key takes it back to the synth.
     var inFront = false
 
+    /// Asks for a name and keeps the drums' sounds as they are now.
+    private func keepKit() {
+        let alert = NSAlert()
+        alert.messageText = "Keep this kit"
+        alert.informativeText = "All sixteen drum sounds as they are now are kept under this name, your own sounds too. The same name again is written over."
+        let name = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+        name.placeholderString = "Name, e.g. Kit 1"
+        name.stringValue = app.pads.myKit?.name ?? ""
+        alert.accessoryView = name
+        alert.addButton(withTitle: "Keep")
+        alert.addButton(withTitle: "Cancel")
+        alert.window.initialFirstResponder = name
+        if alert.runModal() == .alertFirstButtonReturn { app.pads.keepKit(name.stringValue) }
+    }
+
     var body: some View {
         let pads = app.pads
         let _ = pads.kitVersion
         let onPads = pads.mode == .drum || pads.mode == .split
         Panel("DRUMS", .pads, trailing: AnyView(HStack(spacing: 6) {
             Menu {
+                let mine = pads.myKit?.name
+                Button("Keep this kit as…") { keepKit() }
+                if !pads.myKits.isEmpty {
+                    Text("Your kits")
+                    ForEach(pads.myKits, id: \.name) { kept in
+                        Button((kept.name == mine ? "✓ " : "   ") + kept.name) { pads.useKit(kept) }
+                    }
+                    Menu("Delete a kit of yours") { ForEach(pads.myKits, id: \.name) { kept in Button(kept.name) { pads.deleteKit(kept.name) } } }
+                }
+                Divider()
                 ForEach(DrumKit.kits.indices, id: \.self) { i in
-                    Button((pads.kitInstrument == nil && pads.kit == i ? "✓ " : "   ") + DrumKit.kits[i].name + "  —  " + DrumKit.kits[i].hint) { pads.useBuiltInKit(); pads.setKit(i) }
+                    Button((mine == nil && pads.kitInstrument == nil && pads.kit == i ? "✓ " : "   ") + DrumKit.kits[i].name + "  —  " + DrumKit.kits[i].hint) { pads.useBuiltInKit(); pads.setKit(i) }
                 }
                 Divider()
                 // Sampled kits: a saved sound (a kit loaded in a plug-in) plays the drums instead of Puls's own.
@@ -927,7 +952,7 @@ struct DrumsBlock: View {
                 }
             } label: { MenuChip(text: "KIT: " + pads.kitName.uppercased()) }
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().spot("drums.kit")
-                .help("Replace all the drum sounds with a ready-made kit. Sounds you loaded yourself stay.")
+                .help("Change all the drum sounds at once: a kit you kept, or a ready-made one (sounds you loaded yourself stay under those). Keep this kit as… saves the sixteen sounds as they are now.")
             OutPicker(out: app.routes[Mixer.routeDrums]) { app.setRoute(Mixer.routeDrums, to: $0) }
             if inFront {
                 Chip(text: "SYNTH ▸") { app.drumsInFront = false }.fixedSize().frame(height: 16).spot("drums.back")

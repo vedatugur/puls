@@ -14,6 +14,7 @@ enum DefaultScripts {
         (psyName, psy),
         (tutorialName, tutorial),
         (blocksTourName, blocksTour),
+        (nightDriveName, nightDrive),
         ("example-pattern", patternExample),
         ("example-snapshots", snapshotExample),
     ]
@@ -956,6 +957,225 @@ enum DefaultScripts {
     """#
 
     static let blocksTourName = "tutorial-blocks"
+    static let nightDriveName = "tutorial-synthwave"
+
+    /// A synthwave piece on what the pads keep: rhythms, chords, presets and kits.
+    static let nightDrive = #"""
+    // NIGHT DRIVE: a synthwave piece that teaches the pads as it plays. Three minutes, 100 BPM, A minor.
+    // @tutorial
+    //
+    // What it shows: several rhythms of one part kept on pads, a song played chord by chord from pads, presets,
+    // and changing only the kick or only the snare while the beat goes on.
+    // It borrows the desk: your pads, loops, patterns, kit, knobs and tempo all come back when it ends.
+
+    desk.borrow();
+    deck('A').pause(); deck('B').pause();
+    bpm(100);
+    const loops = seq.loops, bar = n => n * 4;
+    const chapter = (b, name) => at(bar(b), () => title(name));
+    const cap = (b, text, on, bars = 3) => at(bar(b), () => say(text, on ? { on, for: bars * 4 } : { for: bars * 4 }));
+    // What has to be in place on the first beat of a bar is done just before it.
+    const before = (b, fn) => at(Math.max(0, bar(b) - 0.45), fn);
+    const soon = (b, fn) => at(Math.max(0, bar(b) - 0.1), fn);
+
+    // THE SOUNDS: four instruments of the piece's own, each on a channel with its effects.
+    const keys = inst('KEYS NIGHT'), bass = inst('BASS NIGHT'), arp = inst('ARP NIGHT'), lead = inst('LEAD NIGHT');
+    keys.to('WIDE NIGHT'); arp.to('WIDE NIGHT'); bass.to('LOW NIGHT'); lead.to('TOP NIGHT');
+    const wide = out('WIDE NIGHT'), low = out('LOW NIGHT'), top = out('TOP NIGHT');
+    for (const i of [keys, bass, arp, lead]) { i.arp(false); i.latch(false); }
+    // Two saws a little apart, slow to open: the brass and string machines of the eighties.
+    keys.patch({ mix: 0.5, detune: 0.24, sub: 0.15, unison: 0.5, spread: 0.8, reso: 0.12, env: 0.22, key: 0.4,
+      fa: 0.35, fd: 0.6, fs: 0.6, fr: 0.5, aa: 0.28, ad: 0.6, as: 0.85, ar: 0.5, lfoRate: 0.35, lfoCut: 0.06 }, ['saw', 'saw']);
+    bass.patch({ mix: 0.35, detune: 0.12, sub: 0.55, reso: 0.3, env: 0.42, key: 0.3,
+      fa: 0, fd: 0.38, fs: 0.12, fr: 0.2, aa: 0, ad: 0.45, as: 0.6, ar: 0.16 }, ['saw', 'sqr']);
+    arp.patch({ mix: 0.3, detune: 0.1, sub: 0, reso: 0.35, env: 0.5, key: 0.5,
+      fa: 0, fd: 0.36, fs: 0.05, fr: 0.25, aa: 0, ad: 0.4, as: 0.15, ar: 0.3 }, ['sqr', 'saw']);
+    lead.patch({ mix: 0.45, detune: 0.18, sub: 0.1, reso: 0.2, env: 0.3, key: 0.5, glide: 0.22,
+      fa: 0.08, fd: 0.55, fs: 0.55, fr: 0.4, aa: 0.08, ad: 0.5, as: 0.8, ar: 0.4, lfoRate: 0.76, lfoPitch: 0.05 }, ['saw', 'sqr']);
+    keys.set('cutoff', 0.38); keys.set('volume', 1.15);
+    bass.set('cutoff', 0.45); bass.set('volume', 1.3);
+    arp.set('cutoff', 0.46); arp.set('volume', 0.7);
+    lead.set('cutoff', 0.6); lead.set('volume', 1.9);
+
+    for (const ch of ['a', 'b', 'synth', 'input', 'pad', 'WIDE NIGHT', 'LOW NIGHT', 'TOP NIGHT']) for (const u of [1, 2, 3, 4]) fx(u).assign(ch, false);
+    fx(1).assign('WIDE NIGHT', true); fx(2).assign('LOW NIGHT', true); fx(3).assign('TOP NIGHT', true); fx(4).assign('pad', true);
+    fx(1).slot(1, { type: 'chorus', amount: 0.45, param: 0.3, on: true });
+    fx(1).slot(2, { type: 'reverb', amount: 0.32, param: 0.75, on: true });
+    fx(1).slot(3, { type: 'duck', amount: 0.4, param: 0.4, on: true });
+    fx(2).slot(1, { type: 'drive', amount: 0.15, param: 0.4, on: true });
+    fx(2).slot(2, { type: 'duck', amount: 0.35, param: 0.25, on: true });
+    fx(2).slot(3, { type: 'filter', amount: 0.5, param: 0.3, on: false });
+    fx(3).slot(1, { type: 'chorus', amount: 0.3, param: 0.3, on: true });
+    fx(3).slot(2, { type: 'delay', amount: 0.34, param: 0.44, on: true });
+    fx(3).slot(3, { type: 'reverb', amount: 0.35, param: 0.8, on: true });
+    fx(4).slot(1, { type: 'comp', amount: 0.35, param: 0.5, on: true });
+    fx(4).slot(2, { type: 'reverb', amount: 0.16, param: 0.45, on: true });
+    fx(4).slot(3, { type: 'filter', amount: 0.5, param: 0.3, on: false });
+    for (const u of [1, 2, 3, 4]) { fx(u).mix(1); fx(u).power(true); }
+    for (const k of ['gain', 'hi', 'mid', 'lo', 'filter']) set('mixer.pad.' + k, 0.5);
+    set('mixer.pad.hi', 0.62);
+    const FADERS = { wide: 0.8, low: 0.72, top: 0.62, drums: 0.6 };
+    wide.set('fader', FADERS.wide); low.set('fader', 0); top.set('fader', FADERS.top); set('mixer.pad.fader', FADERS.drums);
+    arp.set('volume', 0);
+    set('mixer.xfader', 0.5);
+
+    // THE NOTES. One entry is a sixteenth: "_" holds the note before it, "~" is silence.
+    const held = chord => chord + ' _'.repeat(15);
+    const CHORDS = ['a2,e3,a3,c4,e4', 'f2,f3,a3,c4,e4', 'c3,g3,c4,e4,g4', 'g2,g3,b3,d4,g4'];      // Am  Fmaj7  C  G
+    const ROOTS = ['a1', 'f1', 'c2', 'g1'];
+    const up = note => note[0] + (Number(note[1]) + 1);
+    const SONG = CHORDS.map(held).join(' ');
+    // Two ways to play the same bass: straight eighths, and sixteenths that jump the octave.
+    const EIGHTHS = ROOTS.map(r => (r + ' ~ ').repeat(8)).join('');
+    const ROLLING = ROOTS.map(r => `${r} ~ ${r} ${r} ${up(r)} ~ ${r} ${r} `.repeat(2)).join('');
+    const ARPS = [['a3', 'c4', 'e4', 'a4'], ['a3', 'c4', 'f4', 'a4'], ['g3', 'c4', 'e4', 'g4'], ['g3', 'b3', 'd4', 'g4']]
+      .map(c => [0, 1, 2, 3, 2, 1, 2, 3, 0, 1, 2, 3, 2, 3, 2, 1].map(i => c[i]).join(' ')).join(' ');
+    const MELODY = 'e5 _ _ _ _ _ d5 _ c5 _ _ _ a4 _ _ _  c5 _ _ _ _ _ a4 _ f4 _ _ _ a4 _ c5 _  '
+      + 'g4 _ _ _ _ _ c5 _ e5 _ _ _ d5 _ c5 _  d5 _ _ _ _ _ _ _ b4 _ _ _ g4 _ b4 _';
+    const ANSWER = 'a5 _ _ _ g5 _ e5 _ _ _ d5 _ e5 _ _ _  f5 _ _ _ e5 _ c5 _ _ _ a4 _ c5 _ _ _  '
+      + 'e5 _ _ _ g5 _ e5 _ _ _ d5 _ c5 _ _ _  d5 _ _ _ _ _ _ _ _ _ _ _ _ _ ~ ~';
+    // Four rhythms of one drum part.
+    const RHYTHM = {
+      steady: { kick: 'x...x...x...x...', snare: '....X.......X...', hat: '..x...x...x...x.' },
+      half: { kick: 'X.....x...x.....', snare: '........X.......', hat: 'x.x.x.x.x.x.x.x.', shaker: '...x...x...x...x' },
+      racing: { kick: 'x...x...x...x...', snare: '....X.......X..x', clap: '....x.......x...', hat: 'xxx.xxx.xxx.xxx.', oh: '..x...x...x...x.' },
+      fill: { kick: 'x.......x.......', snare: 'X.x.X.x.........', tom1: '........X.xx....', tom2: '............X.xx' },
+    };
+    const play = r => { drums.clear(); for (const sound in r) drums.steps(sound, r[sound]); };
+    const face = mode => { seq.show(false); drums.mode(mode); };
+
+    keys.line(SONG); bass.line(EIGHTHS); arp.line(ARPS);
+    drums.clear();
+    for (const m of ['hue', 'warp', 'zoom', 'density', 'glow', 'speed', 'trails', 'strobe']) reset('stage.' + m);
+    scene('NEON');
+    face('loops');
+    seq.run(true);
+
+    function tidy() {
+      for (const i of [keys, bass, arp, lead]) i.allOff();
+      snapshot.delete('night-soft'); snapshot.delete('night-bright');
+      desk.undo();
+      title('');
+    }
+    onStop(tidy);
+
+    // INTRO, bars 1 to 4: the chords, opening slowly.
+    chapter(0, 'Night Drive');
+    cap(0.1, "A synthwave piece that shows what the pads can keep. Your own pads, loops, kit and knobs come back when it ends.", null, 3.6);
+    ramp(keys.id('cutoff'), 0, bar(4), 0.28, 0.52);
+
+    // 1 · RHYTHMS, bars 5 to 20: one drum part, four rhythms, a pad for each.
+    chapter(4, '1 · One part, many rhythms');
+    before(4, () => { play(RHYTHM.steady); seq.page('drums'); seq.show(true); });
+    cap(4, "A first rhythm for the drums, written in the sequencer: kick on every beat, snare on two and four.", 'seq.drums', 2.4);
+    before(6.5, () => face('loops'));
+    at(bar(7), () => loops.keep(1, 'DRUMS'));
+    cap(7, "The LOOPS face. A press on an empty pad keeps what the drums play now. The first rhythm is on this pad.", 'pad.1', 2.9);
+    ramp(low.id('fader'), bar(7), bar(8), 0, FADERS.low);
+    before(10, () => play(RHYTHM.half));
+    at(bar(11), () => loops.keep(2, 'DRUMS'));
+    cap(10, "Change the rhythm and keep it on the next pad: the same drums at half pace.", 'pad.2', 1.9);
+    before(12, () => play(RHYTHM.racing));
+    at(bar(12.5), () => loops.keep(3, 'DRUMS'));
+    cap(12, "A third one, racing.", 'pad.3', 1.3);
+    before(13.5, () => play(RHYTHM.fill));
+    at(bar(13.9), () => loops.keep(4, 'DRUMS'));
+    cap(13.4, "And a fill, for the end of a line.", 'pad.4', 1.2);
+    soon(14, () => { loops.latch(true); loops.hold(1); });
+    cap(14.6, "With LATCH on, a tap changes the rhythm and it stays. One tap each: steady, half, racing.", 'pads.latch', 3.2);
+    soon(16, () => { loops.release(1); loops.hold(2); });
+    soon(18, () => { loops.release(2); loops.hold(3); loops.release(3); loops.latch(false); });
+    cap(18, "With LATCH off, a pad plays only while you hold it. I hold the fill, let go, and the rhythm comes back.", 'pad.4', 2.8);
+    soon(19, () => loops.hold(4));
+    soon(20, () => loops.release(4));
+
+    // 2 · CHORDS, bars 21 to 34.
+    chapter(20, '2 · Chord by chord');
+    CHORDS.forEach((chord, i) => {
+      before(20 + i, () => keys.line(held(chord)));
+      at(bar(20 + i) + 2, () => loops.keep(5 + i, 'KEYS NIGHT'));
+    });
+    cap(21, "Now a synth. I play one chord at a time and keep each on a pad of its own: A minor, F, C, G.", 'pad.6', 2.9);
+    before(24, () => keys.line(''));
+    const chordPads = (from, order) => order.forEach((pad, i) => soon(from + i, () => {
+      loops.hold(pad);
+      for (let p = 5; p <= 8; p++) if (p !== pad) loops.release(p);
+    }));
+    chordPads(24, [5, 6, 7, 8]);
+    cap(24, "The synth's own track is empty now. I hold the chord pads one after another: the pads are the song.", 'pads', 3.8);
+    ramp(low.id('fader'), bar(27.5), bar(28), FADERS.low, 0);
+    soon(28, () => { loops.hold(3); loops.hold(2); });
+    chordPads(28, [6, 8, 5, 7]);
+    cap(28, "Another order is another song: F, G, A minor, C. The bass rests here, it knows only the first order.", 'pads', 3.8);
+    ramp(low.id('fader'), bar(31.5), bar(32), 0, FADERS.low);
+    before(32, () => { keys.line(SONG); play(RHYTHM.steady); });
+    soon(32, () => { for (let p = 5; p <= 8; p++) loops.release(p); loops.release(2); });
+    at(bar(33), () => loops.keep(9, 'KEYS NIGHT'));
+    cap(32, "Four bars fit on one pad too: this one keeps the whole progression.", 'pad.9', 2.2);
+
+    // 3 · PRESETS, bars 35 to 42.
+    chapter(34.5, '3 · Presets');
+    at(bar(34.5), () => { snapshot.save('night-soft'); drums.mode('stage'); });
+    cap(34.5, "The STAGE face keeps snapshots: every knob, fader and effect. This is the soft one.", 'pads', 2.4);
+    at(bar(35.5), () => {
+      // The bright one is made without being heard: set, kept, and the soft one put back at once.
+      keys.set('cutoff', 0.66); arp.set('volume', 1.1); wide.set('hi', 0.56); set('stage.glow', 0.75);
+      snapshot.save('night-bright');
+      recall('night-soft', { over: 0 });
+    });
+    at(bar(37), () => recall('night-bright', { over: 8 }));
+    cap(37, "A press on another one, and every knob travels there in time with the music.", 'pads', 2.6);
+    at(bar(39.8), () => seq.page('KEYS NIGHT'));
+    cap(39.9, "On an instrument, 1 2 3 4 keep moments: the notes you hold and how they are played. Press an empty one to keep, a full one to go back.", 'pads.snaps', 3.6);
+
+    // 4 · THE KIT, bars 45 to 56: one sound at a time, then whole kits.
+    chapter(44, '4 · Only the kick, only the snare');
+    at(bar(43.8), () => seq.page('drums'));
+    soon(44, () => drums.sound('kick', 'Hard'));
+    cap(44, "The beat goes on and only the kick changes. Right-click its pad and pick another character.", 'pad.1', 2.4);
+    soon(46.5, () => drums.sound('snare', 'Metallic'));
+    cap(46.5, "Only the snare. A sound file of your own can be dropped on a pad the same way.", 'pad.5', 2.3);
+    soon(49, () => { drums.sound('hat', 'Bright'); drums.sound('tom1', 'Deep'); drums.sound('tom2', 'Deep'); drums.keepKit('Night 1'); });
+    cap(49, "I like this mix, so I keep it: KIT, then Keep this kit as… It is called Night 1.", 'drums.kit', 2.4);
+    soon(51.5, () => {
+      drums.sound('kick', 'Short'); drums.sound('snare', 'Hand'); drums.sound('hat', 'Metallic'); drums.sound('clap', 'Short');
+      drums.keepKit('Night 2');
+    });
+    cap(51.5, "A second kit, Night 2: drier, smaller. Kits change in the middle of a beat, the rhythm does not notice.", 'drums.kit', 2.6);
+    soon(54, () => drums.kit('Night 1'));
+    soon(55, () => drums.kit('Night 2'));
+    soon(56, () => drums.kit('Night 1'));
+
+    // 5 · ALL TOGETHER, bars 57 to 76.
+    chapter(56, '5 · Night drive');
+    at(bar(56), () => face('loops'));
+    before(56, () => lead.line(MELODY));
+    at(bar(56.5), () => loops.keep(10, 'BASS NIGHT'));
+    cap(56.2, "Everything together. The lead joins, and the bass gets a second rhythm of its own.", 'pads', 3);
+    before(60, () => { lead.line(ANSWER); bass.line(ROLLING); play(RHYTHM.racing); });
+    at(bar(61), () => { loops.keep(11, 'BASS NIGHT'); loops.keep(13, 'LEAD NIGHT'); });
+    ramp(bass.id('cutoff'), bar(56), bar(64), 0.45, 0.54);
+    ramp('stage.speed', bar(56), bar(64), get('stage.speed'), 0.7);
+    soon(63, () => loops.hold(4));
+    soon(64, () => { loops.release(4); drums.hit('crash', { at: bar(64) }); drums.kit('Night 2'); });
+    before(64, () => lead.line(MELODY));
+    cap(64, "Rhythms, chords, bass lines and melodies: sixteen pads, and any of them can be the next bar.", 'pads', 3.4);
+    soon(67, () => loops.hold(4));
+    soon(68, () => { loops.release(4); drums.kit('Night 1'); drums.hit('crash', { at: bar(68) }); });
+    before(68, () => lead.line(ANSWER));
+    soon(71, () => loops.hold(4));
+
+    // OUT, bars 73 to 77: the drums stop, the chords fade.
+    before(72, () => { lead.line(''); bass.line(''); drums.clear(); });
+    soon(72, () => { loops.release(4); drums.hit('crash', { at: bar(72) }); });
+    ramp(arp.id('volume'), bar(72), bar(75), 1.1, 0);
+    ramp(keys.id('cutoff'), bar(72), bar(76), 0.66, 0.25);
+    ramp(wide.id('fader'), bar(73.5), bar(76), FADERS.wide, 0);
+    cap(72.2, "That was all pads. Yours come back now: keep a rhythm on one and start.", 'pads', 3.6);
+    at(bar(76.5), () => { tidy(); done(); });
+
+    clock.reset();
+    """#
 
     /// A short second tutorial: the blocks on the surface, instruments and outs.
     static let blocksTour = #"""

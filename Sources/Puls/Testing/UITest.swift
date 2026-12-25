@@ -23,6 +23,13 @@ enum UITest {
         }
         let app = AppModel.shared
         let height = window.contentView!.bounds.height
+        // Another app taking the front in the middle of the run is said in the log, with its name: letters typed
+        // and some presses do not reach a window that is not the active one.
+        for (note, word) in [(NSApplication.didResignActiveNotification, "öndeki uygulama değişti"), (NSApplication.didBecomeActiveNotification, "Puls yeniden önde")] {
+            NotificationCenter.default.addObserver(forName: note, object: nil, queue: .main) { _ in
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { print("INFO  \(word): \(NSWorkspace.shared.frontmostApplication?.localizedName ?? "?")") }
+            }
+        }
 
         func location(_ p: CGPoint) -> NSPoint { NSPoint(x: p.x, y: height - p.y) }
         func send(_ type: NSEvent.EventType, _ p: CGPoint, clicks: Int = 1) {
@@ -49,6 +56,13 @@ enum UITest {
         /// The same place, to a hundredth of a point: two sums of the same shares can differ in their last digit.
         func near(_ a: CGRect, _ b: CGRect) -> Bool {
             abs(a.minX - b.minX) < 0.01 && abs(a.minY - b.minY) < 0.01 && abs(a.width - b.width) < 0.01 && abs(a.height - b.height) < 0.01
+        }
+        /// Puls in front again, when another app or a question of macOS (may Puls open this folder?) took the
+        /// front since: what is typed, and the press on a keyboard, reach only the active app.
+        func front() {
+            guard CommandLine.arguments.contains("--front") else { return }
+            steps.append { if !NSApp.isActive { NSApp.activate(ignoringOtherApps: true) } }
+            waitUntil(seconds: 20) { NSApp.isActive }
         }
         func click(_ p: CGPoint, then: @escaping () -> Void) {
             steps.append { send(.leftMouseDown, p) }
@@ -483,8 +497,9 @@ enum UITest {
         // A second instrument and a second input, added by hand: each gets a block of its own on the
         // surface with its own controls; playing the second keyboard hands it the computer keys;
         // removed, their blocks and controls are gone.
+        let keysFrom = steps.count
         do {
-            var before = 0, blocks = 0
+            var before = 0, blocks = 0, pressed = ""
             steps.append {
                 before = Registry.shared.params.values.filter { $0.frame.width > 0 }.count
                 blocks = app.layout.frames.count
@@ -504,11 +519,18 @@ enum UITest {
             // A press on the second instrument's keyboard block plays it and takes the computer keys. The
             // blocks that were just opened glide into place first: the press waits until they are still.
             settle("synth2.cutoff")
+            front()
+            steps.append {
+                guard let f = app.layout.frames[.keys(of: 1)] else { return }
+                let p = location(CGPoint(x: f.midX * scale, y: (f.maxY - 14) * scale))
+                pressed = window.contentView?.hitTest(p).map { "\(type(of: $0)) \(NSStringFromRect($0.convert($0.bounds, to: nil)))" } ?? "boş"
+                pressed += " @\(Int(p.x)),\(Int(p.y))"
+            }
             steps.append { if let f = app.layout.frames[.keys(of: 1)] { send(.leftMouseDown, CGPoint(x: f.midX * scale, y: (f.maxY - 14) * scale)) } }
             waitUntil(seconds: 2) { app.keys == 1 }
             steps.append {
                 let sounding = app.mixer.instrument(1)?.engine.watchActive == true || app.keys == 1
-                check("ikinci klavye çalınınca tuşlar ona geçer", app.keys == 1 && sounding, "tuşlar \(app.keysInstrument.name) üzerinde")
+                check("ikinci klavye çalınınca tuşlar ona geçer", app.keys == 1 && sounding, "tuşlar \(app.keysInstrument.name) üzerinde; blok \(app.layout.frames[.keys(of: 1)].map { "\(Int($0.minX)),\(Int($0.minY)) \(Int($0.width))×\(Int($0.height))" } ?? "yok"), uygulama önde: \(NSApp.isActive), pencere: \(NSApp.keyWindow === window), basılan yer: \(pressed)")
                 if let f = app.layout.frames[.keys(of: 1)] { send(.leftMouseUp, CGPoint(x: f.midX * scale, y: (f.maxY - 14) * scale)) }
                 app.removeInstrument(1); app.removeInput(1)
             }
@@ -521,6 +543,7 @@ enum UITest {
             }
             for _ in 0..<10 { steps.append {} }
         }
+        let keysTo = steps.count
 
         // Two keyboards open side by side, and in ARRANGE a block is carried by its middle.
         do {
@@ -1753,7 +1776,7 @@ enum UITest {
         steps.append {
             let shows = app.scripts.list(.show), tutorials = app.scripts.list(.tutorial)
             check("show ve öğretici listeleri bulunur", shows.first == DefaultScripts.showName && shows.contains(DefaultScripts.psyName)
-                  && tutorials.first == DefaultScripts.tutorialName && tutorials.contains(DefaultScripts.blocksTourName) && !tutorials.contains("example-pattern"),
+                  && tutorials.first == DefaultScripts.tutorialName && tutorials.contains(DefaultScripts.blocksTourName) && tutorials.contains(DefaultScripts.nightDriveName) && !tutorials.contains("example-pattern"),
                   "show: \(shows.joined(separator: ", ")); öğretici: \(tutorials.joined(separator: ", "))")
             let menus = ["top.play", "top.stage", "top.addBlock", "top.drawer", "top.logo"].map { Spots.shared.frames[$0] ?? .zero }
             // The three menus stand left to right after the name, none on top of another, and the bar has room to spare.
@@ -2045,6 +2068,131 @@ enum UITest {
                                      : "yanıt vermeyen: \(missed.joined(separator: ", ")); açılanlar: \(rows.keys.sorted().joined(separator: ", "))")
             }
         }
+        // The KIT menu by hand, with the beat going: keep this kit (the window that asks for a name, its Cancel
+        // too), go back to a kept one, delete one, take a ready-made one. A row is chosen once the menu has shut,
+        // because "Keep this kit as…" opens a window that waits. --slow-menus leaves both open to be looked at.
+        let kitFrom = steps.count
+        do {
+            let pads = app.pads
+            let was = (pads.setup, pads.variants, pads.mode, app.drumsInFront)
+            let slow = CommandLine.arguments.contains("--slow-menus") ? 1.8 : 0.15
+            var rows: [String] = [], wanted: [String] = [], opened = false, waiting = false, done = false
+            var typed = "", finish = "", asked = "", filled = "", hands = 0.0
+            var watch: NSObjectProtocol?
+            var driver: Timer?
+            func key(_ text: String, _ code: UInt16, in w: NSWindow) {
+                for type in [NSEvent.EventType.keyDown, .keyUp] {
+                    if let e = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil,
+                                                characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code) { NSApp.postEvent(e, atStart: false) }
+                }
+            }
+            func field(_ v: NSView?) -> NSTextField? {
+                if let f = v as? NSTextField, f.isEditable { return f }
+                return v?.subviews.lazy.compactMap { field($0) }.first
+            }
+            func buttons(_ v: NSView?) -> [NSButton] { (v as? NSButton).map { [$0] } ?? (v?.subviews.flatMap { buttons($0) } ?? []) }
+            /// What a hand does in the window that asks: types, looks, presses a button (or Return).
+            func hand() {
+                guard let w = NSApp.modalWindow else { hands = 0; return }
+                hands += 0.05
+                let at = { (t: Double) in abs(hands - t) < 0.02 }
+                if at(0.4) { if !NSApp.isActive || NSApp.keyWindow !== w { print("INFO  ad penceresi açık ama Puls önde değil: \(NSApp.isActive), \(NSApp.keyWindow === w)") }; asked = field(w.contentView)?.stringValue ?? "(alan yok)"; for c in typed { key(String(c), 0, in: w) } }
+                if at(0.8) { filled = field(w.contentView)?.stringValue ?? "" }
+                if at(0.8 + slow) {
+                    if finish == "Return" { key("\r", 36, in: w) } else if let b = buttons(w.contentView).first(where: { $0.title == finish }) {
+                        let p = b.convert(NSPoint(x: b.bounds.midX, y: b.bounds.midY), to: nil)
+                        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                            if let e = NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil,
+                                                          eventNumber: 0, clickCount: 1, pressure: 1) { NSApp.postEvent(e, atStart: false) }
+                        }
+                    }
+                }
+                // Nothing answered: the window is not left standing in the way of the rest of the test.
+                if hands > 6 + slow { NSApp.abortModal(); w.orderOut(nil) }
+            }
+            func choose(_ path: [String], type text: String = "", then button: String = "") {
+                front()
+                steps.append { rows = []; wanted = path; typed = text; finish = button; opened = false; done = false; asked = ""; filled = "" }
+                func press() {
+                    guard !opened, let f = Spots.shared.frames["drums.kit"] else { return }
+                    waiting = true
+                    for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                        number += 1
+                        if let e = NSEvent.mouseEvent(with: type, location: location(CGPoint(x: f.midX, y: f.midY)), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                      windowNumber: window.windowNumber, context: nil, eventNumber: number, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1) { NSApp.postEvent(e, atStart: false) }
+                    }
+                }
+                for _ in 0..<2 { steps.append(press); waitUntil(seconds: 3) { opened } }
+                waitUntil(seconds: 6) { done }
+                for _ in 0..<5 { steps.append {} }
+            }
+            steps.append {
+                app.engine.stopAll()
+                // The sequencer stands over the lower blocks while it is open: shut, so the DRUMS block is there to press.
+                seq.open = false
+                pads.setup.kits = []
+                pads.mode = .drum; app.drumsInFront = true
+                pads.setKit(0); pads.setVariant(0, 3, audition: false)
+                seq.state = SeqState(); seq.setDrum(0, 0, 100); seq.setDrum(0, 8, 100)
+                pads.setRunning(true)
+                let t = Timer(timeInterval: 0.05, repeats: true) { _ in hand() }
+                RunLoop.main.add(t, forMode: .common)
+                driver = t
+                watch = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { note in
+                    guard waiting, let menu = note.object as? NSMenu else { return }
+                    waiting = false; opened = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + slow) {
+                        menu.update()
+                        rows = menu.items.map(\.title)
+                        var from: NSMenu? = menu, row = -1
+                        for (depth, name) in wanted.enumerated() {
+                            from?.update()
+                            row = from?.items.firstIndex { $0.title.contains(name) && $0.isEnabled } ?? -1
+                            if depth < wanted.count - 1 { from = row >= 0 ? from?.items[row].submenu : nil }
+                        }
+                        menu.cancelTrackingWithoutAnimation()
+                        let t = Timer(timeInterval: 0.1, repeats: false) { _ in
+                            if row >= 0 { from?.performActionForItem(at: row) }
+                            done = true
+                        }
+                        RunLoop.main.add(t, forMode: .common)
+                    }
+                }
+            }
+            for _ in 0..<12 { steps.append {} }
+            var ok: [String: Bool] = [:], seen: [String] = []
+            choose(["Keep this kit as"], type: "Nope", then: "Cancel")
+            steps.append { ok["vazgeç"] = pads.myKits.isEmpty && filled == "Nope"; seen.append("alana yazılan \(filled)") }
+            choose(["Keep this kit as"], type: "Screen 1", then: "Keep")
+            steps.append { ok["sakla"] = pads.myKits.map(\.name) == ["Screen 1"] && pads.kitName == "Screen 1"; pads.setVariant(0, 1, audition: false); pads.setVariant(4, 5, audition: false) }
+            for _ in 0..<6 { steps.append {} }
+            choose(["Keep this kit as"], type: "Screen 2", then: "Return")
+            steps.append { ok["Return ile sakla"] = pads.myKits.map(\.name) == ["Screen 1", "Screen 2"] && asked.isEmpty && pads.kitName == "Screen 2" }
+            choose(["Screen 1"])
+            steps.append {
+                ok["geç"] = pads.variants[0] == 3 && pads.variants[4] == DrumKit.kits[0].pads[4] && pads.kitName == "Screen 1" && pads.running
+                ok["satırlar"] = ["Your kits", "✓ Screen 2", "Delete a kit of yours", "Hard"].allSatisfy { t in rows.contains { $0.contains(t) } }
+            }
+            // The name it already has stands in the window, chosen whole: Return keeps it under the same one.
+            choose(["Keep this kit as"], then: "Return")
+            steps.append { ok["aynı ad"] = asked == "Screen 1" && pads.myKits.count == 2 }
+            choose(["Delete a kit of yours", "Screen 1"])
+            steps.append { ok["sil"] = pads.myKits.map(\.name) == ["Screen 2"] }
+            choose(["Hard"])
+            steps.append {
+                ok["hazır kit"] = pads.kitName == "Hard" && pads.running
+                driver?.invalidate()
+                if let watch { NotificationCenter.default.removeObserver(watch) }
+                let missed = ok.filter { !$0.value }.keys.sorted()
+                check("KIT menüsü gerçek tıklamayla: sakla, vazgeç, geç, sil, hazır kite dön; ritim durmadan", missed.isEmpty && ok.count == 8,
+                      missed.isEmpty ? "\(ok.count) adım, \(rows.count) satır" : "yanıt vermeyen: \(missed.joined(separator: ", ")); kitler \(pads.myKits.map(\.name)), sorulan '\(asked)', yazılan '\(filled)', satırlar \(rows)")
+                pads.setRunning(false)
+                pads.useBuiltInKit()
+                pads.variants = was.1; pads.setup = was.0; pads.mode = was.2; app.drumsInFront = was.3
+            }
+            for _ in 0..<6 { steps.append {} }
+        }
+        let kitTo = steps.count
         steps.append { seq.state = SeqState(); seq.open = false }
         for _ in 0..<6 { steps.append {} }
         steps.append {
@@ -2112,6 +2260,12 @@ enum UITest {
             print(failed == 0 ? "ALL PASS" : "FAILED: \(failed)")
             exit(failed == 0 ? 0 : 1)
         }
+        // --only=kit, --only=keys: just the KIT menu or the second keyboard, for working on it (seconds instead of the whole test).
+        for (name, part) in [("kit", kitFrom..<kitTo), ("keys", keysFrom..<keysTo)] where CommandLine.arguments.contains("--only=" + name) {
+            steps = Array(steps[..<20]) + Array(steps[part]) + [steps[steps.count - 1]]
+        }
+        // --until=keys: everything up to and with the second keyboard, for a check that fails only after the ones before it.
+        if CommandLine.arguments.contains("--until=keys") { steps = Array(steps[..<keysTo]) + [steps[steps.count - 1]] }
         Timer.scheduledTimer(withTimeInterval: 0.04, repeats: true) { _ in
             guard !steps.isEmpty else { return }
             let now = app.mixer.transport

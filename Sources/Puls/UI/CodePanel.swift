@@ -128,14 +128,21 @@ struct CodePanel: View {
       drums.seq('kick*4, ~ clap ~ clap, hat*8', { cycle: 4 })   drums.stop()
       drums.hit('crash', { at: 16 })
       drums.steps('kick', 'x...x...x...x...')   drums.run(true)   drums.clear()
-      drums.mode('steps')     the face the pads show: drum, notes, fx, stage, steps
-      drums.kit('Hard')       kits: Classic Deep Hard Minimal Bright Metallic
+      drums.mode('steps')     the face the pads show: drum, notes, loops, split, fx, stage, steps
+      drums.kit('Hard')       kits: Classic Deep Hard Minimal Bright Metallic Ethnic, or one of yours
+      drums.keepKit('Kit 1')  keep the sixteen sounds as they are now as a kit of yours
       drums.sound('hat', 'Metallic')   one sound's character: Classic Deep Bright Hard Short Metallic
 
     SEQUENCER (patterns A B C D; each has drum lanes and synth notes; 1, 2 or 4 bars)
       seq.pattern('B')   seq.bars(2)   seq.run(true)   seq.show(true)
       seq.line('a2 _ ~ a2 ~ g2 _ _  e2 ~ ~ e2 ~ g2 ~ ~')    each cell is 1/16; _ holds, ~ rests, a2,e3 is a chord
+      inst('BASS').line('a1 _ ~ a1 …')   the same into one instrument's own track, the others stay
       seq.note('a2', 0, 2)   seq.clearNotes()        drums.steps lines write into the pattern on screen
+
+    LOOPS (the sixteen LOOPS pads, 1 is bottom left; each keeps one track's loop)
+      seq.loops.keep(1, 'DRUMS')   seq.loops.keep(2, 'BASS')     keep what that track plays now
+      seq.loops.hold(1)   seq.loops.release(1)   seq.loops.latch(true)   seq.loops.clear(1)
+      desk.borrow()           start on empty pads, patterns and kit; all of it comes back when the file ends
 
     PATTERN WRITING
       space: steps   ~ rest   a3*2 repeat   [a b] squeeze   <a b> take turns   , layer
@@ -144,7 +151,7 @@ struct CodePanel: View {
       const A = deck('A')   A.play()  A.pause()  A.seek(beat)  A.beat()
       A.sync(true)  A.loopBeats(4)  A.loop(true)  A.halve()  A.cue(1)  A.setCue(1, 32)  A.alignTo(B)
       A.load('~/Music/track.mp3')   A.loadStem('drums')
-      fx(1).slot(2, { type: 'delay', amount: 0.4, param: 0.3, on: true })     types include pitch (param 0.5 = no shift)
+      fx(1).slot(2, { type: 'delay', amount: 0.4, param: 0.3, on: true })     types include pitch (param 0.5 = no shift), eq, comp, limit, duck
       fx(1).assign('synth', true)   fx(1).on(2, false)     channels: a b synth pad input
     """
 

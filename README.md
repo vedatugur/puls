@@ -58,6 +58,7 @@ or key bound to it with LEARN) always starts it. The built-in ones:
 | `show-psy-violin` | Seven minutes, 145 BPM, A minor: real drums (acoustic kit, orchestral drums), a rolling bass with a sub under it, solo violin, two choirs, an acid line, all on one eight-bar melody and an eight-bar chord loop (Am · F · G · Am · Am · F · Dm · Am). The sounds are real recordings (Kontakt) when these saved sounds are on the Mac: `Solo Violin`, `Choir Aa`, `Choir Oo`, `Acoustic Kit`, `Epic Drums Low`, `Epic Drums High`, `Sub Bass`; with the master empty, `Master Compressor` (Supercharger) goes on the master and comes off when the show ends; anything missing is replaced by the Mac's own sound or the synth. It also sets up the desk: outs KICK, KIT, EPIC, BASS, ACID, VIOLIN, CHOIR; FX 1 on the melody, FX 2 on the acid, FX 3 on the drums with three effects waiting switched off (filter, gater, repeat), FX 4 on your SYNTH (delay, reverb). It leaves the first SYNTH alone, so you can play along on the keyboard. What the show adds is gone when it ends |
 | `tutorial` | The full four-minute tour (see below) |
 | `tutorial-blocks` | A short tour of a minute and a half: blocks, instruments and outs |
+| `tutorial-synthwave` | A three-minute synthwave piece, 100 BPM, A minor, that shows what the pads can keep: rhythms, chords, presets, kits |
 
 Two switches in the same menu (also under **SHOWS** in the SETTINGS tab): **Captions** turns the text a
 show writes on screen on and off, **Pointers** the yellow frame around a control. With both off a show
@@ -75,7 +76,10 @@ off (CODE tab) files only play.
 **Which tutorial** picks it: `tutorial` is the full tour; `tutorial-blocks` shows arranging and adding
 blocks from the LAYOUT menu, a new instrument with a keyboard block of its own, the out picker on a block,
 **+ OUT** in the mixer, the sequencer's pages, the pads' notes and keypad blocks, and takes away what it
-added when it ends.
+added when it ends. `tutorial-synthwave` plays a piece from the LOOPS pads and shows how it is done: four
+rhythms of one drum part on four pads, a progression chord by chord, snapshots and moments, and changing only
+the kick or only the snare while the beat goes on. It borrows the desk: your pads, loops, patterns, kit, knobs
+and tempo come back when it ends or is stopped (changes you make while it plays do not stay).
 
 To make a file of your own a show or a tutorial, put `// @show` or `// @tutorial` on a line of its own
 among its first twelve lines. It then appears under **Which show** or **Which tutorial**, starts at once
@@ -254,7 +258,10 @@ instrument's, wearing that instrument's colour and its name ("BASS 2").
   keyboard). A track that plays nothing is not kept, and the line under the keys says so. KEEPS FROM is the
   sequencer's page unless another track is picked there; right-click a pad to keep any track's loop on it.
 - **Playing:** holding a full pad plays its loop in that track's place from the next sixteenth, in its place in
-  the bar; letting go puts the track back. With **LATCH** on, one press starts it and the next press stops it.
+  the bar; letting go puts the track back. A long note that began earlier in the bar is heard too, so a chord
+  sounds whenever its pad is pressed. With **LATCH** on, one press starts it and the next press stops it; a press
+  on another loop of the same track goes straight to that one. With LATCH off again, a loop held over one that
+  stays on gives way to it when let go: a fill over a rhythm.
   Two pads held together change two tracks. Nothing is written into a pattern by playing a pad.
 - **The sequencer:** if it stood still, a held loop plays alone (the drums and the other tracks stay silent) and
   the sequencer stops again when the last loop ends. If it was running, the loop plays in its track's place
@@ -305,6 +312,12 @@ sound's character is picked by right-clicking its pad: Classic, Deep, Bright, Ha
 character is brought to the same level as the plain sound, and the sounds of a kit are balanced by how loud they
 sound to the ear (K-weighted), not by their peaks, so changing one does not upset the balance; `Puls
 --drum-levels` measures every kit. From a script: `drums.kit('Hard')`, `drums.sound('hat', 'Metallic')`.
+
+**Your own kits.** **KIT › Keep this kit as…** keeps the sixteen sounds as they are now under a name: each drum's
+character, your own sound files (by where they are on this Mac) and the real kit, if one plays. Your kits stand
+at the top of the KIT menu; picking one changes only the drums that differ, so it can be done while the beat
+plays. The same name again is written over, and "Delete a kit of yours" takes one away. They are kept with the
+session. From a script: `drums.keepKit('Kit 1')`, `drums.kit('Kit 1')`.
 
 **A real kit.** Under **KIT** the saved sounds that are drum kits (their name holds "kit" or "drum") are listed.
 Choosing one sends the drum machine's hits to that kit as notes: pads, steps, grooves, REPEAT and the sound

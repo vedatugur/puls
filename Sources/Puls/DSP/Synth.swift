@@ -181,6 +181,15 @@ final class Synth {
         os_unfair_lock_unlock(&lock)
     }
 
+    /// Forgets every scheduled note that has not sounded yet and ends the scheduled ones that are sounding:
+    /// what is scheduled after this is all that plays.
+    func forgetScheduled() {
+        os_unfair_lock_lock(&lock)
+        timedInCount = 0
+        dropScheduled = true
+        os_unfair_lock_unlock(&lock)
+    }
+
     private func fireTimed(until beat: Double) {
         var i = 0
         while i < timedCount {

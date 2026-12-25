@@ -20,6 +20,8 @@ private final class ScriptRun {
     /// The outs (or the master) this run put an effect plug-in on.
     var madeInserts: [String] = []
     var madeKeypads = 0
+    /// How the pads, the patterns, the kit and the knobs stood before this run borrowed them.
+    var lent: PadsModel.Lent?
 
     init(name: String, ctx: JSContext, origin: Double) {
         self.name = name
@@ -99,7 +101,7 @@ final class ScriptEngine {
 
     /// A running file has instruments, outs or keypads of its own on the desk. They are not the
     /// performer's, so the session is not saved until the file has taken them away again.
-    var holdsDesk: Bool { runs.values.contains { $0.kind != nil && (!$0.madeInstruments.isEmpty || !$0.madeOuts.isEmpty || $0.madeKeypads > 0) } }
+    var holdsDesk: Bool { runs.values.contains { $0.kind != nil && (!$0.madeInstruments.isEmpty || !$0.madeOuts.isEmpty || $0.madeKeypads > 0) || $0.lent != nil } }
 
     func stop(_ name: String) {
         queued.removeAll { $0.name == name }
@@ -129,6 +131,7 @@ final class ScriptEngine {
         // A show or a tutorial, or a file that fell over, leaves nothing of its own behind, whether or
         // not it got as far as tidying up: a show that could not start must not leave half a desk.
         if run.threw || run.kind != nil { undoDesk(run) }
+        if let lent = run.lent { run.lent = nil; app.pads.giveBack(lent) }
         runs[run.name] = nil
         layers.removeAll { $0 == run.name }
         light(run.kind)
@@ -381,6 +384,15 @@ final class ScriptEngine {
             guard let self, step >= 0, Int(step) < self.app.seq.noteSteps(self.app.seq.noteEdit) else { return }
             self.app.seq.addNote(note: min(127, max(0, Int(note.rounded()))), step: Int(step), length: max(1, Int(length)), velocity: Float(vel))
         } as @convention(block) (Double, Double, Double, Double) -> Void)
+        put("_seqLine", { [weak self] (instrument: Double, cells: [[Double]], bars: Double) in
+            guard let self, self.app.instrument(Int(instrument)) != nil else { return }
+            let steps = Int(bars) * DrumMachine.stepCount
+            let notes = cells.compactMap { c -> SeqNote? in
+                guard c.count == 4, c[0] >= 0, c[0] <= 127, c[1] >= 0, Int(c[1]) < steps else { return nil }
+                return SeqNote(step: Int(c[1]), length: max(1, min(Int(c[2]), steps - Int(c[1]))), note: Int(c[0].rounded()), vel: Float(c[3]))
+            }
+            self.app.seq.write(notes, bars: Int(bars), instrument: Int(instrument))
+        } as @convention(block) (Double, [[Double]], Double) -> Void)
         put("_seqClearNotes", { [weak self] in self?.app.seq.clearNotes() } as @convention(block) () -> Void)
         // The sequencer's page: 'all', 'drums', or an instrument's name (the pads go there too).
         put("_seqPage", { [weak self] (name: String) in
@@ -401,8 +413,28 @@ final class ScriptEngine {
         put("_drumKit", { [weak self] (name: String) in
             guard let self else { return }
             if let i = DrumKit.kits.firstIndex(where: { $0.name.lowercased() == DrumKit.plain(name) }) { self.app.pads.setKit(i) }
+            else if let kept = self.app.pads.myKits.first(where: { $0.name.lowercased() == name.lowercased() }) { self.app.pads.useKit(kept) }
             else { self.say("? \(layer): no such drum kit: \(name)") }
         } as @convention(block) (String) -> Void)
+        put("_keepKit", { [weak self] (name: String) in _ = self?.app.pads.keepKit(name) } as @convention(block) (String) -> Void)
+        // The LOOPS pads, by number from the bottom left, whatever face the pads show.
+        put("_loop", { [weak self] (what: String, pad: Double, from: String) in
+            guard let self else { return }
+            let seq = self.app.seq
+            if what == "latch" { self.app.pads.latch = pad > 0.5; return }
+            guard pad >= 0, pad < 16 else { self.say("? \(layer): the LOOPS pads are 1 to 16"); return }
+            switch what {
+            case "keep":
+                if from.uppercased() == "DRUMS" { seq.keepFrom = .some(nil) }
+                else if let i = self.app.instruments.first(where: { $0.name == from.uppercased() }) { _ = seq.ensureLane(for: i.index); seq.keepFrom = .some(i.index) }
+                else if !from.isEmpty { self.say("? \(layer): no such instrument: \(from)"); return }
+                seq.keepLoop(at: Int(pad))
+            // A script's hold on an empty pad keeps nothing: that is what keep is for.
+            case "hold": if seq.padLoops[Int(pad)] != nil { seq.loopDown(Int(pad)) }
+            case "release": seq.loopUp(Int(pad))
+            default: seq.clearLoop(at: Int(pad))
+            }
+        } as @convention(block) (String, Double, String) -> Void)
         put("_drumSound", { [weak self] (pad: Double, name: String) in
             guard let self, pad >= 0, pad < 16 else { return }
             if let v = DrumKit.variants.firstIndex(where: { $0.lowercased() == DrumKit.plain(name) }) { self.app.pads.setVariant(Int(pad), v, audition: false) }
@@ -411,7 +443,7 @@ final class ScriptEngine {
         put("_padMode", { [weak self] (mode: String) in
             // Which face the pads show is the performer's screen: a file only changes it while it is allowed to guide.
             guard let self, self.app.tutor.guiding else { return }
-            let wanted = ["drum": PadsModel.Mode.drum, "davul": .drum, "cue": .drum, "fx": .fx, "stage": .stage, "sahne": .stage, "steps": .steps, "dizi": .steps, "notes": .notes, "keys": .notes]
+            let wanted = ["drum": PadsModel.Mode.drum, "davul": .drum, "cue": .drum, "fx": .fx, "stage": .stage, "sahne": .stage, "steps": .steps, "dizi": .steps, "notes": .notes, "keys": .notes, "loops": .loops, "split": .split]
             if let m = wanted[mode.lowercased()] { self.app.pads.mode = m }
         } as @convention(block) (String) -> Void)
 
@@ -442,6 +474,7 @@ final class ScriptEngine {
         // while it is allowed to guide. `undo` takes away everything this run added to the desk.
         put("_desk", { [weak self, weak run] (what: String, n: Double) in
             guard let self, let run else { return }
+            if what == "borrow" { if run.lent == nil { run.lent = self.app.pads.lend() }; return }
             if what == "undo" { self.undoDesk(run); self.app.layout.arranging = false; return }
             guard self.app.tutor.guiding else { return }
             switch what {
@@ -509,6 +542,7 @@ final class ScriptEngine {
     private static let fxTypes: [String: FXType] = [
         "filter": .filter, "delay": .delay, "reverb": .reverb, "flanger": .flanger, "phaser": .phaser,
         "chorus": .chorus, "gater": .gater, "crush": .crush, "repeat": .beatRepeat, "beatrepeat": .beatRepeat, "drive": .drive, "pitch": .pitch,
+        "eq": .eq, "compressor": .compressor, "comp": .compressor, "limiter": .limiter, "limit": .limiter, "duck": .duck,
     ]
 
     private func unit(_ n: Double) -> Int? {
@@ -688,6 +722,18 @@ enum ScriptPrelude {
           __loop(o.name ?? loop, pattern(src), cycle, (e, beat) => _note(i, midi(e.value) + shift, vel, beat, e.dur * cycle * gate));
         },
         stop: name => { delete __patterns[name ?? loop]; },
+        /// Writes its whole track in the sequencer, one entry per sixteenth: bass.line('a1 _ ~ a1 ~ g1,d2 ~ ~').
+        /// '_' holds the note before it; up to 16 entries make one bar, up to 32 two, more four. line('') empties it.
+        line: (src, o = {}) => {
+          const cells = String(src).trim().split(/\s+/).filter(x => x), out = [];
+          for (let k = 0; k < cells.length; k++) {
+            if (cells[k] === '~' || cells[k] === '_' || cells[k] === '.') continue;
+            let length = 1;
+            while (k + length < cells.length && cells[k + length] === '_') length++;
+            for (const n of cells[k].split(',')) out.push([midi(n), k, length, o.velocity ?? 0.85]);
+          }
+          _seqLine(i, out, cells.length > 32 ? 4 : (cells.length > 16 ? 2 : 1));
+        },
         chord: notes => _chord(i, notes.map(midi)),
         allOff: () => _allOff(i),
         arp: on => _arp(i, !!on),
@@ -747,9 +793,11 @@ enum ScriptPrelude {
       run: on => _drumRun(on !== false),
       /// A ready-made kit, or another character for one sound: drums.kit('Hard'), drums.sound('hat', 'Metallic').
       kit: name => _drumKit(String(name)),
+      /// Keeps the sixteen sounds as they are now under a name of your own: drums.keepKit('Kit 1'), then drums.kit('Kit 1').
+      keepKit: name => _keepKit(String(name)),
       sound: (name, character) => _drumSound(__pad(name), String(character)),
       clear: name => _drumClear(name === undefined ? -1 : __pad(name)),
-      /// What the pads on screen do: 'drum', 'cue', 'fx', 'stage' or 'steps'.
+      /// What the pads on screen do: 'drum', 'loops', 'split', 'fx', 'stage' or 'steps'.
       mode: m => _padMode(String(m)),
     };
     function deck(x) {
@@ -787,6 +835,9 @@ enum ScriptPrelude {
       keypad: () => _desk('keypad', 0),
       arrange: on => _desk('arrange', on === false ? 0 : 1),
       undo: () => _desk('undo', 0),
+      /// Borrows the pads, the patterns, the drum kit, the tempo and every knob: the file starts on empty
+      /// ones, and all of it is put back as it was when the file ends or is stopped.
+      borrow: () => _desk('borrow', 0),
     };
     const mixer = {
       side: (channel, side) => _side(channel, side === 'A' ? -1 : side === 'B' ? 1 : 0),
@@ -816,6 +867,16 @@ enum ScriptPrelude {
       show: on => _seqOpen(on !== false),
       /// Turns the sequencer to a page: seq.page('all'), seq.page('drums'), seq.page('SYNTH').
       page: name => _seqPage(String(name)),
+      /// The LOOPS pads, 1 (bottom left) to 16: seq.loops.keep(1, 'DRUMS') keeps what that track plays now,
+      /// seq.loops.hold(1) plays it in the track's place, seq.loops.release(1) lets go of it.
+      loops: {
+        keep: (n, from) => _loop('keep', n - 1, from === undefined ? '' : String(from)),
+        hold: n => _loop('hold', n - 1, ''),
+        release: n => _loop('release', n - 1, ''),
+        clear: n => _loop('clear', n - 1, ''),
+        /// With LATCH on a loop stays when its pad is let go.
+        latch: on => _loop('latch', on === false ? 0 : 1, ''),
+      },
     };
 
     function __tick(t, limit) {

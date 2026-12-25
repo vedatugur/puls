@@ -12,5 +12,9 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp .build/release/Puls "$APP/Contents/MacOS/Puls"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 if [ -f Resources/AppIcon.icns ]; then cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"; fi
-codesign --force --sign - "$APP" >/dev/null 2>&1
+# macOS remembers what Puls may open (microphone, Documents) by its signature. A plain ad-hoc signature is new
+# with every build, so it would ask again each time; this one says "the app named local.puls.app", which stays.
+# Only for builds on this Mac: any program here that takes that name would count as Puls. The package that is
+# published (scripts/package.sh) keeps the plain signature.
+codesign --force --sign - -r='designated => identifier "local.puls.app"' "$APP" >/dev/null 2>&1
 echo "$APP"

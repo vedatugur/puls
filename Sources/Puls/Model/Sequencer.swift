@@ -97,7 +97,41 @@ final class Sequencer {
     /// Show all sixteen drum lanes instead of the ones in use.
     var allPads = false
     /// While on, what is played on the pads and the keyboard is written into the playing pattern.
-    var recording = false
+    var recording = false { didSet { if recording != oldValue { recordChanged() } } }
+    /// Recording has been asked for and waits for this step, the start of a bar.
+    private(set) var recordAt: Int?
+    /// Where the recording ends by itself: a track that was empty is recorded once round.
+    private(set) var recordEnd: Int?
+    @ObservationIgnored private var recordLength = 16
+    /// The beats left until the recording starts, or until it ends by itself; 0 when it has no end.
+    private(set) var recordCount = 0
+    /// What the top bar says beside the tempo: before a recording it blinks with the beat and counts down, while it
+    /// records it stays lit, and `done` is how far it has come (none for one that has no end).
+    func recordSign(at beat: Double) -> (text: String, light: Double, done: Double?)? {
+        if erasing, CACurrentMediaTime() >= clearedUntil { return ("ERASE", 0.2, nil) }
+        if !clearedName.isEmpty, CACurrentMediaTime() < clearedUntil { return ("− " + clearedName, 0.2, nil) }
+        for input in app.inputs { if let sign = input.sign(at: beat) { return sign } }
+        if recordAt != nil {
+            let part = beat - beat.rounded(.down)
+            return ("REC IN \(max(1, recordCount))", part < 0.5 ? 1 : 0.2, nil)
+        }
+        if !recording, CACurrentMediaTime() < clearedUntil { return ("CLEARED", 0.2, nil) }
+        guard recording else { return nil }
+        return ("REC", 1, recordEnd.map { min(1, max(0, 1 - (Double($0) - beat * 4) / Double(max(1, recordLength)))) })
+    }
+
+    /// Whether the recording key's light is on: blinking while a recording waits, lit while one runs.
+    func recordLight(half: Bool) -> Bool {
+        if recording || (recordAt != nil && half) { return true }
+        return app.inputs.contains { $0.loop.phase == .recording || $0.loop.phase == .overdub || ($0.loop.phase == .armed && half) }
+    }
+
+    /// The click while counting in and while recording without drums to play to. Off unless it is asked for: the top bar counts.
+    var click = UserDefaults.standard.object(forKey: "puls.seq.click") as? Bool ?? false {
+        didSet { if !Host.testing { UserDefaults.standard.set(click, forKey: "puls.seq.click") }; setClick() }
+    }
+    /// The first step that sounds after a start: the ones before it are the count-in.
+    @ObservationIgnored private var from = Int.min
     /// The drums' pattern: on screen in the DRUMS page and under the pads.
     private(set) var edit = 0
     /// The drums' pattern that is sounding, and the one waiting for the end of it.
@@ -179,7 +213,7 @@ final class Sequencer {
         switch target {
         case .drums: page = .drums
         case .instrument(let i): page = .instrument(i)
-        case .loops, .split, .fx, .stage: break
+        case .loops, .split, .fx, .stage, .input: break
         }
     }
 
@@ -206,6 +240,7 @@ final class Sequencer {
     func lane(for instrument: Int) -> Int? { store.firstIndex { $0.instrument == instrument } }
 
     func setDrumsOn(_ on: Bool) {
+        Log.write("seq   the drum track is switched \(on ? "on" : "off")")
         drumsOn = on
         drums.running = running && on
         app.saveSoon()
@@ -213,6 +248,7 @@ final class Sequencer {
 
     func setLaneOn(_ index: Int, _ on: Bool) {
         guard index >= 0, index < store.count else { return }
+        Log.write("seq   track \(index + 1) is switched \(on ? "on" : "off")")
         store[index].on = on
         // Switched off: what was already handed to the instrument for the next third of a beat goes too.
         if !on { let e = engine(store[index].instrument); e.dropScheduled = true; e.allNotesOff() }
@@ -441,6 +477,7 @@ final class Sequencer {
 
     /// Empties every track in the pattern each one is on.
     func clear() {
+        Log.write("seq   CLEAR all, pattern \(edit + 1)")
         pushUndo()
         for pad in 0..<DrumMachine.padCount { for s in 0..<DrumMachine.maxSteps { drums.setStep(edit, pad, s, 0) } }
         for i in store.indices { store[i].notes[pattern(ofLane: i)] = [] }
@@ -674,6 +711,7 @@ final class Sequencer {
 
     func deleteSelection() {
         guard hasSelection else { return }
+        Log.write("seq   DELETE of \(selectionCount) selected, pattern \(edit + 1)")
         pushUndo()
         for k in selectedHits { drums.setStep(edit, k / 1000, k % 1000, 0) }
         notes[noteEdit].removeAll { isSelected($0) }
@@ -778,6 +816,7 @@ final class Sequencer {
 
     /// Empties the drums of the pattern on screen and leaves the notes.
     func clearDrums() {
+        Log.write("seq   CLEAR drums, pattern \(edit + 1)")
         pushUndo()
         for pad in 0..<DrumMachine.padCount { for s in 0..<DrumMachine.maxSteps { drums.setStep(edit, pad, s, 0) } }
         clearSelection()
@@ -858,6 +897,7 @@ final class Sequencer {
             let lp = atStep.map { self.pattern(ofLane: i, atStep: $0) } ?? self.pattern(ofLane: i)
             return (lp, store[i].notes[lp], bars(ofLane: i, lp))
         }
+        keyCleared = false
         undoStack.append(Undo(pattern: p, bars: bars[p], cells: cells, lanes: lanes))
         if undoStack.count > 40 { undoStack.removeFirst() }
         canUndo = true
@@ -865,6 +905,8 @@ final class Sequencer {
 
     func undo() {
         guard let last = undoStack.popLast() else { return }
+        keyCleared = false
+        Log.write("seq   UNDO, pattern \(last.pattern + 1)")
         for (i, v) in last.cells.enumerated() { drums.setStep(last.pattern, i / DrumMachine.maxSteps, i % DrumMachine.maxSteps, v) }
         for (i, saved) in last.lanes.enumerated() where i < store.count {
             store[i].notes[saved.pattern] = saved.notes
@@ -892,11 +934,215 @@ final class Sequencer {
         if pass != undoPass { undoPass = pass; pushUndo(pattern, atStep: absolute) }
     }
 
+    /// The track REC writes to: what the pads play.
+    private var recordTrack: Track {
+        if app.pads.mode == .notes { return .lane(ensureLane(for: app.pads.noteTarget)) }
+        return .drums
+    }
+
+    /// A track that is switched off would take the recording and play nothing back.
+    private func switchOn(_ track: Track) {
+        switch track {
+        case .drums: if !drumsOn { setDrumsOn(true) }
+        case .lane(let i): if i < store.count, !(store[i].on ?? true) { setLaneOn(i, true) }
+        }
+    }
+
+    /// The REC key. Standing still, one bar is counted in; running, the recording waits for the next bar. A track with
+    /// nothing in its pattern is recorded once round and then plays; on one that has something the hand plays on top
+    /// until REC is pressed again. Pressed while waiting or recording, it ends that.
+    func recordPressed() {
+        if recording || recordAt != nil { Log.write("rec   REC pressed again"); endRecording(); return }
+        if let input = app.pads.inputInHand { input.recordPressed(); return }
+        let track = recordTrack
+        let length: Int, empty: Bool
+        switchOn(track)
+        switch track {
+        case .drums:
+            length = steps(edit)
+            empty = !(0..<DrumMachine.padCount).contains { pad in (0..<length).contains { drums.step(edit, pad, $0) > 0 } }
+        case .lane(let i):
+            length = steps(lane: i, pattern(ofLane: i))
+            empty = store[i].notes[pattern(ofLane: i)].isEmpty
+        }
+        undoPass = Int.min
+        let at: Int
+        if running {
+            at = Int((app.mixer.transport / 4).rounded(.up)) * 16
+        } else {
+            at = start(countIn: 4)
+        }
+        recordEnd = empty ? at + length : nil
+        recordLength = length
+        recordAt = at
+        Log.write("rec   waits for step \(at), \(recordEnd.map { "ends by itself at \($0)" } ?? "on top, until REC")  track \(track)")
+        recordCount = max(1, Int((Double(at) * 0.25 - app.mixer.transport).rounded(.up)))
+        if app.mixer.transportReset { recordCount = 4 }
+        setClick()
+    }
+
+    /// The REC key is held: until it is let go, a pad that is struck loses what it has in the pattern instead of sounding.
+    /// `ran` is whether the sequencer was running before the press.
+    private(set) var erasing = false
+    @ObservationIgnored private var eraseRan = false
+    @ObservationIgnored private var erased = false
+    func eraseBegins(ran: Bool) { erasing = true; eraseRan = ran; erased = false }
+
+    /// Let go: with no pad struck, and held long enough, the whole pattern of the track the pads play goes.
+    func eraseEnds(all: Bool) {
+        guard erasing else { return }
+        erasing = false
+        if all, !erased { emptyPlayed() }
+    }
+
+    /// The press that came before the hold has begun or ended a recording; a start it made is taken back.
+    private func takeBackPress() {
+        if recording || recordAt != nil { endRecording() }
+        app.pads.inputInHand?.takeBack()
+        if !eraseRan { app.pads.setRunning(false) }
+    }
+
+    /// One drum's hits out of the pattern under the pads.
+    func erase(drum pad: Int) {
+        if !erased { takeBackPress(); erased = true }
+        Log.write("seq   REC held: \(DrumKit.names[pad]) erased, pattern \(edit + 1)")
+        clearedName = DrumKit.names[pad]; clearedUntil = CACurrentMediaTime() + 1.5
+        guard (0..<DrumMachine.maxSteps).contains(where: { drums.step(edit, pad, $0) > 0 }) else { return }
+        pushUndo()
+        for s in 0..<DrumMachine.maxSteps { drums.setStep(edit, pad, s, 0) }
+        keyCleared = true
+        app.pads.gridVersion += 1
+        app.saveSoon()
+    }
+
+    /// The notes a pad plays, out of the pattern of its instrument.
+    func erase(notes: [Int], instrument: Int) {
+        if !erased { takeBackPress(); erased = true }
+        let i = ensureLane(for: instrument), p = pattern(ofLane: i)
+        Log.write("seq   REC held: notes \(notes) erased, track \(i + 1)")
+        clearedName = notes.first.map { PadsModel.noteName($0) } ?? ""; clearedUntil = CACurrentMediaTime() + 1.5
+        guard store[i].notes[p].contains(where: { notes.contains($0.note) }) else { return }
+        pushUndo()
+        store[i].notes[p].removeAll { notes.contains($0.note) }
+        clearSelection()
+        keyCleared = true
+        app.pads.gridVersion += 1
+        app.saveSoon()
+    }
+
+    /// Empties the pattern of the track the pads play.
+    private func emptyPlayed() {
+        takeBackPress()
+        if let input = app.pads.inputInHand {
+            input.emptyLoop()
+            clearedName = ""; clearedUntil = CACurrentMediaTime() + 1.5
+            return
+        }
+        guard [.notes, .drum, .split, .steps].contains(app.pads.mode) else { Log.write("rec   REC held: the pads play no track, nothing emptied"); return }
+        let track = recordTrack
+        Log.write("rec   REC held: empties \(track)")
+        switch track {
+        case .drums: clearDrums()
+        case .lane(let i): clearLane(i)
+        }
+        keyCleared = true
+        clearedName = ""; clearedUntil = CACurrentMediaTime() + 1.5
+    }
+    /// The last change was a pattern emptied from the REC key: PLAY held brings it back even from a standstill.
+    @ObservationIgnored private(set) var keyCleared = false
+    @ObservationIgnored private var clearedUntil = 0.0
+    @ObservationIgnored private var clearedName = ""
+
+    /// Starts the sequencer from the top of its patterns, after a count-in of some beats; answers the first step. While
+    /// a deck, others on Link or a running file set the beat the transport stays where it is, and the start is a bar line of it.
+    @discardableResult
+    func start(countIn beats: Double = 0) -> Int {
+        let mixer = app.mixer, t = mixer.transport
+        let free = !(mixer.masterDeck >= 0 && mixer.decks[mixer.masterDeck].playing) && app.link.peers == 0 && !app.engine.running
+        let first: Int
+        if free {
+            // Beat 16 is the top of every pattern, whatever its length.
+            first = 64
+            for i in store.indices { for p in store[i].notes.indices { for n in store[i].notes[p].indices { store[i].notes[p][n].skip = Int.min } } }
+            mixer.transportStart = 16 - max(0.1, beats)
+            mixer.transportReset = true
+        } else if beats > 0 {
+            first = Int(((t + beats - 0.5) / 4).rounded(.up)) * 16
+        } else {
+            first = Int.min
+        }
+        from = first; drums.from = first
+        app.pads.setRunning(true, from: first)
+        return first
+    }
+
+    /// Ends the recording, or the wait for one. A note still held is written as far as it got.
+    func endRecording(at beat: Double? = nil) {
+        if recording { for note in Array(sounding.keys) { noteUp(note, at: beat) } }
+        sounding = [:]
+        recordAt = nil
+        recording = false
+        recordEnd = nil; recordCount = 0
+        setClick()
+    }
+
+    private func recordChanged() {
+        Log.write("rec   \(recording ? "begins" : "ends") at beat \(String(format: "%.2f", app.mixer.transport))")
+        if !recording { recordEnd = nil; recordCount = 0 }
+        setClick()
+    }
+
+    /// Whether what is struck at this step is written: while recording, and just ahead of its start.
+    private func takes(_ step: Int) -> Bool {
+        guard running, !app.mixer.transportReset, recording || recordAt.map({ step >= $0 }) == true else { return false }
+        return recordEnd.map { step < $0 } ?? true
+    }
+
+    private func setClick() {
+        let mixer = app.mixer
+        guard click, recording || recordAt != nil else { mixer.clickTo = -Double.infinity; mixer.clickFrom = Double.infinity; return }
+        // Drums that play keep the time themselves; the click is for the count-in then.
+        let p = edit
+        let drumsPlay = drumsOn && (0..<DrumMachine.padCount).contains { pad in (0..<steps(p)).contains { drums.step(p, pad, $0) > 0 } }
+        if drumsPlay, recordAt == nil { mixer.clickTo = -Double.infinity; return }
+        mixer.clickTo = drumsPlay ? Double(recordAt ?? 0) * 0.25 : (recordEnd.map { Double($0) * 0.25 } ?? Double.infinity)
+        mixer.clickFrom = recordAt.map { Double($0) * 0.25 - 4 } ?? -Double.infinity
+    }
+
+    /// Every frame: the wait turns into the recording, and the recording into the loop.
+    private func followRecording(_ t: Double) {
+        if let at = recordAt, t * 4 >= Double(at) {
+            let end = recordEnd
+            recordAt = nil
+            recording = true
+            recordEnd = end
+            setClick()
+        }
+        if recording, let end = recordEnd, t * 4 >= Double(end) {
+            // A round in which nothing was played is not the take: the recording waits for the hand.
+            if undoPass == Int.min, sounding.isEmpty {
+                recordEnd = end + recordLength
+                Log.write("rec   nothing played yet, goes on to step \(end + recordLength)")
+                setClick()
+            } else {
+                endRecording(at: Double(end) * 0.25)
+            }
+        }
+        let to = recordAt ?? recordEnd
+        let left = to.map { max(1, Int((Double($0) * 0.25 - t).rounded(.up))) } ?? 0
+        if left != recordCount { recordCount = left }
+    }
+
     /// A pad was struck by hand. With KAYIT on and the sequencer running it is written to the nearest step.
     func padPlayed(_ pad: Int, velocity: Float, at transport: Double? = nil) {
-        guard recording, running else { return }
         let t = transport ?? app.mixer.transport
         let absolute = Int((t * 4).rounded())
+        guard takes(absolute) else {
+            if recording || recordAt != nil { Log.write("rec   pad \(pad + 1) at step \(absolute): outside the recording, not written") }
+            return
+        }
+        Log.write("rec   pad \(pad + 1) written at step \(absolute), pattern \(drums.pattern + 1)")
+        switchOn(.drums)
         let p = drums.pattern, length = steps(p)
         undoForRecording(absolute, p)
         drums.setStep(p, pad, ((absolute % length) + length) % length, UInt8(max(40, min(127, velocity * 127))))
@@ -909,7 +1155,7 @@ final class Sequencer {
     func noteDown(_ note: Int, velocity: Float, at transport: Double? = nil, instrument: Int = 0) {
         // What is played is written to the lane of the instrument being played, whichever lane is on
         // screen. An instrument that has no lane yet gets one the moment it is recorded.
-        guard recording, running else { return }
+        guard takes(Int(((transport ?? app.mixer.transport) * 4).rounded())) else { return }
         var target = store[lane].instrument == instrument ? lane : self.lane(for: instrument)
         if target == nil, store.count < Sequencer.maxLanes {
             var made = SeqLane(instrument: instrument, bars: bars)
@@ -923,10 +1169,11 @@ final class Sequencer {
     }
 
     func noteUp(_ note: Int, at transport: Double? = nil) {
-        guard let began = sounding.removeValue(forKey: note), recording, running else { return }
+        guard let began = sounding.removeValue(forKey: note), recording || recordAt != nil, running else { return }
         let t = transport ?? app.mixer.transport
         let absolute = Int((began.at * 4).rounded())
         guard began.lane < store.count else { return }
+        switchOn(.lane(began.lane))
         let p = pattern(ofLane: began.lane, atStep: absolute), length = steps(lane: began.lane, p)
         undoForRecording(absolute, drums.pattern)
         let step = ((absolute % length) + length) % length
@@ -1425,7 +1672,9 @@ final class Sequencer {
         if drums.pattern < DrumMachine.patternCount, playing != drums.pattern { playing = drums.pattern }
         if let q = queued, pending == nil, q == drums.pattern { queued = nil }
         guard running else {
+            if recordAt != nil { endRecording() }
             lastStep = Int.min
+            from = Int.min
             predicted = drums.pattern
             if pending != nil { pending = nil; queued = nil }
             // Stopped, a lane that was waiting goes to its pattern at once.
@@ -1437,7 +1686,10 @@ final class Sequencer {
             if changed { publish() }
             return
         }
-        let t = app.mixer.transport
+        // Started this moment: the transport is on its way to the start, and the first notes are handed out from there.
+        let t = app.mixer.transportReset ? app.mixer.transportStart : app.mixer.transport
+        followRecording(t)
+        if from != Int.min, t * 4 >= Double(from) + 1 { from = Int.min; drums.from = Int.min }
         // A lane whose switch step has come is on its new pattern now.
         let now = Int((t * 4).rounded(.down))
         var flipped = false
@@ -1458,7 +1710,7 @@ final class Sequencer {
             if beat >= horizon { break }
             lastStep = s
             if let sw = pending, s >= sw.step { predicted = sw.to; pending = nil }
-            for (i, lane) in store.enumerated() where lane.on ?? true { play(lane: i, step: s, on: engine(lane.instrument)) }
+            for (i, lane) in store.enumerated() where s >= from && lane.on ?? true { play(lane: i, step: s, on: engine(lane.instrument)) }
         }
     }
 

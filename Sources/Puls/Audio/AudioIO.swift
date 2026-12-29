@@ -67,6 +67,19 @@ enum AudioDevices {
         AudioObjectSetPropertyData(id, &addr, 0, nil, UInt32(MemoryLayout<UInt32>.size), &value)
     }
 
+    /// How late a device is one way, beyond its buffer: its own latency, its stream's and its safety margin, in its samples.
+    static func latency(_ id: AudioDeviceID, input: Bool) -> Int {
+        let scope = input ? kAudioObjectPropertyScopeInput : kAudioObjectPropertyScopeOutput
+        func number(_ of: AudioObjectID, _ selector: AudioObjectPropertySelector, _ scope: AudioObjectPropertyScope) -> Int {
+            var addr = address(selector, scope), value: UInt32 = 0, size = UInt32(MemoryLayout<UInt32>.size)
+            return AudioObjectGetPropertyData(of, &addr, 0, nil, &size, &value) == noErr ? Int(value) : 0
+        }
+        var addr = address(kAudioDevicePropertyStreams, scope), size = UInt32(MemoryLayout<AudioObjectID>.size), stream = AudioObjectID(0)
+        let hasStream = AudioObjectGetPropertyData(id, &addr, 0, nil, &size, &stream) == noErr && stream != 0
+        return number(id, kAudioDevicePropertyLatency, scope) + number(id, kAudioDevicePropertySafetyOffset, scope)
+            + (hasStream ? number(stream, kAudioStreamPropertyLatency, kAudioObjectPropertyScopeGlobal) : 0)
+    }
+
     static func bufferSize(_ id: AudioDeviceID) -> Int {
         var addr = address(kAudioDevicePropertyBufferFrameSize)
         var value: UInt32 = 0
@@ -87,6 +100,8 @@ final class AudioIO {
     private var inRead: Double = 0
     private var inRate: Double = 48000
     private var inBlock = 128
+    /// The two ways' own latency, in seconds.
+    private var inDelay = 0.0, outDelay = 0.0
     private var inActive = false
     private var observer: NSObjectProtocol?
 
@@ -164,6 +179,7 @@ final class AudioIO {
         }
         running = true
         actualBuffer = AudioDevices.bufferSize(outID)
+        outDelay = Double(actualBuffer + AudioDevices.latency(outID, input: false)) / sampleRate
         observer = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
             guard let self else { return }
             self.start()
@@ -195,6 +211,7 @@ final class AudioIO {
         }
         inputName = dev.name
         inRate = fmt.sampleRate
+        inDelay = Double(AudioDevices.latency(inID, input: true)) / inRate
         let ring = inRing
         let node = AVAudioSinkNode { [weak self] _, frameCount, abl -> OSStatus in
             let bufs = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: abl))
@@ -227,6 +244,8 @@ final class AudioIO {
         let ratio = inRate / sampleRate
         let need = Double(n) * ratio
         let target = Double(inBlock) * 1.25 + 48
+        // From the moment a sound leaves for the speakers to the moment what was played to it is read here.
+        mixer.inputLag = Int(min(0.5, outDelay + inDelay + (need + target) / inRate) * sampleRate)
         let avail = Double(ring.written) - inRead
         if avail < need + 2 || avail > need + target * 6 {
             inRead = Double(ring.written) - need - target

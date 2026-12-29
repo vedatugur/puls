@@ -24,6 +24,9 @@ void vst3_set_tempo(vst3_plugin *plugin, double bpm);
 
 /// A note for the next block: `offset` samples in. Velocity 0 lets the note go. Audio thread.
 void vst3_note(vst3_plugin *plugin, int note, int velocity, int offset);
+/// The pitch wheel for the next block, -1...1 (as far as the instrument's own bend range goes). Audio thread.
+/// Does nothing on an instrument that gives the wheel no parameter.
+void vst3_bend(vst3_plugin *plugin, float bend, int offset);
 /// One block. `in_l`/`in_r` may be null for an instrument. Answers 1 when the plug-in produced the block. Audio thread.
 int vst3_process(vst3_plugin *plugin, const float *in_l, const float *in_r, float *out_l, float *out_r, int frames);
 

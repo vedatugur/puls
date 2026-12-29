@@ -43,6 +43,10 @@ final class KeypadModel: Identifiable {
     func releaseAll() { for pad in Array(playing.keys) { release(pad) } }
 }
 
+extension PadsModel.Target {
+    var isInput: Bool { if case .input = self { true } else { false } }
+}
+
 @Observable
 final class PadsModel {
     enum Mode: Int, CaseIterable {
@@ -84,7 +88,7 @@ final class PadsModel {
     static let repeatBeats: [Double] = [4, 2, 1, 0.5, 0.25, 0.125]
     static let repeatNames = ["1/bar", "2/bar", "4/bar", "8/bar", "16/bar", "32/bar"]
 
-    var mode: Mode = .drum { didSet { if mode != oldValue, !switching { releaseAll(); clearDrumLatch(); syncDrumRepeat() } } }
+    var mode: Mode = .drum { didSet { if mode != .drum { inputHand = nil }; if mode != oldValue, !switching { releaseAll(); clearDrumLatch(); syncDrumRepeat() } } }
     /// The drum sound the step sequencer is editing.
     var selected = 0
     var running = false
@@ -102,6 +106,7 @@ final class PadsModel {
     static let scales: [(name: String, steps: [Int])] = [
         ("Chromatic", [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]), ("Major", [0, 2, 4, 5, 7, 9, 11]), ("Minor", [0, 2, 3, 5, 7, 8, 10]),
         ("Minor pentatonic", [0, 3, 5, 7, 10]), ("Major pentatonic", [0, 2, 4, 7, 9]), ("Dorian", [0, 2, 3, 5, 7, 9, 10]), ("Harmonic minor", [0, 2, 3, 5, 7, 8, 11]),
+        ("Lydian", [0, 2, 4, 6, 7, 9, 11]),     // new ones go last: a session keeps a scale by its place
     ]
     /// The SPLIT face: the bottom two rows are drums; the top two are the instrument's notes, or effects.
     var splitFX = false
@@ -242,15 +247,31 @@ final class PadsModel {
     /// MIDI button, so the hand goes from the drums to a synth and on without the mouse.
     @ObservationIgnored private(set) var nextTarget: Trigger!
     @ObservationIgnored private(set) var prevTarget: Trigger!
+    @ObservationIgnored private(set) var latchKey: Trigger!
+    @ObservationIgnored private(set) var repeatKey: Trigger!
+    @ObservationIgnored private(set) var recordKey: Trigger!
+    @ObservationIgnored private(set) var actKey: Trigger!
+    @ObservationIgnored private(set) var playKey: Trigger!
+    @ObservationIgnored private var undoHold: DispatchWorkItem?
+    @ObservationIgnored private var playKeyAt = -Double.infinity
+    @ObservationIgnored private var playKeyLetsGo = false
+    @ObservationIgnored private(set) var stopKey: Trigger!
+    @ObservationIgnored private(set) var prevKey: Trigger!
+    @ObservationIgnored private(set) var nextKey: Trigger!
 
-    /// What the pads can be a hand on.
-    enum Target: Equatable { case drums, instrument(Int), loops, split, fx, stage }
+    /// What the pads can be a hand on. On an input the pads play the drums, and REC and the knobs are the input's.
+    enum Target: Equatable { case drums, instrument(Int), input(Int), loops, split, fx, stage }
+
+    private var inputHand: Int?
+    /// The input the pads are on.
+    var inputInHand: InputModel? { mode == .drum ? inputHand.flatMap { i in app.inputs.first { $0.index == i } } : nil }
 
     /// Every target there is now, in the order the row shows them.
-    var targets: [Target] { [.drums] + app.instruments.map { .instrument($0.index) } + [.loops, .split, .fx, .stage] }
+    var targets: [Target] { [.drums] + app.instruments.map { .instrument($0.index) } + app.inputs.map { .input($0.index) } + [.loops, .split, .fx, .stage] }
 
     var target: Target {
-        switch mode {
+        if let input = inputInHand { return .input(input.index) }
+        return switch mode {
         case .drum, .steps, .cue: .drums
         case .notes: .instrument(noteInstrument.index)
         case .split: .split
@@ -264,6 +285,7 @@ final class PadsModel {
         switch target {
         case .drums: "DRUMS"
         case .instrument(let index): app.instrument(index)?.name ?? "SYNTH"
+        case .input(let index): app.inputs.first { $0.index == index }?.name ?? "INPUT"
         case .loops: "LOOPS"
         case .split: "SPLIT"
         case .fx: "FX"
@@ -273,6 +295,13 @@ final class PadsModel {
 
     func go(to target: Target) {
         guard target != self.target else { return }
+        // Between the drums and an input the pads go on as they are: they play the drums on both.
+        if mode == .drum, target == .drums || target.isInput {
+            if case .input(let i) = target { inputHand = i } else { inputHand = nil }
+            app.padsWent(to: target)
+            app.saveSoon()
+            return
+        }
         // What the hand is holding lets go. What is latched stays: it goes on sounding on its
         // instrument while the pads play something else, and is found again on coming back.
         if latch, !playing.isEmpty {
@@ -285,17 +314,19 @@ final class PadsModel {
         releaseAll()
         switching = true
         defer { switching = false }
+        if case .instrument = self.target { lastPlayed = self.target } else if self.target == .drums || self.target.isInput { lastPlayed = .drums }
         // Each target keeps the way it was left: the drums their repeat, a synth its latch, key and scale.
-        memory[key(self.target)] = Memory(latch: latch, repeatOn: repeatOn, rate: repeatRate, gate: noteGate, root: noteRoot, scale: noteScale, pattern: notePattern, v: 2)
+        memory[self.target.isInput ? "drums" : key(self.target)] = Memory(latch: latch, repeatOn: repeatOn, rate: repeatRate, gate: noteGate, root: noteRoot, scale: noteScale, pattern: notePattern, v: 2)
         switch target {
-        case .drums: mode = .drum
+        case .drums: mode = .drum; inputHand = nil
+        case .input(let index): mode = .drum; inputHand = index
         case .instrument(let index): noteTarget = index; mode = .notes
         case .split: mode = .split
         case .fx: mode = .fx
         case .stage: mode = .stage
         case .loops: mode = .loops
         }
-        if let m = memory[key(target)] {
+        if let m = memory[target.isInput ? "drums" : key(target)] {
             latch = m.latch
             notePattern = min(PadsModel.patterns.count, max(0, m.pattern ?? 0))
             setRepeat(on: m.repeatOn, rate: min(PadsModel.repeatNames.count - 1, max(0, m.rate + (m.v == 2 ? 0 : 2))))
@@ -320,7 +351,7 @@ final class PadsModel {
     @ObservationIgnored private var switching = false
 
     /// Whether a target the pads are not on still holds latched notes.
-    func holds(_ target: Target) -> Bool { !(parked[key(target)]?.notes.isEmpty ?? true) || (target == .drums && self.target != .drums && !drumLatched.isEmpty) }
+    func holds(_ target: Target) -> Bool { !(parked[key(target)]?.notes.isEmpty ?? true) || (target == .drums && self.target != .drums && !self.target.isInput && !drumLatched.isEmpty) }
     var anythingParked: Bool { parked.values.contains { !$0.notes.isEmpty } || !drumLatched.isEmpty }
 
     /// Ends every note the pads hold anywhere: here, and on the targets they left latched.
@@ -342,6 +373,7 @@ final class PadsModel {
         switch target {
         case .drums: "drums"
         case .instrument(let index): "inst\(index)"
+        case .input(let index): "input\(index)"
         case .split: "split"
         case .fx: "fx"
         case .stage: "stage"
@@ -361,6 +393,130 @@ final class PadsModel {
 
     /// Whether a pad is holding a note now: held down, or latched.
     func holding(_ pad: Int) -> Bool { playing[pad] != nil }
+
+    /// Straight to a target, and a second press goes back to the one before: LOOPS for a fill, then
+    /// back to the synth, with one key of a device.
+    func jump(to target: Target) {
+        let here = self.target
+        if target == here { if let back = cameFrom, back != here, targets.contains(back) { cameFrom = here; go(to: back) }; return }
+        guard targets.contains(target) else { return }
+        cameFrom = here
+        go(to: target)
+    }
+    @ObservationIgnored private var cameFrom: Target?
+    /// The keys a device can be given: one for each target, by the target's own key.
+    @ObservationIgnored private(set) var targetKeys: [String: Trigger] = [:]
+
+    /// The pause key of a device: the sequencer, its recording, the loops and every latched note end.
+    func stopAll() {
+        app.seq.endRecording()
+        app.seq.endLoops()
+        stopEverything()
+        setRunning(false)
+    }
+
+    private func tapOrHold(_ id: String, _ name: String, tap: @escaping () -> Void, hold: @escaping () -> Void) -> Trigger {
+        var waiting: DispatchWorkItem?
+        return Trigger(id, name, .pads, down: {
+            waiting?.cancel()
+            let held = DispatchWorkItem { waiting = nil; hold() }
+            waiting = held
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: held)
+        }, up: {
+            guard let held = waiting else { return }
+            held.cancel()
+            waiting = nil
+            tap()
+        })
+    }
+
+    // MARK: Knobs that go with the hand
+
+    /// Four knobs of a device that turn what the pads play now (`hand.1` … `hand.4`): the synth in hand, or the
+    /// drums, or the effects. Four more are levels (`level.1` … `level.4`): the drums and the first three instruments.
+    static let handKnobs = 4
+    private static func knob(_ id: String, _ kind: String) -> Int? {
+        guard id.hasPrefix(kind), let n = Int(id.dropFirst(kind.count)), n >= 1, n <= handKnobs else { return nil }
+        return n - 1
+    }
+    static func knobTitle(_ id: String) -> String? {
+        if let n = knob(id, "hand.") { return "Knob \(n + 1) of what the pads play" }
+        if let n = knob(id, "level.") { return n == 0 ? "Level of the drums" : "Level of instrument \(n)" }
+        return more[id] ?? steps[id]
+    }
+    func param(ofKnob id: String) -> Param? {
+        if let input = inputInHand, id != "level.1" { return input.param(ofKnob: id) }
+        if let n = PadsModel.knob(id, "hand.") { return handParam(n) }
+        if PadsModel.more[id] != nil {
+            var source = target
+            if source == .loops || source == .stage || source == .split || source == .fx { source = lastPlayed }
+            guard case .instrument(let i) = source, let synth = app.instrument(i)?.synth else {
+                return id == "hand.level" ? app.strip(at: app.routes[Mixer.routeDrums])?.fader : nil
+            }
+            return synth.knobs[["hand.level": "volume", "hand.attack": "aa", "hand.lfo": "lfoCut", "hand.detune": "detune", "hand.rate": "lfoRate"][id]!]
+        }
+        guard let n = PadsModel.knob(id, "level.") else { return nil }
+        if n == 0 { return app.strip(at: app.routes[Mixer.routeDrums])?.fader }
+        return n <= app.instruments.count ? app.instruments[n - 1].synth.knobs["volume"] : nil
+    }
+
+    /// More knobs that go with the hand, for a second bank.
+    private static let more = ["hand.level": "Level of what the pads play", "hand.attack": "Attack of the synth in hand", "hand.lfo": "LFO to cutoff of the synth in hand",
+                               "hand.detune": "Detune of the synth in hand", "hand.rate": "LFO rate of the synth in hand"]
+    /// Knobs that go through a list, or walk the screen: a notch is a step, wherever the knob stands.
+    static let steps = ["step.speed": "REPEAT's hits per bar, or the ARP's speed while it runs", "step.gate": "GATE: how long a repeated note lasts",
+                        "step.arp": "ARP direction", "walk.x": "Walk the screen: left and right", "walk.y": "Walk the screen: up and down"]
+    @ObservationIgnored private var notches: [String: Int] = [:]
+
+    /// A knob of `steps` was turned by some notches.
+    func turn(_ id: String, by ticks: Int) {
+        guard ticks != 0 else { return }
+        let each = id.hasPrefix("walk.") ? 2 : 6
+        var sum = notches[id] ?? 0
+        if sum.signum() != ticks.signum() { sum = 0 }
+        sum += ticks
+        let by = sum / each
+        notches[id] = sum - by * each
+        guard by != 0 else { return }
+        func moved(_ index: Int, _ count: Int) -> Int { min(count - 1, max(0, index + by)) }
+        let onNotes = mode == .notes || (mode == .split && !splitFX), synth = noteInstrument.synth
+        switch id {
+        case "walk.x": Walk.shared.move(across: by)
+        case "walk.y": Walk.shared.move(down: by)
+        case "step.speed":
+            if let input = inputInHand {
+                let bars = [1, 2, 4]
+                input.loopBars = bars[moved(bars.firstIndex(of: input.loopBars) ?? 1, bars.count)]
+            } else if onNotes, synth.arp.isOn {
+                synth.setArp(rate: Synth.arpOrder[moved(Synth.arpOrder.firstIndex(of: synth.arpRate) ?? 2, Synth.arpOrder.count)])
+            } else if onNotes {
+                // The speeds, and after the fastest one the ready sequences, as in REPEAT's list. It does not switch REPEAT on.
+                let choice = moved(repeatChoice, repeatChoices.count), names = PadsModel.repeatNames.count
+                notePattern = max(0, choice - names + 1)
+                setRepeat(on: repeatOn, rate: choice < names ? choice : nil)
+            } else { setRepeat(on: repeatOn, rate: moved(repeatRate, PadsModel.repeatNames.count)) }
+        case "step.gate": noteGate = PadsModel.gates[moved(PadsModel.gates.firstIndex(of: noteGate) ?? 1, PadsModel.gates.count)]
+        case "step.arp": synth.setArp(mode: moved(synth.arpMode, SynthModel.arpModes.count))
+        default: return
+        }
+        if !id.hasPrefix("walk.") { app.saveSoon() }
+    }
+
+    /// The control such a knob turns now. On LOOPS, SPLIT and STAGE it stays with the instrument last in hand.
+    func handParam(_ n: Int) -> Param? {
+        guard n >= 0, n < PadsModel.handKnobs else { return nil }
+        if let input = inputInHand { return input.param(ofKnob: "hand.\(n + 1)") }
+        if target == .fx { return n < app.fx.count ? app.fx[n].mix : nil }
+        var source = target
+        if source == .loops || source == .stage || source == .split { source = lastPlayed }
+        if case .instrument(let i) = source, let synth = app.instrument(i)?.synth {
+            return synth.knobs[["cutoff", "reso", "env", "ar"][n]]
+        }
+        guard let out = app.strip(at: app.routes[Mixer.routeDrums]) else { return nil }
+        return [out.filter, out.lo, out.mid, out.hi][n]
+    }
+    /// The drums or the instrument the pads played last.
+    @ObservationIgnored private var lastPlayed: Target = .drums
 
     func step(_ by: Int) {
         let all = targets
@@ -385,12 +541,56 @@ final class PadsModel {
             Trigger("pad.\(i + 1)", "\(i + 1)", .pads, down: { [unowned self] in self.press(i) }, up: { [unowned self] in self.release(i) })
         }
         drumTriggers = (0..<DrumMachine.padCount).map { i in
-            Trigger("drum.\(i + 1)", DrumKit.names[i], .pads, down: { [unowned self] in self.strike(i, velocity: self.drumTriggers[i].velocity); self.drumTriggers[i].velocity = 1 },
+            Trigger("drum.\(i + 1)", DrumKit.names[i], .pads, down: { [unowned self] in
+                if self.app.seq.erasing { self.selected = i; self.app.seq.erase(drum: i); return }
+                self.strike(i, velocity: self.drumTriggers[i].velocity); self.drumTriggers[i].velocity = 1 },
                     up: { [unowned self] in self.drums.held[i] = 0 })
         }
         nextTarget = Trigger("pad.next", "PADS ▶", .pads) { [unowned self] in self.step(1) }
         prevTarget = Trigger("pad.prev", "PADS ◀", .pads) { [unowned self] in self.step(-1) }
-        run = Trigger("pad.run", "RUN STEPS", .pads) { [unowned self] in self.setRunning(!self.running) }
+        run = Trigger("pad.run", "RUN STEPS", .pads) { [unowned self] in if self.running { self.setRunning(false) } else { self.app.seq.start() } }
+        latchKey = Trigger("pad.latch", "PADS LATCH", .pads) { [unowned self] in self.latch.toggle(); self.app.saveSoon() }
+        repeatKey = Trigger("pad.repeat", "PADS REPEAT", .pads) { [unowned self] in self.setRepeat(on: !self.repeatOn); self.app.saveSoon() }
+        // A device's own repeat key: REPEAT when tapped, the ARP when held; while the frame of the walk is up it presses what is in it.
+        actKey = tapOrHold("pad.act", "PADS REPEAT (hold: ARP), or press what the walk is on", tap: { [unowned self] in
+            if Walk.shared.press() { return }
+            self.setRepeat(on: !self.repeatOn); self.app.saveSoon()
+        }, hold: { [unowned self] in
+            if Walk.shared.other() { return }
+            guard self.mode == .notes || (self.mode == .split && !self.splitFX) else { return }
+            self.app.setArp(!self.noteInstrument.synth.arp.isOn, instrument: self.noteInstrument.index)
+        })
+        recordKey = Trigger("seq.rec", "SEQUENCER REC", .pads) { [unowned self] in
+            self.app.seq.recordPressed()
+        }
+        // Keys for a device, doing what is printed on them: play starts, pause stops everything that sounds.
+        // Play while it plays has nothing to start: held, it takes back the last recording.
+        playKey = Trigger("seq.play", "SEQUENCER PLAY (hold: UNDO)", .pads, down: { [unowned self] in
+            self.playKeyAt = CACurrentMediaTime()
+            let ran = self.running
+            if !ran { self.app.seq.start(); guard self.app.seq.keyCleared || self.inputInHand?.justCleared == true else { return } }
+            if ran, self.app.seq.soloFromLoops { self.setRunning(true) }
+            // Only a key that is known to say when it is let go: on one that stays lit nothing tells a hold.
+            guard self.playKeyLetsGo || self.app.midi.tellsLetGo else { return }
+            let held = DispatchWorkItem { [unowned self] in
+                Log.write("seq   PLAY held: undo")
+                if let input = self.inputInHand, input.canUndoLoop { input.undoLoop() } else { self.app.seq.undo() }
+            }
+            self.undoHold = held
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: held)
+        }, up: { [unowned self] in self.undoHold?.cancel(); self.undoHold = nil
+            if CACurrentMediaTime() - self.playKeyAt < 0.45 { self.playKeyLetsGo = true }
+        })
+        stopKey = Trigger("seq.stop", "SEQUENCER STOP", .pads) { [unowned self] in self.stopAll() }
+        // Two keys that do one thing when tapped and another when held.
+        prevKey = tapOrHold("pad.prevKey", "PADS ◀ (hold: LOOPS)", tap: { [unowned self] in self.step(-1) }, hold: { [unowned self] in self.jump(to: .loops) })
+        nextKey = tapOrHold("pad.nextKey", "PADS ▶ (hold: LATCH)", tap: { [unowned self] in self.step(1) }, hold: { [unowned self] in self.latch.toggle(); self.app.saveSoon() })
+        let fixed: [(String, String, Target)] = [("drums", "DRUMS", .drums), ("loops", "LOOPS", .loops), ("split", "SPLIT", .split), ("fx", "FX", .fx), ("stage", "STAGE", .stage)]
+        let instruments = (0..<8).map { ("inst\($0)", "INSTRUMENT \($0 + 1)", Target.instrument($0)) }
+        let inputs = (0..<Mixer.maxInputs).map { ("input\($0)", "INPUT \($0 + 1)", Target.input($0)) }
+        for (id, name, target) in fixed + instruments + inputs {
+            targetKeys[id] = Trigger("pad.to.\(id)", "PADS: \(name)", .pads) { [unowned self] in self.jump(to: target) }
+        }
     }
 
     // MARK: What a pad is, in the current mode
@@ -497,6 +697,15 @@ final class PadsModel {
     private func press(_ physical: Int) {
         let velocity = triggers[physical].velocity
         let (face, pad) = part(physical)
+        if app.seq.erasing {
+            // The REC key is held: the pad takes its sound out of the pattern and stays silent.
+            if face == .drum { selected = pad; app.seq.erase(drum: pad) }
+            if face == .notes {
+                let root = note(of: pad)
+                app.seq.erase(notes: PadsModel.chords[padChord[pad]].steps.map { root + $0 }, instrument: noteTarget)
+            }
+            if face == .drum || face == .notes { triggers[physical].velocity = 1; return }
+        }
         if face != .drum { struck[physical] = Date().timeIntervalSinceReferenceDate }
         switch face {
         case .loops:
@@ -1008,7 +1217,10 @@ final class PadsModel {
 
     // MARK: Sequencer and repeat
 
-    func setRunning(_ on: Bool) {
+    func setRunning(_ on: Bool, from: Int = Int.min) {
+        if on != running { Log.write("seq   \(on ? "starts" : "stops") at beat \(String(format: "%.2f", app.mixer.transport))") }
+        if !on { app.seq.endRecording() }
+        drums.from = from
         running = on
         // PLAY pressed: an ordinary run, whatever started it before.
         app.seq.soloFromLoops = false

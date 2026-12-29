@@ -6,6 +6,459 @@ import AVFoundation
 enum SelfTest {
     private static var failures = 0
 
+    /// The ready setup of the SMC-PAD, played with the messages the device really sends.
+    /// The left hand's knobs that go through a list, and the walk over the screen.
+    private static func walk() {
+        let app = AppModel.shared, midi = app.midi, pads = app.pads, synth = app.synth, walk = Walk.shared
+        let before = midi.bindings, mode = pads.mode, rate = pads.repeatRate, pattern = pads.notePattern, gate = pads.noteGate, on = pads.repeatOn
+        let arp = (synth.arp.isOn, synth.arpRate, synth.arpMode)
+        func wait(_ seconds: Double) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
+        func knob(_ number: Int, _ values: [Int]) { for v in values { midi.handle(status: 0xB0, d1: number, d2: v) }; wait(0.05) }
+        func key(_ hold: Double) { midi.handle(status: 0xB0, d1: 24, d2: 127); wait(hold); midi.handle(status: 0xB0, d1: 24, d2: 0); wait(0.08) }
+
+        // The setup of the first evening becomes the new one, and what was connected by hand stays.
+        let old = [24: "pad.repeat", 34: "level.1", 35: "level.2", 36: "level.3", 37: "level.4", 38: "fx1.mix"]
+        midi.setBindings(old.map { MIDIBinding(kind: .cc, channel: 0, number: $0.key, target: $0.value) } + [MIDIBinding(kind: .cc, channel: 0, number: 99, target: "master.volume")])
+        midi.renewSMCPad()
+        let renewed = midi.bindings.contains { $0.number == 36 && $0.target == "walk.x" } && midi.bindings.contains { $0.number == 99 }
+            && midi.bindings.contains { $0.number == 24 && $0.target == "pad.act" }
+        let mine = [MIDIBinding(kind: .cc, channel: 0, number: 34, target: "fx1.mix")]
+        midi.setBindings(mine); midi.renewSMCPad()
+        let left = midi.bindings.count == 1 && midi.bindings[0].target == "fx1.mix"
+        midi.setUpSMCPad()
+
+        // Speed: a few notches are one step; at the knob's end the same number goes on counting.
+        pads.go(to: .instrument(0)); app.setArp(false)
+        pads.notePattern = 0; pads.setRepeat(on: false, rate: 2)
+        knob(30, [60, 66]); let faster = pads.repeatRate == 3 && !pads.repeatOn
+        knob(30, [127, 127, 127, 127, 127, 127, 127]); let end = pads.repeatChoice == pads.repeatChoices.count - 1
+        knob(30, [121]); knob(30, [0]); let slow = pads.repeatChoice == 0
+        pads.noteGate = 0.25; knob(43, [60, 66]); let longer = pads.noteGate == 0.5
+        app.setArp(true); synth.setArp(mode: 0, rate: Synth.arpOrder[2])
+        knob(30, [6]); let arpSpeed = synth.arpRate == Synth.arpOrder[3]
+        knob(42, [60, 66]); let way = synth.arpMode == 1
+
+        // Cutoff and LFO rate go to whichever synth the pads are on.
+        let rateKnob = synth.knobs["lfoRate"]!, cutoff = synth.knobs["cutoff"]!, was = (rateKnob.value, cutoff.value)
+        knob(35, [60]); knob(34, [60])     // where the knobs stand
+        rateKnob.set(0.5); cutoff.set(0.5)
+        knob(35, [70]); knob(34, [70])
+        let sound = rateKnob.value > 0.55 && cutoff.value > 0.55 && app.instruments.allSatisfy { i in
+            pads.go(to: .instrument(i.index))
+            return pads.param(ofKnob: "hand.rate") === i.synth.knobs["lfoRate"] && pads.param(ofKnob: "hand.1") === i.synth.knobs["cutoff"]
+        }
+        pads.go(to: .instrument(0))
+        rateKnob.set(was.0); cutoff.set(was.1); rateKnob.handAt = 0; cutoff.handAt = 0
+
+        // Three buttons in a row, a knob under the middle one.
+        let ids = (0..<4).map { _ in UUID() }
+        var pressed = 0
+        let t = Trigger("test.walk", "TEST", .pads, down: { pressed += 1 })
+        let p = Param("test.walkKnob", "TEST", .pads, 0.5) { _ in }
+        walk.area = CGSize(width: 40000, height: 40000)
+        let far: CGFloat = 30000
+        for i in 0..<3 { walk.place(ids[i], CGRect(x: far + CGFloat(i) * 60, y: far, width: 50, height: 30), .press(t)) }
+        walk.place(ids[3], CGRect(x: far + 60, y: far + 60, width: 50, height: 50), .turn(p))
+        let row = (0..<4).map { (id: ids[$0], frame: $0 == 3 ? CGRect(x: far + 60, y: far + 60, width: 50, height: 50) : CGRect(x: far + CGFloat($0) * 60, y: far, width: 50, height: 30)) }
+        let next = Walk.next(from: row[0].frame, .right, among: Array(row.dropFirst())) == ids[1]
+            && Walk.next(from: row[1].frame, .down, among: row.filter { $0.id != ids[1] }) == ids[3]
+            && Walk.next(from: row[2].frame, .right, among: Array(row.prefix(2))) == nil
+        walk.start(at: ids[0])
+        knob(36, [60, 62]); key(0.03); let press = pressed == 1 && !pads.repeatOn
+        knob(37, [60, 62]); key(0.03); let held = walk.holding
+        knob(36, [64]); let turned = p.value > 0.5
+        key(0.03); let letGo = !walk.holding
+        knob(37, [70]); key(0.03); let again = walk.holding; key(0.6)
+        let reset = p.value == 0.5 && walk.holding; key(0.03)
+        let gone = again && reset && !walk.holding && walk.walking && pressed == 1     // held, the key puts a knob back to its default
+        walk.hide()
+        for id in ids { walk.remove(id) }
+        walk.area = nil
+
+        // With no frame up the key is REPEAT, and held it is the ARP.
+        app.setArp(false)
+        key(0.03); let rep = pads.repeatOn
+        key(0.6); let arpOn = synth.arp.isOn && pads.repeatOn
+        Registry.shared.remove(prefix: "test.walk")
+        midi.setBindings(before); app.setArp(arp.0); synth.setArp(mode: arp.2, rate: arp.1)
+        pads.notePattern = pattern; pads.setRepeat(on: on, rate: rate); pads.noteGate = gate; pads.mode = mode
+        check("Walk and list knobs", renewed && left && faster && end && slow && longer && sound && arpSpeed && way && next && press && held && turned && letGo && gone && rep && arpOn,
+              "renewed: \(renewed), own setup left: \(left), speed: \(faster)/\(end)/\(slow), gate: \(longer), cutoff and rate: \(sound), arp: \(arpSpeed)/\(way), next: \(next), press: \(press), knob: \(held)/\(turned)/\(letGo), away: \(gone), key: \(rep)/\(arpOn)")
+    }
+
+    private static func smcPad() {
+        let app = AppModel.shared, midi = app.midi, pads = app.pads, seq = app.seq
+        let before = midi.bindings, mode = pads.mode, latch = pads.latch, recording = seq.recording
+        func wait(_ seconds: Double) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
+        func key(_ number: Int, hold: Double = 0.03) {
+            midi.handle(status: 0xB0, d1: number, d2: 127); wait(hold)
+            midi.handle(status: 0xB0, d1: number, d2: 0); wait(0.05)
+        }
+        func knob(_ number: Int, _ values: [Int]) { for v in values { midi.handle(status: 0xB0, d1: number, d2: v) }; wait(0.05) }
+        midi.setBindings([MIDIBinding(kind: .cc, channel: 0, number: 99, target: "master.volume")])
+        midi.setUpSMCPad()
+        let whole = MIDIManager.smcPad.allSatisfy { b in
+            Registry.shared.triggers[b.target] != nil || Registry.shared.params[b.target] != nil || PadsModel.knobTitle(b.target) != nil
+        }
+        let ids = Set(midi.bindings.map(\.id)).count == midi.bindings.count && midi.bindings.contains { $0.number == 99 }
+        pads.go(to: .drums); pads.latch = false; seq.recording = false
+        pads.setRunning(false)
+        key(29); let rec = seq.recordAt != nil && pads.running; key(29); let recOff = seq.recordAt == nil && !seq.recording && pads.running
+        key(27); let goes = pads.running
+        key(29); key(28); let stops = !pads.running && !seq.recording && seq.recordAt == nil
+        key(27); let starts = pads.running; key(28)
+        key(26); let next = pads.target == .instrument(0); key(25); let back = pads.target == .drums
+        key(26); key(25, hold: 0.6); let loops = pads.target == .loops && !pads.latch
+        key(25, hold: 0.6); let home = pads.target == .instrument(0)
+        let latched = pads.latch
+        key(26, hold: 0.6); let held = pads.latch != latched && pads.target == .instrument(0)
+        key(26, hold: 0.6)
+        // Knob 5 goes with the hand and does not jump: the first message only says where it stands.
+        let cutoff = app.synth.knobs["cutoff"]!, cutoffWas = cutoff.value
+        cutoff.set(0.5)
+        knob(34, [90]); let still = abs(cutoff.value - 0.5) < 0.001
+        knob(34, [91, 92, 93]); let turned = abs(cutoff.value - (0.5 + 3 / 127)) < 0.001
+        knob(34, [127]); let top = cutoff.value == 1
+        pads.go(to: .drums)
+        let filter = app.strip(at: app.routes[Mixer.routeDrums])!.filter, filterWas = filter.value
+        filter.set(0.5)
+        knob(34, [120, 117]); let drums = filter.value < 0.5 && cutoff.value == 1
+        filter.set(filterWas); cutoff.set(cutoffWas)
+        // The second pad bank is the drums even while the pads play the synth.
+        pads.go(to: .instrument(0))
+        let hits = pads.drums.hits[0]
+        midi.handle(status: 0x99, d1: 52, d2: 100); wait(0.03)
+        let l = UnsafeMutablePointer<Float>.allocate(capacity: 512), r = UnsafeMutablePointer<Float>.allocate(capacity: 512)
+        defer { l.deallocate(); r.deallocate() }
+        for _ in 0..<4 { app.mixer.render(128, l, r, cueL: nil, cueR: nil) }
+        midi.handle(status: 0x89, d1: 52, d2: 64); wait(0.03)
+        let bank = pads.drums.hits[0] > hits && !app.synth.engine.isNoteActive(52)
+        filter.handAt = 0; cutoff.handAt = 0     // a script keeps off a control for a moment after a hand
+        midi.setBindings(before); pads.latch = false; pads.mode = mode; pads.latch = latch; seq.recording = recording
+        check("SMC-PAD setup", whole && ids && rec && recOff && goes && stops && starts && next && back && loops && home && held && still && turned && top && drums && bank,
+              "targets: \(whole), kept others: \(ids), rec: \(rec)/\(recOff), play/stop: \(goes)/\(stops)/\(starts), next/prev: \(next)/\(back), loops: \(loops)/\(home), latch by holding: \(held), knob: still \(still), turned \(turned), end \(top), follows to drums \(drums), bank 2 drums: \(bank)")
+    }
+
+    /// What counts as something to save, what a project brings and what stays the performer's, and what a start opens.
+    private static func projects() {
+        let app = AppModel.shared, seq = app.seq, drums = app.pads.drums
+        let was = app.sessionNow(), music = Projects.music(was)
+        let edit = seq.edit, mode = app.pads.mode, bindings = app.midi.bindings
+        // Looking around and giving a key to a device is nothing to save; a hit, a knob and the tempo are.
+        app.pads.mode = mode == .fx ? .drum : .fx
+        app.midi.setBindings(bindings + [MIDIBinding(kind: .cc, channel: 0, number: 99, target: "seq.play")])
+        let quiet = Projects.music(app.sessionNow()) == music
+        app.pads.mode = mode; app.midi.setBindings(bindings)
+        let old = drums.step(edit, 3, 7)
+        drums.setStep(edit, 3, 7, 99); let hit = Projects.music(app.sessionNow()) != music; drums.setStep(edit, 3, 7, old)
+        let level = app.master.value
+        app.master.set(level > 0.5 ? 0.3 : 0.7); let knob = Projects.music(app.sessionNow()) != music; app.master.set(level)
+        let bpm = app.manualBPM
+        app.setManualBPM(bpm + 3); let tempo = Projects.music(app.sessionNow()) != music; app.setManualBPM(bpm)
+        let back = Projects.music(app.sessionNow()) == music
+        check("project: what is a change", quiet && hit && knob && tempo && back, "looking around \(!quiet), hit \(hit), knob \(knob), tempo \(tempo), put back \(back)")
+
+        var mine = Session(), theirs = was
+        mine.midi = [MIDIBinding(kind: .cc, channel: 0, number: 27, target: "seq.play")]; mine.buffer = 256; mine.outputUID = "card"
+        mine.padSetup = PadsModel.Setup(); mine.padSetup?.drumForce = 0.6
+        theirs.buffer = 512; theirs.outputUID = "other"; theirs.bpm = 97
+        let joined = Projects.joined(theirs, settings: mine)
+        check("project: the settings stay the performer's", joined.midi.count == 1 && joined.buffer == 256 && joined.outputUID == "card" && joined.bpm == 97
+              && joined.padSetup?.drumForce == 0.6 && Projects.music(joined) == Projects.music(theirs), "buffer \(joined.buffer), bpm \(joined.bpm ?? 0)")
+
+        func plug(_ keys: [String], _ gain: Double) -> [SavedPlugin] {
+            // The same settings with their keys written in the order given.
+            let xml = "<plist version=\"1.0\"><dict>" + keys.map { "<key>\($0)</key><real>\($0 == "b" ? gain : 1)</real>" }.joined() + "</dict></plist>"
+            return [SavedPlugin(slot: "a", type: 1, subtype: 2, manufacturer: 3, name: "X", state: Data(xml.utf8), enabled: true, format: nil, path: nil, uid: nil, sound: nil, gain: nil)]
+        }
+        let one = Projects.settings(of: plug(["a", "b", "c"], 0.5))
+        check("project: a plug-in's settings", one == Projects.settings(of: plug(["c", "b", "a"], 0.5)) && one != Projects.settings(of: plug(["a", "b", "c"], 0.6)), "another order is the same, another value is not")
+
+        typealias S = Projects.State
+        let starts: [(S?, Bool, Projects.Start)] = [
+            (nil, false, .clean), (nil, true, .first), (S(project: "A"), true, .clean), (S(project: "A", running: true), true, .clean),
+            (S(project: "A", running: true, changed: true), true, .recover), (S(next: "B"), true, .open("B")), (S(running: true, changed: true, next: ""), true, .clean)]
+        check("project: what a start opens", starts.allSatisfy { Projects.start($0.0, hasSession: $0.1) == $0.2 }, starts.map { "\(Projects.start($0.0, hasSession: $0.1))" }.joined(separator: ", "))
+        check("project: names", Projects.safe(" ../a/b:c ") == "-a-b-c" && Projects.free("Night", among: ["night", "Night 2"]) == "Night 3" && Projects.free("Day", among: ["Night"]) == "Day",
+              Projects.safe(" ../a/b:c "))
+    }
+
+    /// A guitar from the pad: > reaches the input, REC counts in and records its loop, again lays on top, held empties,
+    /// PLAY held brings back; and the feel of the pads.
+    private static func padInput(to: (Double) -> Void, holdKey: (Int, Double) -> Void, wait: (Double) -> Void, peak: () -> Float) {
+        let app = AppModel.shared, pads = app.pads, seq = app.seq, mixer = app.mixer, midi = app.midi, input = app.inputs[0]
+        let bindings = midi.bindings, bars = input.loopBars, gate = input.gate.value, live = mixer.inputLive, force = pads.drumForce, noteForce = pads.noteForce
+        midi.handle(status: 0xBF, d1: 127, d2: 0); wait(0.05)
+        midi.setUpSMCPad(); pads.stopAll(); to(16.1); pads.stopAll()
+        pads.go(to: .drums); seq.select(0)
+        for pad in 0..<16 { for step in 0..<64 { pads.drums.setStep(0, pad, step, 0) } }
+        input.clearLoop(); input.loopBars = 1; input.gate.set(0); input.strip.monitor = false
+        var steps = 0
+        while pads.target != .input(0), steps < 12 { holdKey(26, 0.03); steps += 1 }
+        let reached = pads.target == .input(0) && pads.mode == .drum && steps == app.instruments.count + 1
+        // Knob 1 is the length, knob 5 the input's tone.
+        for v in [10, 16, 22, 28] { midi.handle(status: 0xB0, d1: 30, d2: v) }
+        wait(0.05); let longer = input.loopBars > 1; input.loopBars = 1
+        let knob = pads.param(ofKnob: "hand.1") === input.tone && pads.param(ofKnob: "hand.4") === input.drive
+        for i in 0..<128 { mixer.input(channel: 0)[i] = 0.5 * sinf(2 * .pi * Float(i) / 128) }
+        mixer.inputLive = true
+        func at(_ beat: Double) { to(beat); input.refreshLoop() }
+        holdKey(29, 0.05)
+        at(14); let counts = input.loop.phase == .armed && seq.recordSign(at: 14.2)?.text == "REC IN 2" && seq.recordAt == nil && !input.hasLoop
+        at(18); let runs = input.loop.phase == .recording && seq.recordSign(at: 18)?.text == "REC" && seq.recordLight(half: false) && peak() < 0.001
+        at(20.1); mixer.inputLive = false; at(21)
+        at(23); let sounds = input.hasLoop && input.loop.phase == .idle && peak() > 0.02, first = peak()
+        check("device: an input's loop from the pad", reached && longer && knob && counts && runs && sounds,
+              "reached \(reached), bars \(longer), knobs \(knob), counted in \(counts), recorded with MONITOR off \(runs), sounds \(sounds) \(String(format: "%.3f", first))")
+        mixer.inputLive = true
+        holdKey(29, 0.05); at(24); let over = input.loop.phase == .overdub && seq.recordSign(at: 24)?.text == "OVERDUB"
+        at(28.1); holdKey(29, 0.05); mixer.inputLive = false; at(29); at(31)
+        let louder = input.loop.phase == .idle && peak() > first * 1.5
+        holdKey(27, 0.75); at(32); at(34); let undone = input.hasLoop && abs(peak() - first) < first * 0.1
+        holdKey(29, 0.85); at(35); at(36.5); let emptied = !input.hasLoop && input.loop.phase == .idle && seq.running && peak() < 0.001
+        holdKey(27, 0.75); at(38); at(40); let back = input.hasLoop && abs(peak() - first) < first * 0.1
+        check("device: an input's loop: on top, undone, emptied, brought back", over && louder && undone && emptied && back,
+              "overdub \(over), louder \(louder), undone \(undone), emptied \(emptied), back \(back)")
+        holdKey(25, 0.03); let left = !pads.target.isInput; pads.go(to: .input(0)); pads.go(to: .drums)
+        check("pads: to an input and away", left && pads.target == .drums && pads.inputInHand == nil && PadsModel.scales.last.map { $0.name == "Lydian" && $0.steps == [0, 2, 4, 6, 7, 9, 11] } == true, "\(pads.target)")
+        memset(mixer.input(channel: 0), 0, 128 * 4); mixer.inputLive = live
+        pads.stopAll(); to(16.1); pads.stopAll(); input.clearLoop(); input.loopBars = bars; input.gate.set(gate)
+        // Eight soft blows and eight hard ones; the range between them is then the whole range.
+        let feel = midi.feel
+        func blow(_ v: Int) -> Float { midi.handle(status: 0x99, d1: 36, d2: v); wait(0.02); let hit = pads.lastHit[0]; midi.handle(status: 0x89, d1: 36, d2: 0); wait(0.01); return hit }
+        midi.feel = nil; pads.drumForce = 1
+        let level = pads.drumLevel[0]; pads.drumLevel[0] = 1
+        let raw = blow(58)
+        pads.drumForce = 0.5; midi.calibrate()
+        for i in 0..<8 { _ = blow(38 + i % 3) }
+        for i in 0..<8 { _ = blow(98 + i % 5) }
+        let fitted = midi.blows == nil && midi.feel == MIDIManager.Feel(low: 39, high: 100, curve: 1) && pads.drumForce == 1
+        let soft = blow(36), middle = blow(70), hard = blow(110)
+        midi.feel?.curve = 0; let light = blow(70)
+        check("device: the pads fitted to the hand", abs(raw - 58 / 127) < 0.01 && fitted && abs(soft - 0.2) < 0.01 && middle > 0.55 && middle < 0.65 && hard == 1 && light > middle + 0.08,
+              "as sent \(raw), fitted \(fitted) \(String(describing: midi.feel)), soft \(soft), middle \(middle), hard \(hard), light \(light)")
+        pads.drumLevel[0] = level; midi.feel = feel; pads.drumForce = force; pads.noteForce = noteForce
+        midi.forgetLights(); midi.setBindings(bindings)
+    }
+
+    /// The REC key as a performer uses it: counted in, once round an empty pattern, then on top of what is there; and
+    /// what the lights of a device are told meanwhile.
+    private static func recordFlow() {
+        let app = AppModel.shared, pads = app.pads, seq = app.seq, drums = pads.drums, mixer = app.mixer, midi = app.midi
+        let state = seq.state, mode = pads.mode, click = seq.click, bpm = mixer.manualBPM
+        let l = UnsafeMutablePointer<Float>.allocate(capacity: 512), r = UnsafeMutablePointer<Float>.allocate(capacity: 512)
+        defer { l.deallocate(); r.deallocate() }
+        var peak: Float = 0
+        func to(_ beat: Double) {
+            peak = 0
+            for _ in 0..<200_000 where mixer.transportReset || mixer.transport < beat {
+                mixer.render(128, l, r, cueL: nil, cueR: nil); seq.tick()
+                for i in 0..<128 { peak = max(peak, abs(l[i])) }
+            }
+        }
+        func hits(_ pad: Int) -> [Int] { (0..<seq.steps(0)).filter { drums.step(0, pad, $0) > 0 } }
+        pads.stopAll(); pads.go(to: .drums); seq.select(0); seq.setDrumBars(1); seq.click = true
+        for pad in 0..<16 { for step in 0..<64 { drums.setStep(0, pad, step, 0) } }
+        for lane in 0..<seq.laneInstruments.count { seq.setLaneOn(lane, false) }
+        to(mixer.transport + 2)
+
+        // Standing still: four beats are counted in with a click, and nothing is written yet.
+        seq.recordPressed()
+        seq.click = false; let silent = mixer.clickTo == -Double.infinity; seq.click = true
+        to(12.5)
+        let sign = seq.recordSign(at: 60.1), signDark = seq.recordSign(at: 60.7)
+        let blinks = sign?.text == "REC IN 4" && sign?.light == 1 && (signDark?.light ?? 1) < 0.5
+        let clicked = peak > 0.05, waits = seq.recordAt == 64 && !seq.recording && seq.recordCount == 4
+        seq.padPlayed(3, velocity: 0.8)
+        let early = hits(3).isEmpty
+        // A hair ahead of the first beat still belongs to it.
+        to(15.93); seq.padPlayed(0, velocity: 0.8)
+        to(16.3); let began = seq.recording && seq.recordEnd == 80
+        let lit = seq.recordSign(at: 16.7)?.light == 1 && abs((seq.recordSign(at: 18)?.done ?? 0) - 0.5) < 0.01
+        to(18.02); seq.padPlayed(4, velocity: 0.8)
+        // Once round it ends by itself and the pattern plays on.
+        to(20.1)
+        let ended = !seq.recording && seq.recordAt == nil && seq.running
+        let written = hits(0) == [0] && hits(4) == [8]
+        let kick = drums.hits[0]
+        to(24.5); let plays = drums.hits[0] - kick == 1
+        check("record: counted in, once round", blinks && lit && silent && clicked && waits && early && began && ended && written && plays,
+              "sign blinks \(blinks) then stays lit \(lit), silent with CLICK off \(silent), click \(clicked), waits \(waits), early left out \(early), began \(began), ended \(ended), kick \(hits(0)) snare \(hits(4)), plays \(plays)")
+
+        // Running and with something in it: from the next bar, on top, until the key is pressed again; one UNDO takes it back.
+        seq.recordPressed()
+        let next = seq.recordAt == 112 && seq.recordEnd == nil
+        to(28.52); seq.padPlayed(14, velocity: 0.8)
+        to(33); let stays = seq.recording
+        seq.recordPressed()
+        let over = !seq.recording && hits(14) == [2] && hits(0) == [0]
+        seq.undo()
+        check("record: on top, and undo", next && stays && over && hits(14).isEmpty && hits(0) == [0], "next bar \(next), stays \(stays), written \(over), after undo \(hits(14)) \(hits(0))")
+
+        // An empty round does not end the recording: it goes on until something was played, then ends with that round.
+        // And what was recorded is still there after another, empty take and a stop from the screen.
+        for pad in 0..<16 { for step in 0..<64 { drums.setStep(0, pad, step, 0) } }
+        seq.recordPressed()
+        let first = Double(seq.recordAt ?? 0) / 4
+        to(first + 4.5); let goesOn = seq.recording
+        to(first + 5.02); seq.padPlayed(0, velocity: 0.3)
+        to(first + 8.2); let done = !seq.recording && hits(0) == [4]
+        seq.recordPressed(); seq.recordPressed(); seq.recordPressed()
+        to(first + 16.2); pads.setRunning(false)
+        let kept = seq.state.drums[0].count == 3
+        check("record: waits for the hand, and is kept", goesOn && done && kept, "goes on \(goesOn), ended with the round \(done), kept \(kept)")
+        drums.setStep(0, 0, 4, 0); drums.setStep(0, 0, 0, 100)
+        pads.setRunning(true)
+        to(mixer.transport + 1)
+
+        // A chord held to the end of the recording is written to the end.
+        pads.go(to: .instrument(0))
+        let lane = seq.ensureLane(for: 0), was = seq.notes(ofLane: lane)
+        seq.selectLane(lane); seq.setLaneBars(1); seq.clearNotes(seq.noteEdit)
+        seq.recordPressed()
+        let at = Double(seq.recordAt ?? 0) / 4
+        to(at + 1.02); seq.noteDown(60, velocity: 0.8, instrument: 0)
+        to(at + 4.2)
+        let chord = seq.notes(ofLane: lane).first { $0.note == 60 }
+        check("record: a held note at the end", !seq.recording && chord?.step == 4 && chord?.length == 12, "step \(chord?.step ?? -1), length \(chord?.length ?? -1), was \(was.count)")
+
+        // A track that is switched off is switched on by recording on it, and what was recorded is heard.
+        pads.go(to: .drums)
+        seq.setDrumsOn(false); seq.setLaneOn(lane, false)
+        for pad in 0..<16 { for step in 0..<64 { drums.setStep(0, pad, step, 0) } }
+        seq.recordPressed()
+        let from = Double(seq.recordAt ?? 0) / 4
+        to(from + 1.02); seq.padPlayed(0, velocity: 0.8)
+        to(from + 4.2)
+        let struck = drums.hits[0]
+        to(from + 5.3)
+        let sounds = drums.hits[0] - struck == 1, others = seq.laneOn[lane] == false
+        pads.go(to: .instrument(0)); seq.recordPressed()
+        let laneToo = seq.laneOn[lane]
+        seq.recordPressed()
+        check("record: a track that is off", seq.drumsOn && sounds && others && laneToo, "drums on \(seq.drumsOn), heard \(sounds), other tracks left alone \(others), lane on \(laneToo)")
+        drums.setStep(0, 0, 4, 0); drums.setStep(0, 0, 0, 100)
+
+        // PLAY starts at the top, first step included.
+        pads.stopAll()
+        let before = drums.hits[0]
+        seq.start(); to(16.2)
+        let top = drums.hits[0] - before == 1
+        pads.stopAll()
+        check("play: from the top", top && !seq.running, "kicks \(drums.hits[0] - before) (expected 1), drums on \(seq.drumsOn), written \(hits(0)), pattern \(drums.pattern), at \(mixer.transport)")
+
+        // A key set to stay lit sends "on" with one press and "off" with the next: each is a press.
+        midi.forgetLights()
+        let bindings = midi.bindings
+        var sent: [[UInt8]] = []
+        midi.sendOut = { sent.append($0) }
+        midi.setUpSMCPad()
+        func wait(_ seconds: Double) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
+        midi.handle(status: 0xB0, d1: 29, d2: 127); wait(1.6)
+        let on = seq.recordAt != nil
+        midi.sendLights(); let told = sent.contains([0xB0, 29, 127])
+        midi.handle(status: 0xB0, d1: 29, d2: 0); wait(0.05)
+        let off = seq.recordAt == nil && !seq.recording
+        midi.sendLights(); let dark = sent.last == [0xB0, 29, 0]
+        // The light script asks: every light is told once, then only what changes.
+        pads.stopAll(); pads.go(to: .drums)
+        midi.handle(status: 0xBF, d1: 127, d2: 1); wait(0.05); sent = []
+        midi.sendLights(); midi.sendLights()
+        let all = sent.filter { $0[0] == 0xBF && $0[1] < 16 }.count
+        wait(1.2); sent = []; midi.sendLights(); midi.sendLights(); sent = []
+        midi.sendLights(); midi.sendLights(); let quiet = sent.isEmpty
+        drums.hit(5, velocity: 1); mixer.render(128, l, r, cueL: nil, cueR: nil)
+        midi.sendLights(); midi.sendLights()
+        let flash = sent.contains { $0[0] == 0xBF && $0[1] == 5 && $0[2] & 64 != 0 }
+        check("device: record key and lights", on && told && off && dark && all == 16 && quiet && flash,
+              "lit key on/off \(on)/\(off), told \(told)/\(dark), all pads \(all), quiet \(quiet), a drum lights its pad \(flash)")
+        midi.forgetLights()
+        // By cable and Bluetooth at once: the copy is left out, two presses of one source are not.
+        let press: UInt32 = 0xB01D7F
+        let one = !midi.cameTwice(press, from: 1, at: 100) && midi.cameTwice(press, from: 2, at: 100.02)
+        let two = !midi.cameTwice(press, from: 1, at: 100.05) && !midi.cameTwice(press, from: 1, at: 100.07) && !midi.cameTwice(press, from: 2, at: 101)
+        // The SMC-PAD as measured: two ports of its cable and Bluetooth, nine milliseconds apart. One press is one press.
+        pads.stopAll()
+        let mark = "test \(UUID().uuidString)"
+        Log.write(mark)
+        func threeWays(_ value: UInt32, _ at: Double) {
+            for (source, late) in [(1, 0.0), (2, 0.0), (3, 0.009)] where !midi.cameTwice(0xB01D00 | value, from: source, at: at + late) {
+                midi.handle(status: 0xB0, d1: 29, d2: Int(value))
+            }
+        }
+        threeWays(127, 200); wait(0.6)
+        let counts = seq.recordAt != nil && seq.running
+        threeWays(0, 204); wait(0.05)
+        let ends = seq.recordAt == nil && !seq.recording
+        check("device: three ways at once", one && two && counts && ends, "copy left out \(one), presses kept \(two), counts in \(counts), second press ends it \(ends)")
+        // The stop key set to stay lit: "off" is a press too.
+        midi.handle(status: 0xB0, d1: 28, d2: 127); wait(0.6)
+        seq.start(); midi.handle(status: 0xB0, d1: 28, d2: 0); wait(0.05)
+        check("device: a stop key that stays lit", !seq.running, "stopped \(!seq.running)")
+        midi.handle(status: 0xB0, d1: 27, d2: 127); wait(0.7)
+        let plays1 = seq.running; pads.stopAll()
+        midi.handle(status: 0xB0, d1: 27, d2: 0); wait(0.05)
+        check("device: a play key that stays lit", plays1 && seq.running, "first press \(plays1), second \(seq.running)")
+        pads.stopAll()
+        to(16.5)     // the start that was asked for is carried out before the next test
+        Log.flush()
+        let log = (try? String(contentsOf: Log.file, encoding: .utf8)).flatMap { $0.components(separatedBy: mark).last } ?? ""
+        let lines = log.components(separatedBy: "\n")
+        check("log", lines.filter { $0.contains("CC 29 = 127") && $0.contains("seq.rec") }.count == 1 && log.contains("rec   waits for step") && log.contains("REC pressed again") && log.contains("seq   stops"),
+              "\(lines.count) lines")
+        midi.sendOut = nil
+        midi.setBindings(bindings)
+        // The REC key held empties the pattern of what the pads play, and PLAY held brings it back, from a standstill too.
+        func holdKey(_ number: Int, _ seconds: Double) {
+            midi.handle(status: 0xB0, d1: number, d2: 127); wait(seconds)
+            midi.handle(status: 0xB0, d1: number, d2: 0); wait(0.05)
+        }
+        midi.handle(status: 0xBF, d1: 127, d2: 0); wait(0.05)
+        midi.setUpSMCPad(); pads.stopAll(); pads.go(to: .drums); seq.setLaneBars(1)
+        for step in 0..<64 { drums.setStep(0, 0, step, step == 0 || step == 8 ? 100 : 0) }
+        seq.selectLane(lane); _ = seq.addNote(note: 60, step: 2, length: 2)
+        pads.go(to: .drums)     // the page took the pads with it
+        holdKey(29, 0.85)
+        let emptied = hits(0).isEmpty && !seq.running && seq.recordAt == nil && !seq.recording, others2 = !seq.notes(ofLane: lane).isEmpty
+        let says = seq.recordSign(at: 0)?.text == "CLEARED"
+        holdKey(27, 0.75)
+        let back = hits(0) == [0, 8] && seq.running
+        pads.go(to: .instrument(0)); holdKey(29, 0.85)
+        let laneOnly = seq.notes(ofLane: lane).isEmpty && hits(0) == [0, 8] && seq.running && !seq.recording
+        // A pad struck while the key is held loses its own sound only, on either bank, and says nothing.
+        func holdAnd(_ note: Int) {
+            midi.handle(status: 0xB0, d1: 29, d2: 127); wait(0.55)
+            midi.handle(status: 0x99, d1: note, d2: 100); wait(0.05); midi.handle(status: 0x89, d1: note, d2: 0); wait(0.3)
+            midi.handle(status: 0xB0, d1: 29, d2: 0); wait(0.05)
+        }
+        pads.stopAll(); pads.go(to: .drums)
+        for step in 0..<16 { drums.setStep(0, 3, step, step == 4 ? 100 : 0); drums.setStep(0, 4, step, step == 6 ? 100 : 0) }
+        pads.setRunning(true)
+        let silentHits = drums.hits[3]
+        holdAnd(39); let one3 = hits(3).isEmpty && hits(0) == [0, 8] && hits(4) == [6] && seq.running && !seq.recording && seq.recordAt == nil && drums.hits[3] == silentHits
+        holdAnd(56); let one4 = hits(4).isEmpty && hits(0) == [0, 8]
+        seq.undo(); seq.undo(); let both = hits(3) == [4] && hits(4) == [6]
+        for step in 0..<16 { drums.setStep(0, 3, step, 0); drums.setStep(0, 4, step, 0) }
+        pads.go(to: .instrument(0)); seq.selectLane(lane); pads.go(to: .instrument(0))
+        let low = pads.note(of: 0), high = pads.note(of: 5)
+        _ = seq.addNote(note: low, step: 0, length: 2); _ = seq.addNote(note: high, step: 4, length: 2)
+        holdAnd(36); let oneNote = seq.notes(ofLane: lane).map(\.note) == [high]
+        seq.clearLane(lane)
+        check("device: REC held and a pad", one3 && one4 && both && oneNote, "one drum \(one3), on the second bank \(one4), brought back \(both), one note \(oneNote)")
+        pads.stopAll(); pads.go(to: .loops); holdKey(29, 0.85)
+        let safe = hits(0) == [0, 8]
+        pads.stopAll(); pads.go(to: .drums); holdKey(29, 0.1)
+        let short = seq.recordAt != nil && hits(0) == [0, 8]
+        pads.stopAll()
+        to(16.5)
+        midi.forgetLights()
+        midi.setBindings(bindings)
+        check("device: REC held empties the pattern", emptied && others2 && says && back && laneOnly && safe && short,
+              "drums \(emptied), notes left \(others2), said \(says), brought back \(back), the synth alone \(laneOnly), nothing on LOOPS \(safe), a short press records \(short)")
+        padInput(to: to, holdKey: holdKey, wait: wait) { peak }
+        seq.click = click; seq.state = state; pads.mode = mode; mixer.manualBPM = bpm
+    }
+
     private static func check(_ name: String, _ ok: Bool, _ detail: String) {
         print("\(ok ? "PASS" : "FAIL")  \(name): \(detail)")
         if !ok { failures += 1 }
@@ -279,6 +732,13 @@ enum SelfTest {
         check("script error", !engine.isRunning("bozuk") && (engine.console.last ?? "").contains("line 3"), engine.console.last ?? "")
         engine.stopAll()
 
+        // A file that knows a track's tempo gives it; a senseless one is left out.
+        let gridWas = (mixer.decks[0].bpm, mixer.decks[0].gridOffset)
+        engine.run("deck('A').grid(117, 0.25); deck('A').grid(4, 0.25)", name: "grid", onTheBar: false)
+        check("deck: a grid from a file", mixer.decks[0].bpm == 117 && mixer.decks[0].gridOffset == 0.25, "\(mixer.decks[0].bpm) BPM, first beat \(mixer.decks[0].gridOffset) s")
+        app.decks[0].setGrid(bpm: nil, offset: gridWas.1); mixer.decks[0].bpm = gridWas.0; app.decks[0].bpm = gridWas.0
+        engine.stopAll()
+
         // The sequencer's channels: the drums and each note lane have their own length and their own
         // switch; what is played is written to the lane of the instrument played; and all of it is saved.
         do {
@@ -418,6 +878,27 @@ enum SelfTest {
             var back: Float = 0
             run(to: 36, start: &t, input: { _ in 0 }) { _, l, _ in back = max(back, abs(l)) }
             check("loop recorder: a cut recording is dropped, a saved loop returns", thrown && back > 0.5, "atıldı: \(thrown), geri gelen döngünün tepesi \(String(format: "%.2f", back))")
+            // A sound card that hands the playing over late: it is written where it was played, and the loop comes round without a gap.
+            let late = Looper(), lag = 960
+            late.run = true; late.heard = false; late.lag = lag
+            var from = 0.5, at = 0, gap = 0, off2: Float = 0, live: Float = 0
+            func pass(to beat: Double, _ body: (Double, Float) -> Void) {
+                while from < beat {
+                    for i in 0..<n { let b0 = from + Double(i - lag) * bps; a[i] = 0.2 + 0.1 * Float(b0 - (b0 / 4).rounded(.down) * 4); b[i] = a[i] }
+                    late.process(a, b, n, transport: from, beatsPerSample: bps)
+                    for i in 0..<n { body(from + Double(i) * bps, a[i]) }
+                    at += n; from += Double(n) * bps
+                }
+            }
+            late.arm(slot: 0, bars: 1, transport: from, beatsPerSample: bps)
+            pass(to: 7.99) { _, v in live = max(live, abs(v)) }
+            pass(to: 15.9) { t, v in
+                guard t >= 8.001 else { return }
+                let want = 0.2 + 0.1 * Float(t - (t / 4).rounded(.down) * 4)
+                if abs(v) < 0.01 { gap += 1 }
+                if t.truncatingRemainder(dividingBy: 4) > 0.01, t.truncatingRemainder(dividingBy: 4) < 3.99 { off2 = max(off2, abs(v - want)) }
+            }
+            check("loop recorder: a late input lands where it was played", live == 0 && gap == 0 && off2 < 0.002, "heard meanwhile \(live), silent samples \(gap), furthest off \(off2)")
         }
 
         // An input's loop goes through the mixer: it sounds with the sound card's input closed, on the
@@ -1397,6 +1878,33 @@ enum SelfTest {
             check("a note the sequencer ends leaves the hand's", kept && started && !e.isNoteActive(48), "elle tutulan sürdü: \(kept), yalnız sequencer'ınki başladı: \(started), bitti: \(!e.isNoteActive(48))")
             Registry.shared.remove(prefix: SynthModel.prefix(91) + ".")
         }
+        // A string slid at a beat: two semitones up from there, on the sample; back to rest when what is scheduled is forgotten.
+        do {
+            let e = Synth(sr: Float(sr))
+            let model = SynthModel(engine: e, index: 92)
+            e.params.osc1Wave = 3; e.params.oscMix = 0; e.params.sub = 0; e.params.unison = 1; e.params.cutoff = 1; e.params.glide = 0
+            e.params.lfoPitch = 0; e.params.aS = 1
+            var c = BeatClock()
+            func hz(_ beats: Double) -> Double {
+                var out = [Float]()
+                for _ in 0..<Int(beats / (Double(block) * c.beatsPerSample)) {
+                    e.render(l, r, block, clock: c); c.transport += Double(block) * c.beatsPerSample
+                    out.append(contentsOf: UnsafeBufferPointer(start: l, count: block))
+                }
+                return frequency(Array(out.suffix(out.count / 2)), sr: sr)
+            }
+            e.schedule(note: 69, velocity: 0.8, at: c.transport, length: 40)
+            e.scheduleBend(1, at: c.transport + 2)
+            let before = hz(1.9), after = hz(2)
+            e.forgetScheduled()
+            _ = hz(0.1)
+            e.schedule(note: 69, velocity: 0.8, at: c.transport, length: 4)
+            let rest = hz(2)
+            check("a string slides at a beat", abs(before - 440) < 1 && abs(after - 493.88) < 1 && abs(rest - 440) < 1,
+                  String(format: "%.1f, then %.1f, then %.1f Hz", before, after, rest))
+            _ = model
+            Registry.shared.remove(prefix: SynthModel.prefix(92) + ".")
+        }
         // The LFO synced to the tempo: one cycle a bar, at the start of its cycle on every bar line, and
         // twice as fast in hertz when the tempo doubles; free, it does not follow the transport at all.
         do {
@@ -2207,6 +2715,10 @@ enum SelfTest {
             let unbound = !midi.key(code: 12, down: true, repeated: false)
             midi.removeKey(49); midi.removeKey(50)
             midi.learning = false
+            smcPad()
+            walk()
+            recordFlow()
+            projects()
             check("key learn", sync != nil && toggled && full && restored && unbound && midi.keyBindings.isEmpty,
                   "tuş düğmeye bastı: \(toggled), fader tuş basılıyken tam: \(full), bırakınca eski yerine: \(restored)")
         }

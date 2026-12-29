@@ -79,6 +79,11 @@ struct PulsApp: App {
             fflush(stdout)
             _exit(0)
         }
+        if let i = args.firstIndex(of: "--plugin-window"), i + 2 < args.count {
+            // Opens a VST3 instrument's own window and nothing else, and keeps writing what is set in it to a
+            // saved sound, once a second, until the window's app is quit:  --plugin-window <bundle> /path/Name.json
+            PluginBench.run(bundle: args[i + 1], file: args[i + 2])
+        }
         if args.contains("--drum-levels") {
             // How loud each drum of each kit is, to check a kit's balance by number: the loudest tenth of a
             // second as the ear weighs it (K-weighted, LKFS) and the peak, for one full-strength hit.
@@ -471,7 +476,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if let name = value("--pads") {
             let wanted = ["dizi": PadsModel.Mode.steps, "davul": .drum, "fx": .fx, "sahne": .stage, "notes": .notes, "split": .split, "loops": .loops]
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { if let m = wanted[name] { AppModel.shared.pads.mode = m } }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { if let m = wanted[name] { AppModel.shared.pads.mode = m } else if name == "input" { AppModel.shared.pads.go(to: .input(0)) } }
             // With --blocks the drum block is on the surface too.
             if args.contains("--blocks") { DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { AppModel.shared.layout.open(.drums) } }
         }
@@ -530,6 +535,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 AppModel.shared.tutor.show("First time? ▶ TUTORIAL shows the whole desk in four minutes by playing it.", target: "show.tutorial", seconds: 9)
             }
         }
+        // To try it: --sandbox --projects --then-open=<name> picks a project from the menu by itself (none: a clean desk).
+        if Host.testing, let name = value("--then-open") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { AppModel.shared.projects.open(name.isEmpty ? nil : name) }
+        }
+        // To try it: --sandbox --try-walk goes round a real window the way a device does and says what happened.
+        // The same for the recording's sign: presses REC once.
+        if Host.testing, args.contains("--try-rec") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) { AppModel.shared.seq.recordPressed(); print("rec pressed"); fflush(stdout) }
+        }
+        if Host.testing, args.contains("--try-walk") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) { Walk.shared.tryOut() }
+        }
+        // The red button asks before the window goes: after Cancel there has to be a window to go back to.
+        if AppModel.shared.projects.on {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                let close = NSApp.windows.first { $0.identifier?.rawValue.hasPrefix("main") == true }?.standardWindowButton(.closeButton)
+                close?.target = NSApp
+                close?.action = #selector(NSApplication.terminate(_:))
+            }
+        }
         // The search field would otherwise take the keyboard as the window opens, and the keys would type
         // into it instead of playing the synth.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
@@ -567,6 +592,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // A show still running takes its own instruments and outs away before the session is saved.
         AppModel.shared.engine.stopAll()
         AppModel.shared.saveNow()
+        AppModel.shared.projects.ended()
         AppModel.shared.io.stop()
         // Straight out once everything is saved and the sound has stopped. Some plug-ins (Kontakt) keep
         // threads of their own running and fall over when the process takes their code apart on the ordinary
@@ -574,5 +600,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if AppModel.shared.plugins.slots.contains(where: { $0.loaded }) { fflush(stdout); _exit(0) }
     }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        AppModel.shared.projects.mayLeave() ? .terminateNow : .terminateCancel
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+}
+
+/// One plug-in on its own, to set up a sound with (see `--plugin-window`).
+enum PluginBench {
+    static func run(bundle: String, file: String) -> Never {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.regular)
+        guard let info = (PluginCatalog.readVST3(bundle) ?? []).first(where: { $0.instrument }) else { print("no instrument in \(bundle)"); exit(1) }
+        guard let unit = try? PluginUnit(vst3: info, sampleRate: 48_000) else { print("could not open \(info.name)"); exit(1) }
+        if let data = try? Data(contentsOf: URL(fileURLWithPath: file)), let s = try? JSONDecoder().decode(SavedPlugin.self, from: data) { unit.state = s.state }
+        unit.openWindow()
+        let l = UnsafeMutablePointer<Float>.allocate(capacity: 512), r = UnsafeMutablePointer<Float>.allocate(capacity: 512)
+        var block = 0, peak: Float = 0
+        Timer.scheduledTimer(withTimeInterval: 512.0 / 48_000, repeats: true) { _ in
+            // Its audio runs, unheard: a sampler loads what is chosen in it only while it is running.
+            if block % 375 == 0 { unit.note(57, velocity: 100, offset: 0) }
+            if block % 375 == 180 { unit.note(57, velocity: 0, offset: 0) }
+            unit.generate(l, r, 512)
+            for k in 0..<512 { peak = max(peak, abs(l[k])) }
+            block += 1
+        }
+        Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
+            guard let state = unit.state else { return }
+            let entry = SavedPlugin(slot: "inst0", type: 0, subtype: 0, manufacturer: 0, name: info.name, state: state,
+                                    enabled: true, format: "vst3", path: info.path, uid: info.uid, sound: nil, gain: nil)
+            if let data = try? JSONEncoder().encode(entry) { try? data.write(to: URL(fileURLWithPath: file), options: .atomic) }
+            print(String(format: "state %d bytes, peak %.4f", state.count, peak)); fflush(stdout)
+            peak = 0
+        }
+        app.run()
+        exit(0)
+    }
 }

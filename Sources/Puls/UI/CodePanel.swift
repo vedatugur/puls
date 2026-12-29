@@ -116,6 +116,7 @@ struct CodePanel: View {
       synth.chord(['a3','c4','e4'])   synth.arp(true)   synth.latch(true)
       synth.arpSet({ mode: 'updown', rate: '1/16', octaves: 2 })
       synth.patch({ reso: 0.4, env: 0.5 }, ['saw','sqr'])   synth.allOff()
+      synth.bend(-1, { at: 6.5 })      the string slides, in semitones (-2 to 2); bend(0) puts it back
 
     INSTRUMENTS and OUTS (an instrument is a synth of its own; an out is a mixer channel)
       const bass = inst('BASS')        the instrument of that name, added when there is none; inst(2) is the second
@@ -148,7 +149,7 @@ struct CodePanel: View {
       space: steps   ~ rest   a3*2 repeat   [a b] squeeze   <a b> take turns   , layer
 
     DECKS and EFFECTS
-      const A = deck('A')   A.play()  A.pause()  A.seek(beat)  A.beat()
+      const A = deck('A')   A.play()  A.pause()  A.seek(beat)  A.beat()  A.grid(117, 0)
       A.sync(true)  A.loopBeats(4)  A.loop(true)  A.halve()  A.cue(1)  A.setCue(1, 32)  A.alignTo(B)
       A.load('~/Music/track.mp3')   A.loadStem('drums')
       fx(1).slot(2, { type: 'delay', amount: 0.4, param: 0.3, on: true })     types include pitch (param 0.5 = no shift), eq, comp, limit, duck
@@ -300,7 +301,7 @@ struct CodePanel: View {
                     Divider()
                     Button("Show the folder in Finder") { files.reveal() }
                 } label: { MenuChip(text: "FILE") }
-                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                    .menuStyle(.button).buttonStyle(.plain).walkable().menuIndicator(.hidden).fixedSize()
                     .help("New folder, import or export, show the files in Finder")
                 Spacer(minLength: 0)
             }
@@ -317,7 +318,7 @@ struct CodePanel: View {
                     .frame(width: 18, height: 18)
                     .background(RoundedRectangle(cornerRadius: 5).fill(running ? Zone.stage.color : Color.white.opacity(0.1)))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.plain).walkable()
             .help(running ? "Stop this layer" : "Start this file as a layer: it comes in on the next bar")
             Text((name as NSString).lastPathComponent).font(Theme.mono(10)).lineLimit(1)
                 .foregroundStyle(open ? Theme.text : Theme.dim)

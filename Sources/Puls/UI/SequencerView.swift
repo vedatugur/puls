@@ -143,8 +143,10 @@ struct SequencerView: View {
         return HStack(spacing: 5) {
             Pad(trigger: app.pads.run, label: seq.running ? "■ STOP" : "▶ PLAY").frame(width: 58)
                 .help("Run or stop every track. The same key as ▶ SEQ on the pads.")
-            Chip(text: (seq.recording ? "● REC" : "○ REC") + recordTarget, on: seq.recording, tint: .red) { seq.recording.toggle() }
-                .fixedSize().spot("seq.rec").help("On: while the sequencer runs, what you play is written to the nearest step of the track you play: drums to DRUMS, notes to the instrument the pads or the keyboard are playing")
+            Chip(text: recordText + recordTarget, on: seq.recording || seq.recordAt != nil || (app.pads.inputInHand?.loop.phase ?? .idle) != .idle, tint: seq.recordAt != nil ? .yellow : .red) { app.pads.recordKey.press() }
+                .fixedSize().modifier(Learnable(id: "seq.rec")).spot("seq.rec").help("Records what you play into the track you play. Standing still, it counts one bar in; running, it waits for the next bar. An empty pattern is recorded once round and then plays by itself; on one that has something you play on top until you press REC again.")
+            Chip(text: "CLICK", on: seq.click) { seq.click.toggle() }.fixedSize().spot("seq.click")
+                .help("Off, the top bar counts silently beside the tempo. On, a click while counting in, and while recording when no drums play. With spare outputs it goes to the headphones only.")
             Rectangle().fill(Theme.stroke).frame(width: 1, height: 16).padding(.horizontal, 3)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 3) {
@@ -167,10 +169,19 @@ struct SequencerView: View {
         Chip(text: text, on: on, tint: tint, action: action).fixedSize()
     }
 
+    private var recordText: String {
+        let seq = app.seq
+        if let input = app.pads.inputInHand, input.loop.phase != .idle { return LoopChannel.keyText(input.loop, has: input.hasLoop) }
+        if seq.recordAt != nil { return "● IN \(seq.recordCount)" }
+        guard seq.recording else { return "○ REC" }
+        return seq.recordCount > 0 ? "● REC \(seq.recordCount)" : "● REC"
+    }
+
     /// Where a recording goes right now: the track the pads are playing.
     private var recordTarget: String {
         let pads = app.pads
         let name = app.instrument(pads.noteTarget)?.name ?? "SYNTH"
+        if let input = pads.inputInHand { return " → " + input.name }
         switch pads.mode {
         case .drum, .steps, .cue: return " → DRUMS"
         case .split: return " → DRUMS + " + name
@@ -269,7 +280,7 @@ struct SequencerView: View {
                     Button("Copy every track to pattern \(Sequencer.patternNames[p])") { seq.copy(to: p) }
                 }
             } label: { MenuChip(text: "COPY") }
-                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                .menuStyle(.button).buttonStyle(.plain).walkable().menuIndicator(.hidden).fixedSize()
                 .help("Copy every track's pattern (each the one it is on) to another letter")
             Chip(text: "UNDO") { seq.undo() }.fixedSize().opacity(seq.canUndo ? 1 : 0.4).help("Undo the last change or the last recording pass")
             Menu {
@@ -278,7 +289,7 @@ struct SequencerView: View {
                 Divider()
                 Button("Every track") { seq.clear() }
             } label: { MenuChip(text: "CLEAR") }
-                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().spot("seq.clearAll")
+                .menuStyle(.button).buttonStyle(.plain).walkable().menuIndicator(.hidden).fixedSize().spot("seq.clearAll")
                 .help("Empty the drums, every instrument, or all of it, each in the pattern it is on (UNDO brings it back)")
         }
     }
@@ -315,7 +326,7 @@ struct SequencerView: View {
                     Button("To the nearest \(name)") { seq.quantize(to: grid) }
                 }
             } label: { MenuChip(text: "QUANTIZE") }
-                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().spot("seq.quantize")
+                .menuStyle(.button).buttonStyle(.plain).walkable().menuIndicator(.hidden).fixedSize().spot("seq.quantize")
                 .help(drums ? "Pull the selected hits onto a coarser grid" : "Pull starts onto a coarser grid. With notes selected, only those; with nothing selected, every note of this instrument.")
             if !drums {
                 Chip(text: "ACROSS LANES", on: seq.allLanes, tint: .yellow) { seq.allLanes.toggle() }.fixedSize()
@@ -335,7 +346,7 @@ struct SequencerView: View {
                     }
                 }
             } label: { MenuChip(text: "COPY") }
-                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().spot("seq.copy")
+                .menuStyle(.button).buttonStyle(.plain).walkable().menuIndicator(.hidden).fixedSize().spot("seq.copy")
                 .help(drums ? "Copy the drums' pattern to another letter" : "Copy this pattern to another letter, or the same notes to another instrument")
             Chip(text: "UNDO") { seq.undo() }.fixedSize().opacity(seq.canUndo ? 1 : 0.4).help("Undo the last change or the last recording pass")
             Menu {
@@ -343,7 +354,7 @@ struct SequencerView: View {
                 Divider()
                 Button("Every track") { seq.clear() }
             } label: { MenuChip(text: "CLEAR") }
-                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().spot("seq.clear")
+                .menuStyle(.button).buttonStyle(.plain).walkable().menuIndicator(.hidden).fixedSize().spot("seq.clear")
                 .help("Empty this track's pattern, or every track (UNDO brings it back)")
         }
     }
@@ -777,7 +788,7 @@ struct SeqAllView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading).padding(.leading, 4)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).frame(width: 64)
+        .buttonStyle(.plain).walkable().frame(width: 64)
         .help("Open this track's page")
     }
 

@@ -125,6 +125,8 @@ final class Synth {
         var note: Int32
         var vel: Float      // 0 = note off
     }
+    /// The mark of a pitch wheel move among the timed notes; its `vel` is where the wheel goes, -1...1.
+    private static let wheel: Int32 = -1
     private let timedIn = UnsafeMutablePointer<Timed>.allocate(capacity: 256)
     private var timedInCount = 0
     private let timed = UnsafeMutablePointer<Timed>.allocate(capacity: 1024)
@@ -181,6 +183,16 @@ final class Synth {
         os_unfair_lock_unlock(&lock)
     }
 
+    /// Moves the pitch wheel at a transport beat: a slide or a push of the string, -1...1 (two semitones).
+    func scheduleBend(_ value: Float, at beat: Double) {
+        os_unfair_lock_lock(&lock)
+        if timedInCount < 256 {
+            timedIn[timedInCount] = Timed(beat: beat, note: Synth.wheel, vel: min(1, max(-1, value)))
+            timedInCount += 1
+        }
+        os_unfair_lock_unlock(&lock)
+    }
+
     /// Forgets every scheduled note that has not sounded yet and ends the scheduled ones that are sounding:
     /// what is scheduled after this is all that plays.
     func forgetScheduled() {
@@ -197,6 +209,7 @@ final class Synth {
                 let e = timed[i]
                 timedCount -= 1
                 timed[i] = timed[timedCount]
+                if e.note == Synth.wheel { moveWheel(e.vel); continue }
                 // A note the sequencer ends is let go only if no hand holds the same note (a key, a pad):
                 // the sequencer's note and the hand's are one voice, and the hand's must go on.
                 if e.vel > 0 { startVoice(Int(e.note), e.vel) } else if !isHeldByHand(Int(e.note)) { releaseVoice(Int(e.note)) }
@@ -234,6 +247,18 @@ final class Synth {
         guard notesOutCount < 256 else { return }
         notesOut[notesOutCount] = UInt32(blockOffset & 0xFFFF) | UInt32(note & 0x7F) << 16 | UInt32(velocity & 0x7F) << 24
         notesOutCount += 1
+    }
+
+    /// The wheel's moves in the block just rendered, for an instrument plug-in to follow.
+    let bendsOut = UnsafeMutablePointer<(offset: Int32, value: Float)>.allocate(capacity: 64)
+    private(set) var bendsOutCount = 0
+    /// Where the scheduled wheel stands. Apart from `params.bend`, which is the hand's own wheel.
+    private var wheelAt: Float = 0
+    private func moveWheel(_ value: Float) {
+        wheelAt = value
+        guard bendsOutCount < 64 else { return }
+        bendsOut[bendsOutCount] = (Int32(blockOffset), value)
+        bendsOutCount += 1
     }
 
     private func startVoice(_ note: Int, _ vel: Float) {
@@ -370,6 +395,7 @@ final class Synth {
     func render(_ outL: UnsafeMutablePointer<Float>, _ outR: UnsafeMutablePointer<Float>, _ n: Int, clock: BeatClock) {
         memset(outL, 0, n * 4); memset(outR, 0, n * 4)
         notesOutCount = 0
+        bendsOutCount = 0
         blockOffset = 0
         var count = 0
         if os_unfair_lock_trylock(&lock) {
@@ -378,8 +404,9 @@ final class Synth {
             eventCount = 0
             if dropScheduled {
                 dropScheduled = false
-                for i in 0..<timedCount where timed[i].vel == 0 { releaseVoice(Int(timed[i].note)) }
+                for i in 0..<timedCount where timed[i].vel == 0 && timed[i].note != Synth.wheel { releaseVoice(Int(timed[i].note)) }
                 timedCount = 0
+                if wheelAt != 0 { moveWheel(0) }
             }
             let incoming = min(timedInCount, 1024 - timedCount)
             if incoming > 0 { memcpy(timed + timedCount, timedIn, incoming * MemoryLayout<Timed>.stride) }
@@ -404,7 +431,6 @@ final class Synth {
         let fb = p.reso * 4.1
         let resoComp = 1 + p.reso * 1.6
         let osc2Ratio = powf(2, (p.osc2Semi + p.osc2Detune / 100) / 12)
-        let bendRatio = powf(2, p.bend * 2 / 12)
         let glideCoef: Float = p.glide > 0.001 ? 1 - expf(-16 / (p.glide * sr)) : 1
         let pw = clampf(p.pulseWidth, 0.05, 0.95)
 
@@ -424,6 +450,7 @@ final class Synth {
                 if lfoPhase >= 1 { lfoPhase -= 1 }
             }
             let lfo = sinf(2 * .pi * lfoPhase)
+            let bendRatio = powf(2, (p.bend + wheelAt) * 2 / 12)
             let vib = powf(2, lfo * (p.lfoPitch + p.mod * 0.5) / 12)
             for vi in 0..<Synth.voiceCount where voices[vi].active {
                 var v = voices[vi]

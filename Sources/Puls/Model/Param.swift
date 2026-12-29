@@ -152,6 +152,7 @@ final class Registry {
     func title(_ id: String) -> String {
         if let p = params[id] { return "\(Registry.zoneName(p.zone)) \(p.name)" }
         if let t = triggers[id] { return "\(Registry.zoneName(t.zone)) \(t.name)" }
+        if let name = PadsModel.knobTitle(id) { return name }
         return id
     }
 

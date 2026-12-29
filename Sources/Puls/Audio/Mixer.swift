@@ -244,6 +244,11 @@ final class Mixer {
     private(set) var transport: Double = 0
     /// Set to start the transport again from zero at the next block.
     var transportReset = false
+    /// Where that start is, in beats: the sequencer starts a little ahead of a bar, or a count-in ahead of it.
+    var transportStart: Double = 0
+    /// The click: heard on every beat from one beat up to (not including) another.
+    var clickFrom = Double.infinity, clickTo = -Double.infinity
+    private var clickBeat = Double.nan, clickPos = Int.max, clickHigh = false
     private(set) var renderLoad: Float = 0
     let scope = StereoRing(capacityPow2: 16384)
 
@@ -251,6 +256,8 @@ final class Mixer {
     let inBuf = allocFloats(Mixer.maxInputChannels * Mixer.maxFrames)
     @inline(__always) func input(channel: Int) -> UnsafeMutablePointer<Float> { inBuf + min(max(0, channel), Mixer.maxInputChannels - 1) * Mixer.maxFrames }
     var inputLive = false
+    /// How late the input is against what is heard, in samples: the sound card's way out and in, and the buffers between.
+    var inputLag = 0
     /// The input strips: the first is always there (`input`), the others are brought into use as
     /// inputs are added. Each listens to one input of the sound card and goes to an out.
     let inputStrips: [InputStrip]
@@ -439,8 +446,9 @@ final class Mixer {
         }
         PluginUnit.tempo = Double(c.bpm)
         if transportReset {
-            transport = 0
+            transport = transportStart
             transportReset = false
+            transportStart = 0
             synth.dropScheduled = true
             drums.dropScheduled = true
         }
@@ -478,6 +486,27 @@ final class Mixer {
         } else {
             memcpy(l, chL, n * 4); memcpy(r, chR, n * 4)
             filled[o] = true
+        }
+    }
+
+    /// The click for counting in and recording: to the headphones when there are spare outputs, and never into the
+    /// recording of the performance.
+    private func click(_ l: UnsafeMutablePointer<Float>, _ r: UnsafeMutablePointer<Float>, _ n: Int, _ fsr: Float) {
+        let beat = clock.transport.rounded(.up)
+        var from = 0
+        if beat >= clickFrom, beat < clickTo, beat != clickBeat, beat < clock.transport + Double(n) * clock.beatsPerSample {
+            clickBeat = beat
+            clickPos = 0
+            clickHigh = Int(beat) % 4 == 0
+            from = min(n - 1, max(0, Int((beat - clock.transport) / clock.beatsPerSample)))
+        }
+        let length = Int(fsr * 0.05)
+        guard clickPos < length else { return }
+        let w = 2 * Float.pi * (clickHigh ? 1760 : 1175) / fsr
+        for i in from..<n where clickPos < length {
+            let v = sinf(Float(clickPos) * w) * expf(-Float(clickPos) / (0.009 * fsr)) * 0.4
+            l[i] = clampf(l[i] + v, -1, 1); r[i] = clampf(r[i] + v, -1, 1)
+            clickPos += 1
         }
     }
 
@@ -522,6 +551,7 @@ final class Mixer {
                         let e = engine.notesOut[k]
                         plugin.note(UInt8((e >> 16) & 0x7F), velocity: UInt8((e >> 24) & 0x7F), offset: Int(e & 0xFFFF))
                     }
+                    for k in 0..<engine.bendsOutCount { plugin.bend(engine.bendsOut[k].value, offset: Int(engine.bendsOut[k].offset)) }
                     if i == drumKit {
                         // The drum machine's strikes, as the notes of a kit. Each is let go at the start of
                         // the next block: a drum sample plays itself out.
@@ -550,12 +580,15 @@ final class Mixer {
             guard live || looper.busy else { continue }
             if live {
                 let strip = inputStrips[k]
-                strip.process(input(channel: strip.channel), input(channel: strip.channel + 1), chL, chR, n)
+                strip.process(input(channel: strip.channel), input(channel: strip.channel + 1), chL, chR, n, keep: looper.busy)
             } else {
                 memset(chL, 0, n * 4); memset(chR, 0, n * 4)
             }
             if looper.busy {
-                looper.run = seqRunning
+                looper.run = seqRunning && clock.transport >= Double(drums.from) * 0.25
+                looper.counting = seqRunning && !looper.run
+                looper.heard = !live || inputStrips[k].monitor
+                looper.lag = live ? inputLag : 0
                 looper.pattern = drums.pattern
                 looper.process(chL, chR, n, transport: clock.transport, beatsPerSample: clock.beatsPerSample)
             }
@@ -617,6 +650,8 @@ final class Mixer {
                 cueR[i] = clampf((cueSumR[i] * (1 - mixv) + outR[i] * mixv) * vol, -1, 1)
             }
         }
+
+        click(cueL ?? outL, cueR ?? outR, n, fsr)
 
         if previewPlaying, os_unfair_lock_trylock(&previewLock) {
             if let t = previewTrack {

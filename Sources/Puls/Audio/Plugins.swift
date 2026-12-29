@@ -403,6 +403,14 @@ final class PluginUnit {
         if let au { MusicDeviceMIDIEvent(au, velocity > 0 ? 0x90 : 0x80, UInt32(note), UInt32(velocity), UInt32(max(0, offset))) }
     }
 
+    /// The pitch wheel, -1...1: a string pushed or slid. How far it goes is the instrument's own setting,
+    /// two semitones on most.
+    func bend(_ value: Float, offset: Int) {
+        if let vst { vst3_bend(vst, value, Int32(max(0, offset))); return }
+        let wheel = UInt32(min(16_383, max(0, Int((value * 8192).rounded()) + 8192)))
+        if let au { MusicDeviceMIDIEvent(au, 0xE0, wheel & 0x7F, wheel >> 7, UInt32(max(0, offset))) }
+    }
+
     /// The ready sound in Apple's sampler (see `ReadySounds`), if this unit is playing one.
     private(set) var sound: String?
     /// How much louder an instrument is made on its way out. Apple's sampler plays far quieter than the

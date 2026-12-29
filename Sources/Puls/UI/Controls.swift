@@ -675,7 +675,7 @@ struct Knob: View {
         }) { KnobFace(param: param, size: size, label: label, showValue: start != nil || hover) }
             .frame(width: size + 6, height: size + 12)
             .onHover { hover = $0 }
-            .modifier(Placed(key: "p." + param.id, set: { param.frame = $0 }, clear: { param.frame = .zero; param.held = false }))
+            .modifier(Placed(key: "p." + param.id, set: { param.frame = $0 }, clear: { param.frame = .zero; param.held = false })).walkable(.turn(param))
             .modifier(Learnable(id: param.id))
             .help("\(param.name): drag, or two-finger scroll over it. Shift for fine adjustment, double-click for the default.")
     }
@@ -735,7 +735,7 @@ struct VFader: View {
                 return from + (inverted ? 1 : -1) * Float(t.height / travel * fine)
             }) { VFaderFace(param: param, cap: cap, inverted: inverted) }
         }
-        .modifier(Placed(key: "p." + param.id, set: { param.frame = $0 }, clear: { param.frame = .zero; param.held = false }))
+        .modifier(Placed(key: "p." + param.id, set: { param.frame = $0 }, clear: { param.frame = .zero; param.held = false })).walkable(.turn(param))
         .modifier(Learnable(id: param.id))
     }
 }
@@ -775,7 +775,7 @@ struct HFader: View {
             let travel = max(1, geo.size.width - cap)
             Island(hand: Hand.on(param) { from, t in from + Float(t.width / travel) }) { HFaderFace(param: param, cap: cap) }
         }
-        .modifier(Placed(key: "p." + param.id, set: { param.frame = $0 }, clear: { param.frame = .zero; param.held = false }))
+        .modifier(Placed(key: "p." + param.id, set: { param.frame = $0 }, clear: { param.frame = .zero; param.held = false })).walkable(.turn(param))
         .modifier(Learnable(id: param.id))
     }
 }
@@ -814,7 +814,7 @@ struct Pad: View {
         })
         .accessibilityLabel("\(Registry.zoneName(trigger.zone)) \(trigger.name)")
         .accessibilityValue(trigger.isOn ? "on" : "off")
-        .modifier(Placed(key: "t." + trigger.id, set: { trigger.frame = $0 }, clear: { trigger.frame = .zero }))
+        .modifier(Placed(key: "t." + trigger.id, set: { trigger.frame = $0 }, clear: { trigger.frame = .zero })).walkable(.press(trigger))
         .modifier(Learnable(id: trigger.id))
     }
 }
@@ -854,7 +854,7 @@ struct Chip: View {
                 .background(KeyFace(on: on, tint: tint))
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).walkable()
     }
 }
 

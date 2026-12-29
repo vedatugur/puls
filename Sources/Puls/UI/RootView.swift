@@ -344,10 +344,28 @@ struct TopBar: View {
                     Button((app.tutor.captions ? "✓ " : "   ") + "Captions: the text it writes on screen") { app.tutor.captions.toggle() }
                     Button((app.tutor.pointers ? "✓ " : "   ") + "Pointers: the yellow frame around a control") { app.tutor.pointers.toggle() }
                 } label: { MenuChip(text: "PLAY") }
-                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().frame(height: 24)
+                    .menuStyle(.button).buttonStyle(.plain).walkable().menuIndicator(.hidden).fixedSize().frame(height: 24)
                     .spot("top.play")
                     .modifier(Placed(key: "t.play", set: { app.showButton.frame = $0; app.tutorialButton.frame = $0 }, clear: {}))
                     .help("The app plays a piece by itself: a show, or a tutorial that writes on screen what it is doing. Pick which one here; the choice is remembered.")
+                // The project on the desk: save it, open another, start clean.
+                Menu {
+                    Text(app.projects.current.map { "Project: " + $0 } ?? "This project has no name yet")
+                    Button("Save") { app.projects.save() }
+                    Button("Save as…") { app.projects.saveAs() }
+                    Divider()
+                    Menu("Open") {
+                        ForEach(app.projects.names, id: \.self) { name in
+                            Button((app.projects.current == name ? "✓ " : "   ") + name) { app.projects.open(name) }
+                        }
+                    }.disabled(app.projects.names.isEmpty)
+                    Button("New: a clean desk") { app.projects.open(nil) }
+                    Divider()
+                    Button("Show the projects in Finder") { app.projects.showInFinder() }
+                } label: { MenuChip(text: "PROJECT") }
+                    .menuStyle(.button).buttonStyle(.plain).walkable().menuIndicator(.hidden).fixedSize().frame(height: 24)
+                    .spot("top.project")
+                    .help("Save what is on the desk under a name, open a project, or start clean. Puls opens with a clean desk every time and asks before it closes if something is not saved. Opening a project starts Puls again.")
                 // The stage: its three looks, the controls hidden, a second screen.
                 Menu {
                     ForEach(app.sceneButtons.indices, id: \.self) { i in
@@ -357,7 +375,7 @@ struct TopBar: View {
                     Button("Hide the controls: the stage alone (Tab)") { app.hideUI.press(); app.hideUI.release() }
                     Button((app.stage.stageWindowOpen ? "✓ " : "   ") + "2nd screen: the stage on another display") { StageWindow.shared.toggle() }
                 } label: { MenuChip(text: "STAGE") }
-                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().frame(height: 24)
+                    .menuStyle(.button).buttonStyle(.plain).walkable().menuIndicator(.hidden).fixedSize().frame(height: 24)
                     .spot("top.stage")
                     .modifier(Placed(key: "t.stage", set: { f in app.sceneButtons.forEach { $0.frame = f }; app.hideUI.frame = f }, clear: {}))
                     .help("The look of the stage behind the controls (NEON, FLOW, GEO), the controls hidden so the stage fills the screen, and the stage on a second display")
@@ -403,7 +421,7 @@ struct TopBar: View {
                     }
                     Button((app.link.enabled ? "✓ " : "   ") + "Ableton Link: share the tempo on this network") { app.link.enabled.toggle() }
                 } label: { MenuChip(text: "LAYOUT") }
-                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().frame(height: 24)
+                    .menuStyle(.button).buttonStyle(.plain).walkable().menuIndicator(.hidden).fixedSize().frame(height: 24)
                     .spot("top.addBlock").spot("top.more").spot(app.layout.arranging ? "top.layout" : "top.arrange")
                     .help("Arrange the blocks, put a block on the surface (one you closed, a new instrument, an input, a keypad), keep and recall arrangements; also MIDI learn and Ableton Link")
             }
@@ -462,10 +480,24 @@ struct TopBar: View {
                              at: CGPoint(x: 62, y: size.height / 2), anchor: .trailing)
                     ctx.draw(ctx.resolve(Text("BPM").font(Theme.label(8.5)).foregroundStyle(Theme.faint)),
                              at: CGPoint(x: 70, y: size.height / 2 + 2), anchor: .leading)
+                    let sign = app.seq.recordSign(at: app.mixer.transport)
+                    if let sign {
+                        let plate = Path(roundedRect: CGRect(x: 91, y: 0, width: size.width - 91, height: size.height), cornerRadius: 7)
+                        ctx.fill(plate, with: .color(.red.opacity(0.85 * sign.light)))
+                        ctx.stroke(plate, with: .color(.red), lineWidth: 1.5)
+                        if let done = sign.done {
+                            ctx.fill(Path(CGRect(x: 96, y: size.height - 4, width: (size.width - 101) * done, height: 2)), with: .color(.white))
+                        }
+                    }
                     for i in 0..<4 {
                         let r = CGRect(x: 96 + CGFloat(i) * 18, y: size.height / 2 - 4, width: 14, height: 8)
                         ctx.fill(Path(roundedRect: r, cornerRadius: 2),
-                                 with: .color(i == beatInBar ? (i == 0 ? Color.white : Zone.stage.color) : Color.white.opacity(0.14)))
+                                 with: .color(i == beatInBar ? (i == 0 || sign != nil ? Color.white : Zone.stage.color) : Color.white.opacity(0.14)))
+                    }
+                    if let sign {
+                        ctx.draw(ctx.resolve(Text(sign.text).font(Theme.mono(11, .bold)).foregroundStyle(Color.white)),
+                                 at: CGPoint(x: 171, y: size.height / 2), anchor: .leading)
+                        return
                     }
                     let label = master >= 0 ? "MASTER \(master == 0 ? "A" : "B")" : "FREE"
                     let color = master == 0 ? Zone.deckA.color : (master == 1 ? Zone.deckB.color : Theme.faint)
@@ -551,7 +583,7 @@ struct RootView: View {
             DispatchQueue.main.async {
                 guard let window = NSApp.windows.first(where: { $0.title == "Puls" && $0.contentView != nil }),
                       let layer = IslandLayer.view(in: window) else { return }
-                let host = DisplayHost(rootView: TutorOverlay().environment(AppModel.shared))
+                let host = DisplayHost(rootView: ZStack { TutorOverlay(); WalkFrame() }.environment(AppModel.shared))
                 host.sizingOptions = []
                 host.safeAreaRegions = []
                 layer.setTop(host)

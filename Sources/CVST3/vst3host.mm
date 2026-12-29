@@ -10,6 +10,7 @@
 #include "pluginterfaces/vst/ivstaudioprocessor.h"
 #include "pluginterfaces/vst/ivsteditcontroller.h"
 #include "pluginterfaces/vst/ivstevents.h"
+#include "pluginterfaces/vst/ivstmidicontrollers.h"
 #include "pluginterfaces/vst/ivstprocesscontext.h"
 #include "pluginterfaces/gui/iplugview.h"
 #import <Cocoa/Cocoa.h>
@@ -106,6 +107,8 @@ struct vst3_plugin {
     std::vector<std::vector<float *>> inPointers, outPointers;
     std::vector<float> inL, inR, spare, silence;
     int inChannels = 0, outChannels = 0;
+    // The parameter the instrument moves with the pitch wheel, asked for once when it is opened.
+    ParamID bendParam = kNoParamId;
 };
 
 extern "C" {
@@ -204,6 +207,10 @@ vst3_plugin *vst3_open (const char *path, const char *uid, double sampleRate, in
         if (p->controller) p->controller->setComponentHandler (&p->handler);
         p->changes.setMaxParameters (64);
         p->changesOut.setMaxParameters (64);
+        if (FUnknownPtr<IMidiMapping> mapping (p->controller); mapping) {
+            ParamID id = kNoParamId;
+            if (mapping->getMidiControllerAssignment (0, 0, kPitchBend, id) == kResultOk) p->bendParam = id;
+        }
         if (!vst3_prepare (p, sampleRate, maxFrames)) { copy (error, errorSize, "eklenti bu ses biçimini kabul etmedi"); vst3_close (p); return nullptr; }
         return p;
     }
@@ -240,6 +247,15 @@ void vst3_note (vst3_plugin *p, int note, int velocity, int offset) {
         e.noteOff.channel = 0; e.noteOff.pitch = (int16)note; e.noteOff.velocity = 0; e.noteOff.noteId = -1;
     }
     p->events.addEvent (e);
+}
+
+void vst3_bend (vst3_plugin *p, float bend, int offset) {
+    if (!p || p->bendParam == kNoParamId) return;
+    int32 index = 0;
+    if (auto *queue = p->changes.addParameterData (p->bendParam, index)) {
+        int32 point = 0;
+        queue->addPoint (offset < 0 ? 0 : offset, 0.5 + 0.5 * (bend < -1 ? -1 : bend > 1 ? 1 : bend), point);
+    }
 }
 
 int vst3_process (vst3_plugin *p, const float *inL, const float *inR, float *outL, float *outR, int frames) {

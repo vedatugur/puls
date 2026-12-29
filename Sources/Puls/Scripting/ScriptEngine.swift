@@ -278,6 +278,10 @@ final class ScriptEngine {
             let n = min(127, max(0, Int(note.rounded())))
             model(i).synth.engine.schedule(note: n, velocity: Float(vel), at: run.origin + beat, length: length)
         } as @convention(block) (Double, Double, Double, Double, Double) -> Void)
+        put("_bend", { [weak self, weak run] (i: Double, semitones: Double, beat: Double) in
+            guard self != nil, let run else { return }
+            model(i).synth.engine.scheduleBend(Float(semitones / 2), at: run.origin + beat)
+        } as @convention(block) (Double, Double, Double) -> Void)
         put("_chord", { [weak self] (i: Double, notes: [Double]) in
             guard self != nil else { return }
             let synth = model(i).synth
@@ -578,6 +582,8 @@ final class ScriptEngine {
         case "bpm": return d.effectiveBPM
         case "beat": return beatLength > 0 ? (d.position - d.gridOffset) / beatLength : 0
         case "seekBeat": if beatLength > 0 { d.seek(max(0, d.gridOffset + arg * beatLength)) }
+        case "gridBPM": m.setGrid(bpm: arg, offset: nil)
+        case "gridAt": m.setGrid(bpm: nil, offset: arg)
         case "sync": if m.sync != (arg > 0.5) { tap(m.syncButton) }
         case "keylock": if m.keylock != (arg > 0.5) { tap(m.keyButton) }
         case "quantize": if m.quantize != (arg > 0.5) { tap(m.quantButton) }
@@ -716,6 +722,8 @@ enum ScriptPrelude {
       return {
         /// One note. `at` is a beat on the timeline (default: now), `length` in beats.
         note: (n, o = {}) => _note(i, midi(n), o.velocity ?? 0.85, o.at ?? __now, o.length ?? 0.5),
+        // The pitch wheel, in semitones (-2 to 2), at a beat: a string slid or pushed. 0 puts it back.
+        bend: (semitones, o = {}) => _bend(i, semitones, o.at ?? __now),
         /// A looping line: synth.seq('a3 c4 [e4 g4] ~', { cycle: 4 }) repeats every four beats.
         seq: (src, o = {}) => {
           const cycle = o.cycle ?? 4, gate = o.gate ?? 0.8, vel = o.velocity ?? 0.85, shift = 12 * (o.octave ?? 0);
@@ -815,6 +823,9 @@ enum ScriptPrelude {
         halve: () => cmd('halve'), double: () => cmd('double'), jump: dir => cmd('jump', dir),
         cue: n => cmd('cue', n), setCue: (n, beat) => _deckCue(i, n, beat), alignTo: other => cmd('alignTo', other.index),
         tempo: v => set(id + '.tempo', v),
+        /// The file's true tempo and where its first beat is, in seconds, when they are known: deck('A').grid(117, 0).
+        /// The desk follows the grid of the deck that plays. It holds until another file is loaded; nothing is kept.
+        grid: (bpm, at = 0) => { cmd('gridBPM', bpm); cmd('gridAt', at); },
       };
     }
     function fx(unit) {

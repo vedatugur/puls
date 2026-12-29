@@ -31,6 +31,12 @@ final class Looper {
     /// Set by the mixer before each block: whether the sequencer runs, and the pattern that sounds.
     var run = false
     var pattern = 0
+    /// The sequencer runs but is still counting in: a recording that waits goes on waiting.
+    var counting = false
+    /// Whether the input itself is heard (MONITOR). It is recorded either way.
+    var heard = true
+    /// How many samples late the input arrives, against what the player hears: it is written that much earlier.
+    var lag = 0
     /// True while there is anything to do: a loop to play or a recording under way. Read by the
     /// audio thread without the lock, to skip an input that has nothing.
     private(set) var busy = false
@@ -43,7 +49,8 @@ final class Looper {
 
     /// Gets ready to record `bars` bars into a pattern's loop, from the next bar line on.
     /// What that loop held is replaced.
-    func arm(slot s: Int, bars: Int, transport: Double, beatsPerSample: Double) {
+    /// `at` names the bar line itself, for a start that is counted in.
+    func arm(slot s: Int, bars: Int, transport: Double, beatsPerSample: Double, at: Double? = nil) {
         guard s >= 0, s < Looper.slots, beatsPerSample > 0 else { return }
         let length = Double(max(1, min(8, bars)) * 4)
         let count = max(64, Int((length / beatsPerSample).rounded()))
@@ -55,6 +62,7 @@ final class Looper {
         slot = s
         armBeat = (transport / 4).rounded(.down) * 4 + 4
         if armBeat - transport > 3.98 { armBeat -= 4 }             // standing on the line: start now
+        if let at { armBeat = at }
         endBeat = armBeat + length
         lastIndex = -1
         phase = .armed
@@ -161,9 +169,14 @@ final class Looper {
     /// `chL`/`chR` hold the input's sound for this block; the loop is recorded from them and then
     /// added to them. `t0` is the transport at the first sample.
     func process(_ chL: UnsafeMutablePointer<Float>, _ chR: UnsafeMutablePointer<Float>, _ n: Int, transport t0: Double, beatsPerSample bps: Double) {
-        guard os_unfair_lock_trylock(&lock) else { return }
+        guard os_unfair_lock_trylock(&lock) else {
+            if !heard { memset(chL, 0, n * 4); memset(chR, 0, n * 4) }
+            return
+        }
         defer { os_unfair_lock_unlock(&lock) }
         guard run else {
+            if !heard { memset(chL, 0, n * 4); memset(chR, 0, n * 4) }
+            if counting { return }
             // The sequencer stopped: a recording that had not finished is thrown away.
             if phase == .armed || phase == .recording { ready[slot] = false; beats[slot] = 0; phase = .idle; refresh() }
             else if phase == .overdub { phase = .idle; finished = slot }
@@ -171,14 +184,18 @@ final class Looper {
         }
         let p = min(Looper.slots - 1, max(0, pattern))
         var top: Float = 0
+        let live: Float = heard ? 1 : 0, late = Double(lag) * bps
         for i in 0..<n {
             let t = t0 + Double(i) * bps
             let a = chL[i], b = chR[i]
-            if phase == .armed, t >= armBeat { phase = .recording; lastIndex = -1 }
+            // Where the player was when this sample was played.
+            let tw = t - late
+            // Half a sample of room at both ends: rounding must not skip the first one.
+            if phase == .armed, tw >= armBeat - bps * 0.5 { phase = .recording; lastIndex = -1 }
             if phase == .recording, let wl = l[slot], let wr = r[slot] {
                 let count = frames[slot]
                 // At the tempo it was armed at the place is a whole number give or take rounding: lean past the edge.
-                let index = Int(place(t, slot) + 0.001) % count
+                let index = Int(place(tw, slot) + 0.001) % count
                 // A tempo a little faster than when it was armed steps over a sample now and then.
                 if lastIndex >= 0 {
                     var k = (lastIndex + 1) % count, guardCount = 0
@@ -186,9 +203,10 @@ final class Looper {
                 }
                 wl[index] = a; wr[index] = b
                 lastIndex = index
-                if t + bps >= endBeat { phase = .idle; ready[slot] = true; playing[slot] = true; finished = slot }
+                if tw + bps >= endBeat - bps * 0.5 { phase = .idle; ready[slot] = true; playing[slot] = true; finished = slot }
             }
-            if ready[p], playing[p], let pl = l[p], let pr = r[p] {
+            // The loop comes round on the bar line, while the last of the recording is still on its way in.
+            if (ready[p] && playing[p]) || (phase == .recording && slot == p && lag > 0 && t >= endBeat - bps * 0.5), let pl = l[p], let pr = r[p] {
                 let count = frames[p]
                 let pos = place(t, p)
                 let i0 = min(count - 1, Int(pos)), i1 = (i0 + 1) % count
@@ -196,12 +214,12 @@ final class Looper {
                 let outL = pl[i0] + (pl[i1] - pl[i0]) * f, outR = pr[i0] + (pr[i1] - pr[i0]) * f
                 if phase == .overdub, slot == p {
                     // Written after it was read, at or behind the read head: what is laid on is heard a turn later, not now.
-                    let w = Int(pos + 0.001) % count
+                    let w = Int((lag > 0 ? place(tw, p) : pos) + 0.001) % count
                     if w != lastIndex { pl[w] += a; pr[w] += b; lastIndex = w }
                 }
-                chL[i] = a + outL; chR[i] = b + outR
+                chL[i] = a * live + outL; chR[i] = b * live + outR
                 let m = max(abs(outL), abs(outR)); if m > top { top = m }
-            }
+            } else if !heard { chL[i] = 0; chR[i] = 0 }
         }
         peak = top
         refresh()

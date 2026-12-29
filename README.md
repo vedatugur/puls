@@ -11,6 +11,7 @@ visuals behind the controls.
 - [Running it](#running-it)
 - [What is in it](#what-is-in-it)
 - [Where things are in this repository](#where-things-are-in-this-repository)
+- [Projects](#projects)
 - [The sequencer](#the-sequencer)
 - [Pads](#pads)
 - [Outs, instruments, inputs and routing](#outs-instruments-inputs-and-routing)
@@ -182,6 +183,23 @@ docs/                      pictures, the logo and its drafts, and the plans
 Every control goes through one path (`Param.set`, `Trigger.press`): the mouse, the keyboard, MIDI and
 performance files all land in the same place, and the sound and the stage both hear about it there.
 
+## Projects
+
+Puls opens with a clean desk every time. What you made is kept as a **project**: the patterns, the LOOPS pads, the
+instruments and their sounds, the mixer, the effects, the tempo, the input's loops and the blocks' places.
+
+- **PROJECT** at the top saves (`Save`, `Save as…`), opens one, or starts a new clean desk. Opening starts Puls again with it.
+- Closing Puls with something unsaved asks **Save**, **Don't Save** or **Cancel**. With nothing changed it just closes.
+  Looking around (a page, a face of the pads) and giving keys to a device are not changes to a project.
+- If Puls did not close properly, the next start asks whether to bring your last work back.
+- Your settings belong to no project and stay as they are: what a device's keys do, the sound card, the music folders,
+  your own kits and grooves. A clean desk also keeps the blocks where you have them; opening a project puts them where
+  they were in it.
+- The first start of a version with projects keeps the desk as it was until then as the project "My desk until <day>".
+
+A project is a folder in `~/Library/Application Support/Puls/Projects`; to delete or copy one, use the Finder.
+Tracks loaded on the decks are not part of a project.
+
 ## The sequencer
 
 **SEQ** in the top bar opens the sequencer in place of the bottom row. Everything in it is a **track**: one
@@ -210,9 +228,18 @@ for the drums and one for every instrument. Every track has its own four pattern
   … the one waiting). **EVERY TRACK A B C D** on ALL is like a scene: every track goes to the same letter, all
   together at the end of the longest playing pattern. The inputs' loops follow the drums' pattern.
 - Each track's switch (**▶ ON / ■ OFF**) and length (**BARS 1 2 4**) are on its page and on its row in ALL.
-- **REC**: while it is on and the sequencer runs, what you play is written to the nearest sixteenth of the track
-  you play: drums to DRUMS, notes to the instrument the pads or the keyboard are playing, in the pattern that
-  track is playing. The key says where it goes ("● REC → BASS").
+- **REC** writes what you play to the nearest sixteenth of the track you play: drums to DRUMS, notes to the
+  instrument the pads or the keyboard are playing, in the pattern that track is playing. The key says where it goes
+  ("● REC → BASS").
+  - Standing still, one bar is counted in. Running, the recording waits for the next bar. The sign beside the tempo in the
+    top bar blinks red with the beat and counts down ("REC IN 4"), stays lit while it records, and goes when it ends.
+  - An empty pattern is recorded once round (its **BARS**) and then plays by itself; rounds in which nothing is played
+    do not count, so it waits for you. On a pattern that has something
+    you play on top, round after round, until you press REC again.
+  - **CLICK** (off by default) sounds while counting in, and while recording when no drums play. With spare outputs it goes to the
+    headphones only; it is never in the recording of the performance.
+  - **▶ PLAY** starts at the top of the patterns. While a deck, others on Link or a running file set the beat, a start
+    is the next bar line of theirs.
 - **DRAW** carries a note by its body and lengthens or shortens it by its right end. **SELECT** picks things by
   dragging a frame or clicking them one by one (Shift adds, ⌘A takes everything on the page). What is picked
   moves together (drag, or the arrow keys; Shift moves a beat, or an octave up and down), **LONGER / SHORTER**
@@ -241,6 +268,15 @@ For guitar or vocals: **● LOOP** on the input's card, and on its row in the se
 - What is recorded is the sound after the input's own processing (gate, compressor, drive, tone). Loops are kept
   with the session (WAV files in the `Donguler` folder). The input's `input.loop` key can be learned by MIDI,
   for a foot pedal.
+
+**From a pad controller.** The inputs stand in the **◀ ▶** row of what the pads play, after the instruments. On an
+input the pads go on playing the drums, and the device's keys are the input's: **●** counts a bar in beside the
+tempo and records (the first press opens the input), again lays more on top, again ends that; held, it empties the
+loop, and **▶** held brings the last state back. Knob 1 is the length (1, 2, 4 bars), knobs 2-6 the input's TRIM,
+COMP, DRIVE, TONE and GATE, and knob 1 of the second bank its fader.
+
+The input is recorded whether or not MONITOR is on, and earlier by what the sound card says its way out and in
+takes, so a guitar played to the beat comes back on the beat.
 
 ## Pads
 
@@ -281,7 +317,7 @@ latched note" in the gear silences them all.
 Lower on a pad plays harder, higher softer. On an instrument the octave keys are on the left of the pads, and
 the strip on the right changes with the target: CUT (filter cutoff) on a synth, VEL on a plug-in instrument,
 HIT on the drums, AMT on the effects. **KEY** and **SCALE** pick the instrument's key: every pad is a note of
-the scale (Chromatic, Major, Minor, two pentatonics, Dorian, Harmonic minor), so nothing sounds wrong, and the
+the scale (Chromatic, Major, Minor, two pentatonics, Dorian, Harmonic minor, Lydian), so nothing sounds wrong, and the
 root notes are white. **1 2 3 4** beside them are the instrument's kept moments (the held notes, REPEAT, GATE,
 key and scale): a press on an empty one keeps what is playing, on a full one goes back to it; **KEEP** writes
 over or empties one. In a narrow block this line is drawn short.
@@ -368,6 +404,50 @@ LEARN, click the control on screen, then move the MIDI control or press a key (E
 or fader turns it fully up while held and lets it back when released. Bound keys are listed in the MIDI tab; a
 click there removes one.
 
+**What LEARN reaches on the pads:** ◀ ▶, every target by itself (a second press goes back to the one before),
+LATCH, REPEAT, ▶ SEQ and the sequencer's REC. The MIDI tab also has four **KNOBS** that go with the hand: on a
+synth they turn its cutoff, resonance, envelope and release, on the drums their channel's filter, low, mid and
+high, on FX how much of each unit is heard. They never jump: a control goes on from where it is.
+
+**M-VAVE SMC-PAD.** While one is connected, the MIDI tab shows **SET UP SMC-PAD**, which connects all of it:
+
+| On the device | In Puls |
+|---|---|
+| Pads, first bank | The sixteen pads, whatever they play |
+| Pads, second bank | Always the drums |
+| **▶** | The sequencer starts from the top; held while it plays: takes back the last recording |
+| **❚❚** | Everything stops: the sequencer, its recording, loops and latched notes |
+| **●** | Recording what you play (see REC above): counted in, or from the next bar; held (with the light script below): a pad struck meanwhile loses its own sound from the pattern (only the snare, only one note); let go without a pad, the whole pattern of the track the pads play is emptied (**▶** held brings it back) |
+| **<** **>** | What the pads play: the previous, the next |
+| **CALIBRATE** (MIDI tab, PAD FEEL) | Fits the pads to your hand: eight soft blows, eight hard ones, and that range becomes the whole range. LIGHT, EVEN and FIRM bend what lies between; HIT and VEL go to full |
+| **<** held | LOOPS, and back again |
+| **>** held | LATCH |
+| Knob 1 | REPEAT: hits per bar, then the ready sequences; while the ARP runs, its speed |
+| Knobs 2-4 | Resonance, envelope and release of the synth in hand; on the drums low, mid and high |
+| Knob 5 | Cutoff of the synth in hand; on the drums their filter |
+| Knob 6 | LFO rate of the synth in hand |
+| Knobs 7, 8 | Walk the screen: 7 left and right, 8 up and down (on both banks) |
+| Knobs 1-6, second bank | Level of what the pads play, level of the drums, attack, LFO to cutoff, ARP direction, GATE |
+| **NOTE REPEAT** (with the light script below) | REPEAT; held: the ARP. While the walk's frame is up it is the mouse on what is in it: the left button, held the right one (a knob goes back to its default) |
+
+**Walking the screen.** Turn knob 7 or 8 and a white frame shows where you are; the next notches move it. NOTE REPEAT
+presses a button or opens a menu, whose rows the same knobs then walk; knob 7 to the left comes back out of a submenu. Held on a knob or a fader,
+NOTE REPEAT puts it back to its default, as a double-click does; on anything else it is the right mouse button: the menu of a pad, a drum or a kept moment. Held again it closes a menu. On a knob or a fader the frame turns green
+and both knobs turn it until NOTE REPEAT is pressed again. The frame goes by itself after a few seconds.
+The sequencer's grid is drawn as one piece, so its single steps are not on the way.
+
+SHIFT stays inside the device and sends nothing by itself, and so does NOTE REPEAT without the light script.
+
+**LOG** in the MIDI tab shows `log.txt`, where Puls writes down which keys and pads a device sent, what they did, and when
+the sequencer and a recording started and ended. It stays on this Mac.
+
+**Lights.** The device's own program does not light anything Puls tells it to. `devices/smc-pad-puls.py` is a script for
+the device (firmware V100 or later) that does: every pad in its colour in Puls and bright while it sounds, ● blinking
+while a recording waits and lit while it records, ▶ lit while the sequencer runs, and NOTE REPEAT as the pads' REPEAT.
+Compile it in the workbench of [M-VAVE's MIDI community](https://community.m-vave.com/midi/#/editor) (it needs an account there), put the
+file in a PY slot with MidiSuite, and choose the slot with SHIFT and a key (PY1 is SHIFT and <). SHIFT and ● goes back to the factory
+program.
+
 ## Moving and sizing blocks
 
 The screen is made of blocks in rows and columns (decks, mixer, two effect panels, synth, pads, input, tabs,
@@ -400,6 +480,9 @@ to write, and it can go to a second display).
 0.8)`, `out('LOW').take('drums')`. `synth` is still the first instrument, so old files play as they did. Files
 written with the old Turkish names still work: `drums.kit('Sert')`, `scene('AKIŞ')`, `tab('kod')`.
 
+`deck('A').load('~/Music/guitar.wav')` puts a file on a deck; `deck('A').grid(117, 0)` gives its true tempo and first
+beat when they are known. The desk follows the grid of the deck that plays, so a recording cut to the bar stays on it.
+
 For tutorials: `desk.keys(inst('LEAD'))` puts that instrument's keyboard block on the surface, `desk.keypad()` adds
 a keypad, `desk.arrange(true)` turns block arranging on (these work while EXPLAIN is on), and `desk.undo()` takes
 away the instruments, outs and blocks the file added. `seq.page('all')`, `seq.page('drums')` or `seq.page('BASS')`
@@ -430,6 +513,10 @@ folder of the app's data folder. An effect plug-in is kept the same way and goes
 Orchestra: Discover** (`Solo Violin`) and **Jacob Collier Audience Choir** (`Choir Aa`, `Choir Ee`, `Choir Oo`,
 `Choir Mm`). With a sampled plug-in loaded, `--render-show` and `--render-file` play in real time (the samples are
 read from disk).
+
+A string can slide: `inst('GUITAR').bend(-1, { at: 6.5 })` moves everything that instrument sounds by that many
+semitones (-2 to 2) at a beat, and `bend(0)` puts it back. It reaches plug-in sounds too, as their pitch wheel; how
+far they go is theirs to say, two semitones as a rule.
 
 **ROUTING** lists the Audio Units on this Mac (macOS's own included) and the VST3 plug-ins. A plug-in chosen on the
 **INSTRUMENT** row plays in the place of the synth; the rows under it are the effect plug-ins each channel and the
@@ -512,6 +599,9 @@ draws the three scenes to PNG files without opening a window.
 plays the show without speakers into a file and prints the level and the balance every two bars; `--tutorial`
 renders the tutorial, `--file=show-psy-violin` any built-in file, and `--render-file piece.js out.wav` any
 performance file on disk.
+
+`--plugin-window <a .vst3 bundle> <Sounds folder>/Name.json` opens one VST3 instrument's own window by itself and keeps
+what is set up in it as the saved sound of that name.
 
 ```bash
 .build/release/Puls --link-probe 131

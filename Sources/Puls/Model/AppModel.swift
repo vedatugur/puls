@@ -396,11 +396,17 @@ final class InputModel: Identifiable {
     func loopPress() {
         let app = AppModel.shared
         switch looper.status(transport: app.mixer.transport).phase {
-        case .armed, .recording: looper.cancel()
-        case .overdub: looper.setOverdub(false)
+        case .armed, .recording: looper.cancel(); began = false
+        case .overdub: looper.setOverdub(false); began = false
         case .idle:
-            if hasLoop, looper.status(transport: app.mixer.transport).has[loopSlot] { looper.setOverdub(true) } else { loopRecord() }
+            if looper.status(transport: app.mixer.transport).has[loopSlot] {
+                keepUndo()
+                if !app.pads.running { app.seq.start(countIn: 4) }
+                looper.setOverdub(true)
+                began = true
+            } else { loopRecord() }
         }
+        Log.write("input \(name): \(looper.status(transport: app.mixer.transport).phase)  pattern \(loopSlot + 1)")
         refreshLoop()
     }
 
@@ -408,9 +414,85 @@ final class InputModel: Identifiable {
     /// started if it stands still: a loop is recorded against its bars.
     func loopRecord() {
         let app = AppModel.shared
-        looper.arm(slot: loopSlot, bars: loopBars, transport: app.mixer.transport, beatsPerSample: app.mixer.clock.beatsPerSample)
-        if !app.pads.running { app.pads.setRunning(true) }
+        keepUndo()
+        // Standing still, a bar is counted in; the recording begins with the pattern.
+        let first = app.pads.running ? nil : Double(app.seq.start(countIn: 4)) / 4
+        looper.arm(slot: loopSlot, bars: loopBars, transport: app.mixer.transport, beatsPerSample: app.mixer.clock.beatsPerSample, at: first)
+        began = true
         refreshLoop()
+    }
+
+    // MARK: From the pads
+    // With the pads on an input, REC records its loop while the pads go on playing the drums.
+
+    /// The loop as it was before the last recording, layer or emptying.
+    @ObservationIgnored private var before: (slot: Int, loop: (left: [Float], right: [Float], bars: Int)?)?
+    /// The last press of the key began something, so a hold has it to take back.
+    @ObservationIgnored private var began = false
+    /// The loop was emptied last: PLAY held brings it back even from a standstill.
+    @ObservationIgnored private(set) var justCleared = false
+    /// Why a press could not record, for the top bar.
+    @ObservationIgnored private(set) var closedUntil = 0.0
+    var canUndoLoop: Bool { before != nil }
+
+    private func keepUndo() { before = (loopSlot, looper.copy(slot: loopSlot)); justCleared = false }
+
+    func recordPressed() {
+        let app = AppModel.shared
+        if !enabled, !Host.testing {
+            // The first press opens the input; the first time ever macOS asks for the microphone.
+            app.setInputEnabled(true)
+            guard enabled else { closedUntil = CACurrentMediaTime() + 3; Log.write("input \(name): closed, \(message)"); return }
+        }
+        loopPress()
+    }
+
+    /// The loop goes back to what it was before the last change.
+    func undoLoop() {
+        guard let was = before else { return }
+        before = nil; began = false; justCleared = false
+        looper.cancel()
+        Log.write("input \(name): UNDO, pattern \(was.slot + 1)")
+        if let loop = was.loop {
+            looper.load(slot: was.slot, left: loop.left, right: loop.right, bars: loop.bars, playing: true)
+            saveLoop(slot: was.slot)
+            refreshLoop()
+            AppModel.shared.saveSoon()
+        } else { clearLoop(slot: was.slot) }
+    }
+
+    /// The press before a hold is taken back.
+    func takeBack() { if began { undoLoop() } }
+
+    func emptyLoop() {
+        keepUndo()
+        clearLoop()
+        justCleared = true
+        Log.write("input \(name): emptied, pattern \(loopSlot + 1)")
+    }
+
+    /// The top bar's sign while the loop is recorded.
+    func sign(at beat: Double) -> (text: String, light: Double, done: Double?)? {
+        if CACurrentMediaTime() < closedUntil { return ("NO INPUT", 0.2, nil) }
+        switch loop.phase {
+        case .idle: return nil
+        case .armed: return ("REC IN \(max(1, Int(loop.beatsLeft.rounded(.up))))", beat - beat.rounded(.down) < 0.5 ? 1 : 0.2, nil)
+        case .recording: return ("REC", 1, 1 - loop.beatsLeft / Double(max(1, loop.bars[loop.slot]) * 4))
+        case .overdub: return ("OVERDUB", 1, nil)
+        }
+    }
+
+    /// The knobs of a device while the pads are on this input.
+    func param(ofKnob id: String) -> Param? {
+        switch id {
+        case "hand.1": tone
+        case "hand.2": trim
+        case "hand.3": comp
+        case "hand.4": drive
+        case "hand.rate": gate
+        case "hand.level": AppModel.shared.strip(at: out)?.fader
+        default: nil
+        }
     }
 
     func setLoopPlaying(_ on: Bool, slot: Int? = nil) {
@@ -428,7 +510,8 @@ final class InputModel: Identifiable {
     }
 
     func refreshLoop() {
-        let now = looper.status(transport: AppModel.shared.mixer.transport)
+        let mixer = AppModel.shared.mixer
+        let now = looper.status(transport: mixer.transportReset ? mixer.transportStart : mixer.transport)
         if now != loop { loop = now }
         loopKey?.isOn = now.phase != .idle
     }
@@ -437,11 +520,14 @@ final class InputModel: Identifiable {
         AppModel.shared.store.folder("Donguler").appendingPathComponent("input\(input + 1)-\(Sequencer.patternNames[min(3, max(0, slot))]).wav")
     }
 
+    /// Loop files are written one after another; a project waits for them before it copies them.
+    static let loopWrites = DispatchQueue(label: "puls.loops", qos: .utility)
+
     /// Writes a pattern's loop to its file, off the main thread.
     func saveLoop(slot: Int) {
         guard let copy = looper.copy(slot: slot) else { return }
         let url = InputModel.loopFile(index, slot), rate = AppModel.shared.mixer.sr
-        DispatchQueue.global(qos: .utility).async {
+        InputModel.loopWrites.async {
             let settings: [String: Any] = [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: rate, AVNumberOfChannelsKey: 2,
                                            AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true, AVLinearPCMIsBigEndianKey: false]
             try? FileManager.default.removeItem(at: url)
@@ -522,6 +608,7 @@ final class AppModel {
     let stage = StageModel()
     let library = Library()
     let snapshots = Snapshots()
+    let projects = Projects()
     let scripts = ScriptFiles()
     let engine = ScriptEngine.shared
     let tutor = Tutor()
@@ -608,7 +695,7 @@ final class AppModel {
     @ObservationIgnored private(set) var showButton: Trigger!
     @ObservationIgnored private(set) var tutorialButton: Trigger!
     @ObservationIgnored private var lastTick = CACurrentMediaTime()
-    @ObservationIgnored private var frames = 0
+    @ObservationIgnored private(set) var frames = 0
 
     var tab: Tab = .library { didSet { if tab != oldValue, tabsInDrawer { drawerOpen = true } } }
     /// The drawer at the right edge: the tabs (library, stage, code, routing, MIDI, settings) once they
@@ -636,7 +723,7 @@ final class AppModel {
             drumsInFront = false
             // An instrument with a block of its own is already on the surface; the main block turns to the others.
             if instrument(index) != nil { synthPage = index }
-        case .loops, .split, .fx, .stage: break
+        case .loops, .split, .fx, .stage, .input: break
         }
     }
 
@@ -646,6 +733,7 @@ final class AppModel {
             if instrument > 0, layout.shown.contains(.synth(of: instrument)) { return .synth(of: instrument) }
             return synthPage == instrument && layout.shown.contains(.synth) ? .synth : nil
         }
+        if pads.inputInHand != nil { return [.input] }
         switch pads.mode {
         case .drum, .steps, .cue: return [drumsInFront && !layout.shown.contains(.drums) ? .synth : .drums]
         case .notes: return [block(of: pads.noteInstrument.index)].compactMap { $0 }
@@ -755,14 +843,17 @@ final class AppModel {
         tutor.tick()
         preview.tick()
         seq.tick()
+        midi.sendLights()
         for input in inputs {
             input.refreshLoop()
-            if let done = input.looper.takeFinished() { input.saveLoop(slot: done); saveSoon() }
+            if let done = input.looper.takeFinished() { input.saveLoop(slot: done); projects.loopRecorded = true; saveSoon() }
         }
         link.tick()
         IslandPump.shared.run()
         snapshots.tick(transport: mixer.transport)
         frames += 1
+        projects.tick()
+        Walk.shared.tick()
         if frames % 45 == 0 { scripts.watch() }
         if recording != mixer.recorder.recording { recording = mixer.recorder.recording }
         if dirty && Date().timeIntervalSince(lastSave) > 4 { saveNow() }
@@ -913,6 +1004,7 @@ final class AppModel {
     func setManualBPM(_ v: Double) {
         manualBPM = min(220, max(50, v))
         mixer.manualBPM = manualBPM
+        saveSoon()
     }
 
     // MARK: Session
@@ -923,7 +1015,9 @@ final class AppModel {
         // What a show put on the desk is not saved with the session: if Puls closes in the middle of
         // one, the next start is the desk as the performer left it. `dirty` stays, so it is saved after.
         guard !engine.holdsDesk else { lastSave = Date(); return }
-        store.save(sessionNow())
+        let s = sessionNow()
+        store.save(s)
+        projects.noted(s)
         dirty = false
         lastSave = Date()
     }
@@ -957,6 +1051,7 @@ final class AppModel {
             return (0..<Looper.slots).filter { status.has[$0] }.map { SavedLoop(input: input.index, slot: $0, bars: status.bars[$0], on: status.playing[$0]) }
         }
         s.keys = keys
+        s.bpm = manualBPM
         s.keyMap = midi.keyBindings
         s.pages = [synthPage, inputPage]
         s.keyboardShown = keyboardShown
@@ -978,7 +1073,22 @@ final class AppModel {
     }
 
     private func restore() {
-        guard let s = store.loadSession() else { return }
+        guard let (s, settingsOnly) = projects.begin() else { projects.opened([]); return }
+        defer { projects.opened(settingsOnly ? [] : s.plugins) }
+        if settingsOnly {
+            restoreSettings(s)
+            keyboardShown = s.keyboardShown ?? true
+            if let mine = s.padSetup {
+                var setup = pads.setup
+                setup.kits = mine.kits; setup.grooves = mine.grooves
+                setup.drumForce = mine.drumForce; setup.noteForce = mine.noteForce; setup.drumsShown = mine.drumsShown
+                pads.setup = setup
+            }
+            layout.reconcile()
+            dirty = false
+            return
+        }
+        if let bpm = s.bpm { setManualBPM(bpm) }
         // Outs and instruments first: their controls have to exist before their values are put back.
         for out in s.outs { addOut(at: out.index, name: out.name) }
         for saved in s.instruments {
@@ -1022,16 +1132,7 @@ final class AppModel {
             for (u, on) in a.enumerated() where u < fx.count { strips[ci].setFX(u, on) }
         }
         for (ci, side) in s.xfSides.enumerated() where ci < strips.count { strips[ci].setSide(side) }
-        midi.setBindings(s.midi)
-        midi.setKeyBindings(s.keyMap)
-        library.folders = s.folders.map { URL(fileURLWithPath: $0) }.filter { FileManager.default.fileExists(atPath: $0.path) }
-        bufferFrames = s.buffer
-        outputUID = s.outputUID
-        inputUID = s.inputUID
-        input.kind = InputKind(rawValue: s.inputKind) ?? .guitar
-        input.strip.kind = input.kind
-        input.setSource(s.inputSource)
-        stage.scene = min(StageModel.sceneNames.count - 1, max(0, s.scene))
+        restoreSettings(s)
         for (i, mods) in s.mods.enumerated() where i < stage.macros.count && mods.count == 2 { stage.macros[i].mods = mods }
         synth.setWave(0, s.waves.first ?? 0)
         synth.setWave(1, s.waves.last ?? 0)
@@ -1055,6 +1156,21 @@ final class AppModel {
             pads.load(URL(fileURLWithPath: path), on: i)
         }
         dirty = false
+    }
+
+    /// What belongs to the performer and the room, not to a project.
+    private func restoreSettings(_ s: Session) {
+        midi.setBindings(s.midi)
+        midi.renewSMCPad()
+        midi.setKeyBindings(s.keyMap)
+        library.folders = s.folders.map { URL(fileURLWithPath: $0) }.filter { FileManager.default.fileExists(atPath: $0.path) }
+        bufferFrames = s.buffer
+        outputUID = s.outputUID
+        inputUID = s.inputUID
+        input.kind = InputKind(rawValue: s.inputKind) ?? .guitar
+        input.strip.kind = input.kind
+        input.setSource(s.inputSource)
+        stage.scene = min(StageModel.sceneNames.count - 1, max(0, s.scene))
     }
 
     // MARK: Outs, instruments and where things go

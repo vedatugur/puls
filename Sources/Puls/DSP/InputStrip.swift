@@ -74,7 +74,7 @@ final class InputStrip {
     }
 
     func process(_ inL: UnsafePointer<Float>, _ inR: UnsafePointer<Float>,
-                 _ outL: UnsafeMutablePointer<Float>, _ outR: UnsafeMutablePointer<Float>, _ n: Int) {
+                 _ outL: UnsafeMutablePointer<Float>, _ outR: UnsafeMutablePointer<Float>, _ n: Int, keep: Bool = false) {
         if tone != lastTone || kind != lastKind { configure() }
         let mono = kind != .line
         let src = source
@@ -140,7 +140,8 @@ final class InputStrip {
         }
         level = max(peak, level * 0.9)
         reduction = linToDb(red)
-        if !monitor {
+        // The loop recorder takes the sound even when it is not to be heard, and silences it itself.
+        if !monitor, !keep {
             memset(outL, 0, n * 4); memset(outR, 0, n * 4)
         }
     }

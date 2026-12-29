@@ -47,7 +47,7 @@ struct BrowserView: View {
                         HStack(spacing: 3) {
                             Text(f.lastPathComponent).font(Theme.label(9)).foregroundStyle(Theme.dim).lineLimit(1)
                             Button { lib.remove(f) } label: { Image(systemName: "xmark").font(.system(size: 7, weight: .bold)) }
-                                .buttonStyle(.plain).foregroundStyle(Theme.faint)
+                                .buttonStyle(.plain).walkable().foregroundStyle(Theme.faint)
                                 .help("Remove the folder from the library (the files are not touched)")
                         }
                         .padding(.horizontal, 6).frame(height: 18)
@@ -72,7 +72,7 @@ struct BrowserView: View {
             .frame(width: width, alignment: alignment)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).walkable()
     }
 
     private var header: some View {
@@ -197,7 +197,7 @@ struct StagePanel: View {
                         .background(RoundedRectangle(cornerRadius: 8).fill(stage.scene == i ? Zone.stage.color : Theme.well))
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.plain).walkable()
                 }
             }
             .frame(height: 34)
@@ -335,6 +335,12 @@ struct MidiPanel: View {
                 Text(midi.sources.isEmpty ? "No MIDI device connected" : midi.sources.joined(separator: " · "))
                     .font(Theme.label(10)).foregroundStyle(midi.sources.isEmpty ? Theme.faint : Theme.text).lineLimit(1)
                 Spacer()
+                if midi.hasSMCPad {
+                    Chip(text: "SET UP SMC-PAD", on: false, tint: Zone.pads.color) { midi.setUpSMCPad() }.fixedSize().spot("midi.smc")
+                        .help("Connects every pad, knob and key of the M-VAVE SMC-PAD at once. ▶ starts the sequencer, ❚❚ stops everything, ● records what you play (one bar counted in, or from the next bar), ▶ held takes the last recording back, < > change what the pads play (hold <: LOOPS and back, hold >: LATCH). Knobs 1-4 turn what the pads play, 5-8 are the levels of the drums and three instruments; on the second knob bank 1-4 are the four effect units.")
+                }
+                Chip(text: "LOG", on: false) { Log.flush(); NSWorkspace.shared.activateFileViewerSelecting([Log.file]) }.fixedSize().spot("midi.log")
+                    .help("Shows the file Puls writes down what your devices sent in, and what it did with it. It stays on this Mac.")
                 if !midi.lastMessage.isEmpty { Text(midi.lastMessage).font(Theme.mono(9)).foregroundStyle(Zone.stage.color) }
             }
             if !midi.keyBindings.isEmpty {
@@ -346,7 +352,7 @@ struct MidiPanel: View {
                             Text(key.name + " → " + Registry.shared.title(key.target) + "  ✕").font(Theme.label(9)).foregroundStyle(Theme.text).lineLimit(1)
                                 .padding(.horizontal, 6).frame(height: 18).background(KeyFace())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.plain).walkable()
                         .help("The \(key.name) key is connected to \(Registry.shared.title(key.target)). Click to disconnect it.")
                     }
                     if midi.keyBindings.count > 6 { Text("+\(midi.keyBindings.count - 6)").font(Theme.label(9)).foregroundStyle(Theme.dim) }
@@ -354,6 +360,32 @@ struct MidiPanel: View {
                 }
                 .frame(height: 18)
             }
+            // How the pads take a blow: fitted to the player's hand.
+            HStack(spacing: 5) {
+                Text("PAD FEEL").font(Theme.label(9)).foregroundStyle(Theme.dim)
+                Chip(text: midi.blows == nil ? "CALIBRATE" : "CANCEL", on: midi.blows != nil, tint: .yellow) { midi.calibrate() }.fixedSize().spot("midi.feel")
+                if midi.feel != nil, midi.blows == nil {
+                    Segments(options: MIDIManager.curves.map(\.name), selected: midi.feel?.curve ?? 1, tint: Zone.pads.color) { midi.feel?.curve = $0 }.frame(width: 150)
+                        .help("LIGHT: a light touch is already loud. EVEN: as you strike. FIRM: loud only when you hit hard.")
+                    Chip(text: "✕") { midi.feel = nil }.frame(width: 20).help("Back to what the device sends")
+                }
+                Text(midi.feelText).font(Theme.label(9.5)).foregroundStyle(midi.blows != nil ? Color.yellow : Theme.dim).lineLimit(1).minimumScaleFactor(0.7)
+                Spacer(minLength: 0)
+            }
+            .frame(height: 18)
+            .help("Fits the pads of your device to your hand: strike eight times softly, then eight times hard, and your own softest to hardest fills the whole range.")
+            // Four knobs that go with the hand: they turn whatever the pads play now.
+            HStack(spacing: 5) {
+                Text("KNOBS").font(Theme.label(9)).foregroundStyle(Theme.dim)
+                ForEach(0..<PadsModel.handKnobs, id: \.self) { n in
+                    Text("\(n + 1)  " + (app.pads.handParam(n).map { Registry.shared.title($0.id) } ?? "–"))
+                        .font(Theme.label(9)).foregroundStyle(midi.binding(for: "hand.\(n + 1)") != nil ? Theme.text : Theme.dim).lineLimit(1).minimumScaleFactor(0.6)
+                        .padding(.horizontal, 5).frame(maxWidth: .infinity).frame(height: 18).background(KeyFace())
+                        .modifier(Learnable(id: "hand.\(n + 1)"))
+                }
+            }
+            .frame(height: 18).spot("midi.hand")
+            .help("Four knobs of your device that turn what the pads play: on a synth its cutoff, resonance, envelope and release, on the drums their channel's filter and tone, on FX how much of each unit is heard. Connect them with LEARN.")
             if midi.bindings.isEmpty {
                 Text(midi.keyBindings.isEmpty ? "Nothing connected yet." : "No MIDI controls connected yet.").font(Theme.label(10)).foregroundStyle(Theme.faint)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -374,7 +406,7 @@ struct MidiPanel: View {
                                     .help("Jog wheels and endless knobs work relatively")
                                 }
                                 Button { midi.remove(b) } label: { Image(systemName: "trash").font(.system(size: 10)) }
-                                    .buttonStyle(.plain).foregroundStyle(Theme.dim)
+                                    .buttonStyle(.plain).walkable().foregroundStyle(Theme.dim)
                             }
                             .padding(.horizontal, 6).frame(height: 22)
                             .background(RoundedRectangle(cornerRadius: 5).fill(Color.white.opacity(0.04)))
@@ -609,7 +641,7 @@ struct PluginsPanel: View {
                 .background(KeyFace())
                 .contentShape(Rectangle())
         }
-        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+        .menuStyle(.button).buttonStyle(.plain).walkable().menuIndicator(.hidden)
         .frame(width: 84)
         .help("The out (mixer channel) this is sent to")
     }
@@ -641,7 +673,7 @@ struct PluginsPanel: View {
                 .background(RoundedRectangle(cornerRadius: 6).fill(Theme.well))
                 .contentShape(Rectangle())
         }
-        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+        .menuStyle(.button).buttonStyle(.plain).walkable().menuIndicator(.hidden)
     }
 
     private func instrumentRow(_ instrument: InstrumentModel) -> some View {
@@ -657,7 +689,7 @@ struct PluginsPanel: View {
                 Text(instrument.name).font(Theme.label(9)).tracking(0.4).foregroundStyle(Zone.synth.color).lineLimit(1)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading).contentShape(Rectangle())
             }
-            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+            .menuStyle(.button).buttonStyle(.plain).walkable().menuIndicator(.hidden)
             .frame(width: 66)
             .help("\(instrument.name): click to rename it" + (instrument.removable ? " or to remove it" : ""))
             if let slot {
@@ -684,7 +716,7 @@ struct PluginsPanel: View {
                 Text(input.name).font(Theme.label(9)).tracking(0.4).foregroundStyle(Zone.input.color).lineLimit(1)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading).contentShape(Rectangle())
             }
-            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+            .menuStyle(.button).buttonStyle(.plain).walkable().menuIndicator(.hidden)
             .frame(width: 66)
             .help("\(input.name): click to rename it" + (input.removable ? " or to remove it" : ""))
             Text(input.kind.title + "  ·  sound card input \(input.source + 1)" + (input.enabled ? "" : "  ·  closed"))

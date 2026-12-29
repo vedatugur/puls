@@ -710,6 +710,14 @@ final class Arrangement {
         persist()
     }
 
+    /// The arrangement on screen as a project keeps it, and back.
+    var kept: Data? { try? JSONEncoder().encode(Saved(tree: tree, stash: stash)) }
+    func use(_ data: Data) {
+        guard let saved = try? JSONDecoder().decode(Saved.self, from: data), saved.tree.valid else { return }
+        tree = saved.tree
+        stash = saved.stash
+    }
+
     private func persist() {
         guard stored else { return }
         if let data = try? JSONEncoder().encode(Saved(tree: tree, stash: stash)) { UserDefaults.standard.set(data, forKey: "puls.panes") }

@@ -299,6 +299,9 @@ struct Session: Codable {
     /// Whether the synth panel shows its piano keyboard (nil in older sessions: shown).
     var keyboardShown: Bool?
     var keypads: [[Int]] = []
+    /// The tempo of the desk's own clock, and in a project the blocks' places (it may have panels of its own instruments).
+    var bpm: Double?
+    var panes: Data?
 
     init() {}
 
@@ -316,6 +319,8 @@ struct Session: Codable {
         pages = get(.pages, pages)
         keyboardShown = try? c.decodeIfPresent(Bool.self, forKey: .keyboardShown)
         keypads = get(.keypads, keypads)
+        bpm = try? c.decodeIfPresent(Double.self, forKey: .bpm)
+        panes = try? c.decodeIfPresent(Data.self, forKey: .panes)
         params = get(.params, params)
         midi = get(.midi, midi)
         folders = get(.folders, folders)
@@ -376,6 +381,8 @@ final class Store {
     }
 
     var scenesFolder: URL { dir.appendingPathComponent("Scenes", isDirectory: true) }
+
+    func file(_ name: String) -> URL { dir.appendingPathComponent(name) }
 
     /// A named folder inside the app's own data folder, created if it is not there yet.
     func folder(_ name: String) -> URL {

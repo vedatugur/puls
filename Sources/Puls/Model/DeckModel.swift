@@ -131,6 +131,12 @@ final class DeckModel {
 
     // MARK: Loading
 
+    /// A grid given by a file that knows it, in place of the one that was found by listening.
+    func setGrid(bpm value: Double?, offset: Double?) {
+        if let value, value >= 40, value <= 300 { deck.bpm = value; bpm = value; analysis?.bpm = value }
+        if let offset, offset.isFinite { deck.gridOffset = offset; analysis?.gridOffset = offset }
+    }
+
     func load(_ url: URL) {
         loading = true
         error = nil

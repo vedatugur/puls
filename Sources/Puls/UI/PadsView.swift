@@ -28,11 +28,12 @@ struct PadsView: View {
                             .padding(.horizontal, 2).frame(maxWidth: .infinity, maxHeight: .infinity)
                             .background(KeyFace(on: on, tint: tint)).contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.plain).walkable()
                     .overlay(alignment: .bottom) { if !on { Capsule().fill(tint.opacity(0.85)).frame(height: 2).padding(.horizontal, 4).offset(y: -1.5).allowsHitTesting(false) } }
                     // A target left with latched notes still sounding wears a dot.
                     .overlay(alignment: .topTrailing) { if pads.holds(target) { Circle().fill(Color.white).frame(width: 5, height: 5).offset(x: -2, y: 2).allowsHitTesting(false) } }
                     .accessibilityLabel(pads.name(of: target))
+                    .modifier(Learnable(id: "pad.to." + pads.key(target)))
                 }
                 Pad(trigger: pads.nextTarget, label: "▶").frame(width: 15).help("The pads go to the next target. MIDI learn gives this to a button.")
                 PadSetMenu().frame(width: 20)
@@ -65,7 +66,8 @@ struct PadsView: View {
                     HStack(spacing: 3) {
                         // On LOOPS the line says for a moment what a press kept, or why it kept nothing.
                         let note = pads.mode == .loops ? app.seq.loopNote : ""
-                        Text(note.isEmpty ? pads.mode.hint : note).font(.system(size: 9, weight: .medium)).foregroundStyle(note.isEmpty ? Theme.dim : Color.yellow).lineLimit(1).minimumScaleFactor(0.6)
+                        let hint = pads.inputInHand.map { "● records \($0.name), \($0.loopBars) bar\($0.loopBars == 1 ? "" : "s"). The pads play the drums." } ?? pads.mode.hint
+                        Text(note.isEmpty ? hint : note).font(.system(size: 9, weight: .medium)).foregroundStyle(note.isEmpty ? Theme.dim : Color.yellow).lineLimit(1).minimumScaleFactor(0.6)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         if pads.mode == .drum { GrooveSteps() }
                     }
@@ -112,6 +114,7 @@ struct PadsView: View {
         switch target {
         case .drums: Zone.pads.color
         case .instrument: Zone.synth.color
+        case .input: Zone.input.color
         case .loops: Theme.hue(0.13, 0.75)
         case .split: .white
         case .fx: Zone.effects[0].color
@@ -123,7 +126,8 @@ struct PadsView: View {
 
     /// What the pads play, as their header says it.
     static func playing(_ pads: PadsModel) -> String {
-        switch pads.mode {
+        if let input = pads.inputInHand { return input.name + " + DRUMS" }
+        return switch pads.mode {
         case .drum, .cue: "DRUMS"
         case .steps: "DRUM STEPS"
         case .notes:
@@ -277,7 +281,7 @@ struct PadsView: View {
                             Button((pads.noteGate == gate ? "✓ " : "   ") + (gate >= 1 ? "Full: the notes run together" : "\(Int(gate * 100))% of the way to the next note")) { pads.noteGate = gate; app.saveSoon() }
                         }
                     } label: { MenuChip(text: "GATE " + (pads.noteGate >= 1 ? "FULL" : "\(Int(pads.noteGate * 100))%")) }
-                        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().spot("pads.gate")
+                        .menuStyle(.button).buttonStyle(.plain).walkable().menuIndicator(.hidden).fixedSize().spot("pads.gate")
                         .help("With REPEAT on, how long each repeated note lasts: a short pulse or a long one. LATCH and REPEAT together keep a note pulsing in time after you let go.")
                     Spacer(minLength: 0)
                 }
@@ -296,7 +300,7 @@ struct PadsView: View {
                         .padding(.horizontal, 6).frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(RoundedRectangle(cornerRadius: 6).fill(Zone.synth.color)).contentShape(Rectangle())
                 }
-                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+                .menuStyle(.button).buttonStyle(.plain).walkable().menuIndicator(.hidden)
                 .help("What the top two rows play: an instrument's notes, or the effects. The bottom two rows are always the drums.")
                 .spot("pads.target")
                 }
@@ -309,7 +313,7 @@ struct PadsView: View {
                     Text(PadsModel.noteName(pads.noteRoot) + " ▾").font(Theme.label(9.5)).foregroundStyle(Theme.text)
                         .padding(.horizontal, 5).frame(maxHeight: .infinity).background(KeyFace()).contentShape(Rectangle())
                 }
-                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                .menuStyle(.button).buttonStyle(.plain).walkable().menuIndicator(.hidden).fixedSize()
                 .help("The note of the bottom-left pad: the scale starts here")
                 Chip(text: "+") { pads.noteRoot = min(96, pads.noteRoot + 12); app.saveSoon() }.frame(width: 22).help("An octave up")
                 Menu {
@@ -320,7 +324,7 @@ struct PadsView: View {
                     Text(PadsModel.scales[pads.noteScale].name + " ▾").font(Theme.label(9.5)).foregroundStyle(Theme.text).lineLimit(1)
                         .padding(.horizontal, 5).frame(maxHeight: .infinity).background(KeyFace()).contentShape(Rectangle())
                 }
-                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                .menuStyle(.button).buttonStyle(.plain).walkable().menuIndicator(.hidden).fixedSize()
                 .help("The scale the pads climb: every pad is in key. White pads are the scale's first note.")
             } else {
             Pad(trigger: pads.run, label: pads.running ? "■ SEQ" : "▶ SEQ").frame(width: 50)
@@ -339,7 +343,7 @@ struct PadsView: View {
                         .background(RoundedRectangle(cornerRadius: 6).fill(pads.color(0)))
                         .contentShape(Rectangle())
                 }
-                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+                .menuStyle(.button).buttonStyle(.plain).walkable().menuIndicator(.hidden)
                 .help("The sound whose steps are shown. Click: pick this sound's character (Classic, Deep, Bright, Hard, Short, Metallic)")
                 Chip(text: "▶") { pads.selectSound(1) }.frame(width: 22).help("Next sound")
                 Chip(text: "CLEAR") { pads.clear(pads.selected) }.fixedSize().help("Clear this sound's steps")
@@ -395,7 +399,7 @@ struct PlayKey: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.plain).walkable()
             if !options.isEmpty {
                 // The value, on a line of its own under the name: it says what the key is set to, and a click offers the others.
                 Menu {
@@ -409,7 +413,7 @@ struct PlayKey: View {
                         .background(RoundedRectangle(cornerRadius: 4).fill((on ? Color.black : Color.white).opacity(0.14)))
                         .contentShape(Rectangle())
                 }
-                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+                .menuStyle(.button).buttonStyle(.plain).walkable().menuIndicator(.hidden)
                 .padding(.horizontal, 3).padding(.bottom, 3)
             }
         }
@@ -443,7 +447,7 @@ struct PadPlayRow: View {
         let rate = PadsModel.repeatNames[min(pads.repeatRate, PadsModel.repeatNames.count - 1)]
         HStack(spacing: 4) {
             if pads.mode == .loops {
-                PlayKey(title: "LATCH", value: pads.latch ? "keeps" : "off", on: pads.latch) { pads.latch.toggle(); app.saveSoon() }.spot("pads.latch")
+                PlayKey(title: "LATCH", value: pads.latch ? "keeps" : "off", on: pads.latch) { pads.latch.toggle(); app.saveSoon() }.modifier(Learnable(id: "pad.latch")).spot("pads.latch")
                     .help("On: a loop stays when you let go of its pad, until you press it again or press another loop of the same track. Off: it plays only while held, and a loop that stays on comes back after it.")
                 // Where an empty pad keeps from: the drums or an instrument (the track is made if it has none).
                 let sources: [Int?] = [nil] + app.instruments.map { Optional($0.index) }
@@ -460,7 +464,7 @@ struct PadPlayRow: View {
                 Pad(trigger: pads.run, label: pads.running ? "■ SEQ" : "▶ SEQ")
                     .help("Run or stop the sequencer: the same key as PLAY on the sequencer")
             } else if pads.mode == .drum || pads.mode == .cue {
-                PlayKey(title: "LATCH", value: pads.latch ? "holds" : "off", on: pads.latch) { pads.latch.toggle(); app.saveSoon() }.spot("pads.latch")
+                PlayKey(title: "LATCH", value: pads.latch ? "holds" : "off", on: pads.latch) { pads.latch.toggle(); app.saveSoon() }.modifier(Learnable(id: "pad.latch")).spot("pads.latch")
                     .help("With REPEAT on, a drum pressed once goes on repeating by itself; press its pad again to end it")
                 repeatKey(rate)
                 Pad(trigger: pads.run, label: pads.running ? "■ SEQ" : "▶ SEQ")
@@ -468,7 +472,7 @@ struct PadPlayRow: View {
                 // Whole grooves for the pattern on the pads: ready-made, or the performer's own.
                 GrooveMenu()
             } else {
-                PlayKey(title: "LATCH", value: pads.latch ? "holds" : "off", on: pads.latch) { pads.latch.toggle(); app.saveSoon() }.spot("pads.latch")
+                PlayKey(title: "LATCH", value: pads.latch ? "holds" : "off", on: pads.latch) { pads.latch.toggle(); app.saveSoon() }.modifier(Learnable(id: "pad.latch")).spot("pads.latch")
                     .help("On, a note or an effect stays on when you let the pad go; press the pad again to end it")
                 if pads.mode == .fx || (pads.mode == .split && pads.splitFX) {
                     PlayKey(title: "ALL OFF", value: "every effect") { for unit in app.fx.indices { for slot in 0..<3 { app.setSlot(unit, slot, on: false) } } }
@@ -510,7 +514,7 @@ struct PadPlayRow: View {
         return PlayKey(title: "REPEAT", value: pads.repeatOn ? "on" : "off", on: pads.repeatOn, count: choices.count, index: notes ? pads.repeatChoice : pads.repeatRate, options: choices) {
             pads.setRepeat(on: !pads.repeatOn); app.saveSoon()
         } pick: { if notes { pads.pickRepeat($0) } else { pads.setRepeat(on: true, rate: $0); app.saveSoon() } }
-            .spot("pads.repeat")
+            .modifier(Learnable(id: "pad.repeat")).spot("pads.repeat")
             .help("On, a held pad strikes again and again in time with the tempo. Click the key to switch it; click the value to pick the speed (1/4 … 1/32) or, on an instrument, a sequence: a bar of steps played from the pad's note (offbeat, gallop, rolling bass, octaves…).")
     }
 }
@@ -565,7 +569,7 @@ struct PadSetMenu: View {
         } label: {
             Text("⚙").font(.system(size: 11)).foregroundStyle(Theme.text).frame(maxWidth: .infinity, maxHeight: .infinity).background(KeyFace()).contentShape(Rectangle())
         }
-        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).spot("pads.set")
+        .menuStyle(.button).buttonStyle(.plain).walkable().menuIndicator(.hidden).spot("pads.set")
         .help("What is set once and left: the scale and the root note, the arpeggiator's direction, what the split's top rows play")
     }
 }
@@ -698,7 +702,7 @@ struct PadKey: View {
                     Button(((pads.noteRoot % 12) == n ? "✓ " : "   ") + PadsModel.noteNames[n]) { pads.noteRoot = pads.noteRoot / 12 * 12 + n; app.saveSoon() }
                 }
             } label: { face("KEY", PadsModel.noteNames[pads.noteRoot % 12]) }
-                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize(horizontal: true, vertical: false).spot("pads.root")
+                .menuStyle(.button).buttonStyle(.plain).walkable().menuIndicator(.hidden).fixedSize(horizontal: true, vertical: false).spot("pads.root")
                 .help("The root note: the scale starts here, and the white pads are this note in every octave")
             if !compact {
                 Chip(text: "›") { pads.noteRoot = min(108, pads.noteRoot + 1); app.saveSoon() }.frame(width: 16)
@@ -709,7 +713,7 @@ struct PadKey: View {
                     Button((pads.noteScale == i ? "✓ " : "   ") + PadsModel.scales[i].name) { pads.noteScale = i; app.saveSoon() }
                 }
             } label: { face("SCALE", PadsModel.scales[pads.noteScale].name) }
-                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize(horizontal: true, vertical: false).spot("pads.scale")
+                .menuStyle(.button).buttonStyle(.plain).walkable().menuIndicator(.hidden).fixedSize(horizontal: true, vertical: false).spot("pads.scale")
                 .help("The scale the pads climb: every pad is in key, so nothing sounds wrong")
         }
     }
@@ -762,7 +766,7 @@ struct PadSnaps: View {
                     Divider()
                     ForEach(0..<PadsModel.snapCount, id: \.self) { i in Button("Empty \(i + 1)") { pads.clearSnap(i) }.disabled(!pads.hasSnap(i)) }
                 } label: { MenuChip(text: "KEEP") }
-                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                    .menuStyle(.button).buttonStyle(.plain).walkable().menuIndicator(.hidden).fixedSize()
                     .help("Keep what the pads are doing now in one of the four places, or empty a place")
             }
         }
@@ -847,7 +851,7 @@ struct GrooveMenu: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .background(KeyFace()).contentShape(Rectangle())
         }
-            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).spot("pads.groove")
+            .menuStyle(.button).buttonStyle(.plain).walkable().menuIndicator(.hidden).spot("pads.groove")
             .help("Put a whole groove in the pattern on show. The grooves are in folders by style, and you can keep your own in folders you name. The two arrows beside the line under the keys walk through the folder the groove came from. Undo brings back what was there. (REPEAT is for a pad you hold, not for the groove.)")
     }
 }
@@ -951,7 +955,7 @@ struct DrumsBlock: View {
                     }
                 }
             } label: { MenuChip(text: "KIT: " + pads.kitName.uppercased()) }
-                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().spot("drums.kit")
+                .menuStyle(.button).buttonStyle(.plain).walkable().menuIndicator(.hidden).fixedSize().spot("drums.kit")
                 .help("Change all the drum sounds at once: a kit you kept, or a ready-made one (sounds you loaded yourself stay under those). Keep this kit as… saves the sixteen sounds as they are now.")
             OutPicker(out: app.routes[Mixer.routeDrums]) { app.setRoute(Mixer.routeDrums, to: $0) }
             if inFront {
@@ -977,7 +981,7 @@ struct DrumsBlock: View {
                         Text(DrumKit.names[pads.selected] + " ▾").font(Theme.label(9.5)).foregroundStyle(Theme.families[DrumKit.family(pads.selected)]).lineLimit(1).fixedSize()
                             .padding(.horizontal, 5).frame(maxHeight: .infinity).background(KeyFace()).contentShape(Rectangle())
                     }
-                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().spot("drums.fill")
+                    .menuStyle(.button).buttonStyle(.plain).walkable().menuIndicator(.hidden).fixedSize().spot("drums.fill")
                     .help("The sound whose steps are shown. Click for a ready rhythm: 1, 2, 4, 8 or 16 strikes to the bar, the offbeat, or 2 and 4. It is written over the whole pattern; undo brings back what was there.")
                     if pads.bars > 1 { StepBars(pads: pads, compact: true) } else { Spacer(minLength: 0) }
                     Menu {
@@ -987,7 +991,7 @@ struct DrumsBlock: View {
                         Divider()
                         Button("Undo (⌘Z)") { app.seq.undo() }.disabled(!app.seq.canUndo)
                     } label: { MenuChip(text: "CLEAR") }
-                        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().spot("drums.clear")
+                        .menuStyle(.button).buttonStyle(.plain).walkable().menuIndicator(.hidden).fixedSize().spot("drums.clear")
                         .help("Clear the selected sound's steps, or every drum's steps in this pattern. Undo brings them back.")
                     Chip(text: "BIG ↗", tint: Zone.pads.color) { app.seq.open = true }.fixedSize()
                         .help("See all the sounds and the synth notes on one screen: opens the sequencer")
@@ -1091,14 +1095,14 @@ struct DrumCell: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.plain).walkable()
             // The switch: lit, the drum sounds; dark, it is silent in the pattern and under the pads.
             Button { pads.drumOff[sound].toggle(); app.saveSoon() } label: {
                 Circle().fill(off ? Color.white.opacity(0.12) : color).frame(width: 9, height: 9)
                     .overlay(Circle().strokeBorder(color.opacity(0.8), lineWidth: 1))
                     .frame(width: 20).frame(maxHeight: .infinity).contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.plain).walkable()
             .accessibilityLabel(DrumKit.names[sound] + (off ? " off" : " on"))
             .help(off ? "Switch \(DrumKit.names[sound]) back on" : "Switch \(DrumKit.names[sound]) off: it stays in the pattern but makes no sound")
         }
@@ -1189,7 +1193,7 @@ struct KeypadBlock: View {
                             .padding(.horizontal, 6).frame(maxWidth: .infinity, maxHeight: .infinity)
                             .background(RoundedRectangle(cornerRadius: 6).fill(Zone.synth.color)).contentShape(Rectangle())
                     }
-                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+                    .menuStyle(.button).buttonStyle(.plain).walkable().menuIndicator(.hidden)
                     .help("The instrument these pads play")
                     Chip(text: "−") { pad.releaseAll(); pad.root = max(0, pad.root - 12); app.saveSoon() }.frame(width: 22).help("An octave down")
                     Menu {
@@ -1200,7 +1204,7 @@ struct KeypadBlock: View {
                         Text(PadsModel.noteName(pad.root) + " ▾").font(Theme.label(9.5)).foregroundStyle(Theme.text)
                             .padding(.horizontal, 5).frame(maxHeight: .infinity).background(KeyFace()).contentShape(Rectangle())
                     }
-                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                    .menuStyle(.button).buttonStyle(.plain).walkable().menuIndicator(.hidden).fixedSize()
                     .help("The note of the bottom-left pad")
                     Chip(text: "+") { pad.releaseAll(); pad.root = min(96, pad.root + 12); app.saveSoon() }.frame(width: 22).help("An octave up")
                     Menu {
@@ -1211,7 +1215,7 @@ struct KeypadBlock: View {
                         Text(PadsModel.scales[pad.scale].name + " ▾").font(Theme.label(9.5)).foregroundStyle(Theme.text).lineLimit(1)
                             .padding(.horizontal, 5).frame(maxHeight: .infinity).background(KeyFace()).contentShape(Rectangle())
                     }
-                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                    .menuStyle(.button).buttonStyle(.plain).walkable().menuIndicator(.hidden).fixedSize()
                     .help("The scale the pads climb: every pad is in key")
                 }
                 .frame(height: 22)
@@ -1278,6 +1282,7 @@ struct PadCell: View {
                     }
             )
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { pads.triggers[pad].frame = $0 }
+            .walkable(.press(pads.triggers[pad]))
             .modifier(Learnable(id: pads.triggers[pad].id))
             .dropDestination(for: URL.self) { urls, _ in
                 let (face, sound) = pads.part(pad)

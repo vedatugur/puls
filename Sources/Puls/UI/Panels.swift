@@ -69,7 +69,7 @@ struct StripHeader: View {
                 .lineLimit(1).minimumScaleFactor(0.6).frame(maxWidth: .infinity)
                 .contentShape(Rectangle())
         }
-        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+        .menuStyle(.button).buttonStyle(.plain).walkable().menuIndicator(.hidden)
         .help("\(strip.name): click to see what plays into this out" + (strip.removable ? ", to rename it or to remove it" : ""))
     }
 }
@@ -88,7 +88,7 @@ struct LFOSyncKey: View {
                 .background(KeyFace(on: on, tint: Zone.synth.color))
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).walkable()
         .help(on ? "The LFO keeps time with the tempo: RATE is a length of the bar (1/4, 1/8T, 1 BAR…) and each cycle starts on the bar line. Click to let it run freely in hertz."
                  : "The LFO runs freely: RATE is in hertz. Click to make it keep time with the tempo, so RATE becomes a length of the bar.")
         .accessibilityLabel("LFO sync")
@@ -367,7 +367,7 @@ struct SynthView: View {
                 .padding(.horizontal, 6).frame(height: 16).background(KeyFace())
                 .contentShape(Rectangle())
         }
-        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        .menuStyle(.button).buttonStyle(.plain).walkable().menuIndicator(.hidden).fixedSize()
         .help("Turn this block to another instrument, or add one. Each instrument has its own settings and its own out (see the ROUTING tab), and can have a small block of its own.")
     }
 
@@ -676,7 +676,7 @@ struct InputView: View {
                 .padding(.horizontal, 6).frame(height: 16).background(KeyFace())
                 .contentShape(Rectangle())
         }
-        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        .menuStyle(.button).buttonStyle(.plain).walkable().menuIndicator(.hidden).fixedSize()
         .help("Turn this block to another input, or add one (a microphone beside a guitar). Each input has its own settings and its own out.")
     }
 
@@ -706,7 +706,7 @@ struct InputView: View {
                             Text("IN \(input.source + 1) ▾").font(Theme.label(9.5)).foregroundStyle(Theme.text)
                                 .padding(.horizontal, 6).frame(maxHeight: .infinity).background(KeyFace()).contentShape(Rectangle())
                         }
-                        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                        .menuStyle(.button).buttonStyle(.plain).walkable().menuIndicator(.hidden).fixedSize()
                         .help("The input of the sound card this is plugged into. A card with fewer inputs repeats its last one.")
                     }
                 }
@@ -791,7 +791,7 @@ struct SoundPicker: View {
                 .padding(.horizontal, 6).frame(height: 16).background(KeyFace())
                 .contentShape(Rectangle())
         }
-        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        .menuStyle(.button).buttonStyle(.plain).walkable().menuIndicator(.hidden).fixedSize()
         .help("What this instrument sounds with: Puls's own synth, or a sampled sound that is on this Mac (a violin, a piano, strings...). More plug-ins are in the ROUTING tab.")
     }
 }
@@ -821,7 +821,7 @@ struct OutPicker: View {
                 .padding(.horizontal, 6).frame(height: 16).background(KeyFace())
                 .contentShape(Rectangle())
         }
-        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        .menuStyle(.button).buttonStyle(.plain).walkable().menuIndicator(.hidden).fixedSize()
         .help("The out (mixer channel) this goes to. Pick another, or add a new one and send it there.")
     }
 }
@@ -842,7 +842,7 @@ struct KeyboardOwner: View {
                 .padding(.horizontal, 6).frame(height: 16)
                 .background(KeyFace(on: false, edge: mine ? Zone.synth.color : nil))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).walkable()
         .help(mine ? "The computer keyboard and MIDI notes play this instrument. A S D F G H J K L are the white keys, W E T Y U O P the black keys, Z and X the octave. While in a text field, Esc or a click outside gives the keyboard back."
                    : "Click to play this instrument from the computer keyboard and MIDI")
     }

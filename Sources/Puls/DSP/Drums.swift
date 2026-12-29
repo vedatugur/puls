@@ -405,6 +405,8 @@ final class DrumMachine {
     /// Per pad: switched off. A drum that is off makes no sound, whoever strikes it.
     let muted: UnsafeMutablePointer<Bool>
     var running = false
+    /// The first step that sounds: the ones before it (a count-in) pass in silence.
+    var from = Int.min
     /// How late the off-beat sixteenths play, 0...0.5 of a step.
     var swing: Float = 0
     var repeatOn = false
@@ -571,7 +573,10 @@ final class DrumMachine {
         for i in 0..<immediateCount { start(Int(immediate[i].pad), immediate[i].vel, delay: 0, byHand: true) }
         immediateCount = 0
 
-        if dropScheduled { dropScheduled = false; timedCount = 0; lastStep = Int.min; lastRepeat = Int.min }
+        if dropScheduled {
+            // The steps are counted anew: a step the hand played ahead of itself belongs to the count before.
+            for pad in 0..<DrumMachine.padCount { skip[pad] = Int.min }
+            dropScheduled = false; timedCount = 0; lastStep = Int.min; lastRepeat = Int.min }
         let incoming = min(timedInCount, 1024 - timedCount)
         if incoming > 0 { memcpy(timed + timedCount, timedIn, incoming * MemoryLayout<Timed>.stride) }
         timedCount += incoming
@@ -596,6 +601,7 @@ final class DrumMachine {
                 if beat >= t1 { break }
                 lastStep = s
                 if s >= switchStep { pattern = switchTo; switchStep = Int.max }
+                if s < from { continue }
                 // Every pattern counts from the same zero of the transport, so one that is longer
                 // than a bar stays lined up with the four-bar phrase whenever it comes in.
                 let length = max(1, Int(lengths[pattern]))

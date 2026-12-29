@@ -223,8 +223,8 @@ struct StagePanel: View {
             HStack(alignment: .top, spacing: 8) {
                 VStack(spacing: 4) {
                     Text("OVERALL").font(Theme.label(8)).tracking(0.8).foregroundStyle(Theme.faint)
-                    Knob(param: stage.dim, size: 34).help("How much the background is dimmed, so the controls stay readable")
-                    Knob(param: stage.bright, size: 34).help("Overall brightness of the visuals")
+                    Knob(param: stage.dim, size: 34).accessibilityHint("How much the background is dimmed, so the controls stay readable")
+                    Knob(param: stage.bright, size: 34).accessibilityHint("Overall brightness of the visuals")
                 }
                 .frame(width: 48)
                 Rectangle().fill(Theme.stroke).frame(width: 1)
@@ -267,7 +267,7 @@ struct StagePanel: View {
     /// One macro: its knob, and under it the two signals that move it, each with how much.
     private func macroCell(_ m: Macro) -> some View {
         VStack(spacing: 3) {
-            Knob(param: m.knob, size: 30).help(m.hint)
+            Knob(param: m.knob, size: 30).accessibilityHint(m.hint)
             ForEach(0..<2, id: \.self) { i in
                 VStack(spacing: 1) {
                     sourceMenu(m, i)
@@ -484,7 +484,7 @@ struct SettingsPanel: View {
             HStack(spacing: 8) {
                 Text("RECORDINGS").font(Theme.label(9)).foregroundStyle(Theme.dim).frame(width: 70, alignment: .leading)
                 Text(app.recording ? "Recording: " + (app.recordPath as NSString).lastPathComponent
-                     : (app.recordPath.isEmpty ? "REC records the output to the Music › Puls folder" : "Last recording: " + (app.recordPath as NSString).lastPathComponent))
+                     : (app.recordPath.isEmpty ? "REC records your performance, and its sound to the Music › Puls folder" : "Last recording: " + (app.recordPath as NSString).lastPathComponent))
                     .font(Theme.mono(9)).foregroundStyle(app.recording ? Color.red : Theme.faint).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 4)
                 Chip(text: "OPEN FOLDER") {
@@ -619,6 +619,8 @@ struct PluginsPanel: View {
                     .help("Finds VST3 plug-ins you have just installed (\(plugins.vst3.count) found; Audio Units: \(plugins.effects.count) effects, \(plugins.instruments.count) instruments). Each plug-in is looked at in a separate helper process; a broken one cannot take Puls down. New Audio Units appear after the app is reopened.")
                 Chip(text: "+ INSTRUMENT") { app.addInstrument(show: true) }.fixedSize().frame(height: 18).opacity(app.canAddInstrument ? 1 : 0.35)
                     .help("Add an instrument: another Puls synth with settings of its own; its panel comes onto the surface. A plug-in can then take its place. The LAYOUT menu in the top bar brings its panel or a keyboard for it back.")
+                Chip(text: "+ DRUMS") { app.addDrums(show: true) }.fixedSize().frame(height: 18).opacity(app.canAddInstrument ? 1 : 0.35).spot("routing.addDrums")
+                    .help("Add another drum machine beside the drums: a kit of its own, its own track in the sequencer, its own level and out. The pads reach it like any instrument.")
             } else if title == "INPUTS" {
                 Chip(text: "+ INPUT") { app.addInput(show: true) }.fixedSize().frame(height: 18).opacity(app.canAddInput ? 1 : 0.35)
                     .help("Add an input: another strip for a microphone or instrument on another input of the sound card, with its own gate, compressor and tone, sent to an out of its own.")
@@ -686,14 +688,14 @@ struct PluginsPanel: View {
                 }
                 if instrument.removable { Button("Remove this instrument") { app.removeInstrument(instrument.index) } }
             } label: {
-                Text(instrument.name).font(Theme.label(9)).tracking(0.4).foregroundStyle(Zone.synth.color).lineLimit(1)
+                Text(instrument.name).font(Theme.label(9)).tracking(0.4).foregroundStyle(instrument.tint).lineLimit(1)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading).contentShape(Rectangle())
             }
             .menuStyle(.button).buttonStyle(.plain).walkable().menuIndicator(.hidden)
             .frame(width: 66)
             .help("\(instrument.name): click to rename it" + (instrument.removable ? " or to remove it" : ""))
             if let slot {
-                pluginMenu(slot, none: "Puls synth")
+                pluginMenu(slot, none: instrument.kit == nil ? "Puls synth" : "Puls drum kit")
                     .help("What this instrument sounds with: Puls's own synth, or a plug-in in its place. The keyboard, the arpeggiator and the sequencer play whichever is here.")
             }
             outMenu(instrument.out) { app.setOut(of: instrument.index, to: $0) }

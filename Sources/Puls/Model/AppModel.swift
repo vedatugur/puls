@@ -120,7 +120,16 @@ final class FXSlotModel {
         // A filter and an EQ do nothing in the middle: they start there. A limiter starts with no gain and its
         // ceiling at the top, so choosing it changes nothing until it is turned. The others start a little in.
         if !keepAmount {
-            amount.set(t == .filter || t == .eq || t == .duck ? 0.5 : (t == .limiter ? 0 : 0.35), quiet: true)
+            let start: Float = switch t {
+            case .filter, .eq, .duck, .scatter: 0.5
+            case .limiter: 0
+            case .brake, .reverse, .freeze: 1
+            case .wah, .talk, .wobble, .strings, .orbit: 0.7
+            default: 0.35
+            }
+            amount.set(start, quiet: true)
+            // The strings are tuned to the note the pads start on.
+            if t == .strings { param.set((Float(((AppModel.shared.pads.noteRoot % 12) + 12) % 12) + 0.5) / 12, quiet: true) }
             if t == .limiter { param.set(1, quiet: true) }
         }
         AppModel.shared.saveSoon()
@@ -160,13 +169,16 @@ final class InstrumentModel: Identifiable {
     /// The out (the strip's place) its sound goes to.
     var out: Int
     let synth: SynthModel
+    /// The drum kit it is, when it is one: its notes strike these drums instead of sounding on the synth.
+    let kit: KitModel?
     var id: Int { index }
     var removable: Bool { index > 0 }
     /// The id its plug-in is kept under in `PluginsModel`.
     var pluginSlot: String { "inst\(index)" }
 
-    init(index: Int, engine: Synth, name: String? = nil, out: Int = Mixer.synthCh) {
+    init(index: Int, engine: Synth, name: String? = nil, out: Int = Mixer.synthCh, kit: DrumMachine? = nil) {
         self.index = index
+        self.kit = kit.map { KitModel(index: index, machine: $0) }
         self.name = name ?? "SYNTH \(index + 1)"
         self.out = out
         synth = SynthModel(engine: engine, index: index)
@@ -192,6 +204,8 @@ final class SynthModel {
     var arpOctaves = 1
     var octave = 0
     var preset = 0
+    /// The performer's own preset it was given last, while that is what it wears.
+    var own: String?
     @ObservationIgnored let engine: Synth
     @ObservationIgnored private(set) var knobs: [String: Param] = [:]
     @ObservationIgnored private(set) var arp: Trigger!
@@ -289,12 +303,18 @@ final class SynthModel {
         engine.handLow = low; engine.handHigh = high
     }
 
+    /// The keys held now and their notes.
+    var heldKeys: [Int: Int] { held }
+
     func noteDown(key: Int, note: Int, velocity: Float = 0.85) {
         guard held[key] == nil, note >= 0, note <= 127 else { return }
+        // On a drum kit every key is one of its sixteen drums, written where the sequencer has its row.
+        let note = AppModel.shared.instrument(index)?.kit == nil ? note : DrumMachine.note(ofPad: DrumMachine.pad(ofNote: note))
         held[key] = note
         handsChanged()
         engine.noteOn(note, velocity: velocity)
         AppModel.shared.seq.noteDown(note, velocity: velocity, instrument: index)
+        if TakeModel.listening { AppModel.shared.takes.note(true, instrument: index, key: key, note: note, velocity: velocity) }
     }
 
     func noteUp(key: Int) {
@@ -302,11 +322,15 @@ final class SynthModel {
         handsChanged()
         engine.noteOff(note)
         AppModel.shared.seq.noteUp(note)
+        if TakeModel.listening { AppModel.shared.takes.note(false, instrument: index, key: key, note: note) }
     }
 
     /// Lets every held key go: the keyboard is being handed to another instrument.
     func releaseAll() {
-        for (_, note) in held { engine.noteOff(note); AppModel.shared.seq.noteUp(note) }
+        for (key, note) in held {
+            engine.noteOff(note); AppModel.shared.seq.noteUp(note)
+            if TakeModel.listening { AppModel.shared.takes.note(false, instrument: index, key: key, note: note) }
+        }
         held = [:]
         handsChanged()
     }
@@ -314,7 +338,10 @@ final class SynthModel {
     /// Lets go of what the keyboard holds (the computer's keys, the screen keyboard), and leaves what the
     /// pads and keypads hold: their notes go on sounding when the keyboard is handed to another instrument.
     func releaseKeyboard() {
-        for (key, note) in held where key < SynthModel.padKeys { engine.noteOff(note); AppModel.shared.seq.noteUp(note) }
+        for (key, note) in held where key < SynthModel.padKeys {
+            engine.noteOff(note); AppModel.shared.seq.noteUp(note)
+            if TakeModel.listening { AppModel.shared.takes.note(false, instrument: index, key: key, note: note) }
+        }
         held = held.filter { $0.key >= SynthModel.padKeys }
         handsChanged()
     }
@@ -346,6 +373,7 @@ final class SynthModel {
     func apply(preset i: Int) {
         guard SynthModel.presets.indices.contains(i) else { return }
         preset = i
+        own = nil
         let ps = SynthModel.presets[i]
         for (key, knob) in knobs where key != "volume" { knob.set(ps.values[key] ?? knob.def, quiet: true) }
         setWave(0, ps.waves[0])
@@ -618,12 +646,18 @@ final class AppModel {
     let link = LinkModel()
     let layout = Arrangement()
     let plugins = PluginsModel()
+    let presets = PresetsModel()
+    let catcher = CatchModel()
+    let takes = TakeModel()
+    let listen = ListenModel()
     @ObservationIgnored private var pluginRate = 0.0
     /// The code panel can open large, over the decks, for writing.
     /// The code panel is open in its own window instead of the small tab.
     /// The piano keyboard in the synth panel. With the pads playing the instruments it can be put away:
     /// the panel's drawing of the sound takes its room. The computer keyboard plays either way.
     var keyboardShown = true
+    /// The synth the WAVES window shows.
+    var wavesOf = 0
     var codeExpanded = false { didSet { if codeExpanded != oldValue { CodeWindow.shared.sync(codeExpanded) } } }
     /// The computer keyboard is writing into a text field instead of playing the synth.
     var typing = false
@@ -722,7 +756,8 @@ final class AppModel {
         case .instrument(let index):
             drumsInFront = false
             // An instrument with a block of its own is already on the surface; the main block turns to the others.
-            if instrument(index) != nil { synthPage = index }
+            // A second kit looks the same in both, so the main block leaves it to its own block when that is open.
+            if let hand = instrument(index), hand.kit == nil || !layout.shown.contains(.synth(of: index)) { synthPage = index }
         case .loops, .split, .fx, .stage, .input: break
         }
     }
@@ -814,6 +849,7 @@ final class AppModel {
     func start() {
         ReadySounds.warm()
         plugins.refreshSounds()
+        presets.refresh()
         midi.synth = mixer.synth
         midi.octaveShift = { [unowned self] in self.keysSynth.octave }
         midi.onChange = { [unowned self] in self.saveSoon() }
@@ -853,7 +889,9 @@ final class AppModel {
         snapshots.tick(transport: mixer.transport)
         frames += 1
         projects.tick()
+        takes.tick()
         Walk.shared.tick()
+        listen.tick()
         if frames % 45 == 0 { scripts.watch() }
         if recording != mixer.recorder.recording { recording = mixer.recorder.recording }
         if dirty && Date().timeIntervalSince(lastSave) > 4 { saveNow() }
@@ -943,8 +981,9 @@ final class AppModel {
         if current != on { t.press(); t.release() }
     }
 
-    func setArp(_ on: Bool, instrument: Int = 0) { let s = (self.instrument(instrument) ?? instruments[0]).synth; flip(s.arp, s.engine.params.arpOn, on) }
-    func setLatch(_ on: Bool, instrument: Int = 0) { let s = (self.instrument(instrument) ?? instruments[0]).synth; flip(s.latch, s.engine.params.arpLatch, on) }
+    /// A drum kit has no arpeggiator and no latch of its own: its drums repeat with the pads' REPEAT.
+    func setArp(_ on: Bool, instrument: Int = 0) { if on, self.instrument(instrument)?.kit != nil { return }; let s = (self.instrument(instrument) ?? instruments[0]).synth; flip(s.arp, s.engine.params.arpOn, on) }
+    func setLatch(_ on: Bool, instrument: Int = 0) { if on, self.instrument(instrument)?.kit != nil { return }; let s = (self.instrument(instrument) ?? instruments[0]).synth; flip(s.latch, s.engine.params.arpLatch, on) }
     func setSlot(_ unit: Int, _ index: Int, on: Bool) { flip(fx[unit].slots[index].on, fx[unit].unit.slots[index].on, on) }
     func setPower(_ unit: Int, on: Bool) { flip(fx[unit].power, fx[unit].unit.on, on) }
 
@@ -977,17 +1016,34 @@ final class AppModel {
 
     // MARK: Recording
 
+    /// REC: everything at once. The sound that comes out goes to a file, and what is done, with what the inputs play,
+    /// becomes a performance that ▶ plays live again.
     private func toggleRecording() {
-        if mixer.recorder.recording {
-            mixer.recorder.stop()
-            recording = false
-            tutor.show("Recording finished: Music › Puls › " + (recordPath as NSString).lastPathComponent, target: "master.rec", seconds: 6)
-        } else if let url = try? mixer.recorder.start(sampleRate: io.sampleRate) {
-            recordPath = url.path
-            recording = true
-            tutor.show("Recording started: everything that comes out is being recorded. Press REC again to finish.", target: "master.rec", seconds: 4)
-        }
-        record.isOn = recording
+        if mixer.recorder.recording || takes.recording { endRecording(); return }
+        let url = try? mixer.recorder.start(sampleRate: io.sampleRate)
+        if let url { recordPath = url.path }
+        recording = url != nil
+        // A file that plays makes moves of its own, and a performance that plays is recorded already: then the sound alone.
+        let sound = engine.plays || takes.playing
+        if !sound { takes.press() }
+        let deaf = inputs.first { mixer.inputLive && !$0.strip.monitor && !$0.looper.busy }
+        tutor.show(url == nil ? "The sound file could not be made: the performance is recorded without it."
+                   : sound ? "Recording the sound. Press REC again to finish."
+                   : deaf.map { "Recording everything. \($0.name) is not heard: turn MONITOR on to have it in the performance." } ?? "Recording everything: your moves and the sound. Press REC again to finish.",
+                   target: "master.rec", seconds: 5)
+        record.isOn = recording || takes.recording
+    }
+
+    func endRecording() {
+        guard mixer.recorder.recording || takes.recording else { return }
+        let file = mixer.recorder.recording ? recordPath : nil, had = takes.saved.count
+        if file != nil { mixer.recorder.stop() }
+        takes.finish(file: file)
+        recording = false
+        record.isOn = false
+        let name = file.map { "Music › Puls › " + ($0 as NSString).lastPathComponent }
+        tutor.show(takes.saved.count > had ? "Press ▶ beside REC to play it live again." + (name.map { " Sound file: " + $0 } ?? "") : "Recording finished" + (name.map { ": " + $0 } ?? "."),
+                   target: "master.rec", seconds: 6)
     }
 
     /// Tap tempo for when no deck is playing: the arpeggiator and synced effects follow it.
@@ -1014,7 +1070,7 @@ final class AppModel {
     func saveNow() {
         // What a show put on the desk is not saved with the session: if Puls closes in the middle of
         // one, the next start is the desk as the performer left it. `dirty` stays, so it is saved after.
-        guard !engine.holdsDesk else { lastSave = Date(); return }
+        guard !engine.holdsDesk, !takes.playing else { lastSave = Date(); return }
         let s = sessionNow()
         store.save(s)
         projects.noted(s)
@@ -1042,7 +1098,7 @@ final class AppModel {
         s.outs = strips.filter(\.removable).map { SavedOut(index: $0.index, name: $0.name) }
         s.instruments = instruments.map {
             SavedInstrument(index: $0.index, name: $0.name, out: $0.out, waves: [$0.synth.wave1, $0.synth.wave2], preset: $0.synth.preset,
-                            arp: [$0.synth.arpMode, $0.synth.arpRate, $0.synth.arpOctaves], octave: $0.synth.octave)
+                            arp: [$0.synth.arpMode, $0.synth.arpRate, $0.synth.arpOctaves], octave: $0.synth.octave, kit: $0.kit?.saved, own: $0.synth.own)
         }
         s.routes = routes
         s.inputs = inputs.filter(\.removable).map { SavedInput(index: $0.index, name: $0.name, kind: $0.kind.rawValue, source: $0.source, out: $0.out) }
@@ -1069,6 +1125,7 @@ final class AppModel {
         s.padRate = pads.repeatRate
         s.padNotes = [pads.noteTarget, pads.noteRoot, pads.noteScale]
         s.padSetup = pads.setup
+        s.takes = takes.saved.isEmpty ? nil : takes.saved
         return s
     }
 
@@ -1088,18 +1145,21 @@ final class AppModel {
             dirty = false
             return
         }
+        takes.restore(s.takes)
         if let bpm = s.bpm { setManualBPM(bpm) }
         // Outs and instruments first: their controls have to exist before their values are put back.
         for out in s.outs { addOut(at: out.index, name: out.name) }
         for saved in s.instruments {
-            let model = saved.index == 0 ? instruments[0] : addInstrument(at: saved.index, name: saved.name, out: saved.out)
+            let model = saved.index == 0 ? instruments[0] : addInstrument(at: saved.index, name: saved.name, out: saved.out, kit: saved.kit != nil)
             guard let model else { continue }
+            model.synth.own = saved.own
             if saved.index == 0 { model.name = saved.name; setOut(of: 0, to: saved.out) }
             if saved.index > 0 {
                 if saved.waves.count == 2 { model.synth.setWave(0, saved.waves[0]); model.synth.setWave(1, saved.waves[1]) }
                 model.synth.preset = saved.preset
                 if saved.arp.count == 3 { model.synth.setArp(mode: saved.arp[0], rate: saved.arp[1], octaves: saved.arp[2]) }
                 model.synth.octave = saved.octave
+                if let kit = saved.kit { model.kit?.restore(kit) }
             }
         }
         for (i, out) in s.routes.enumerated() where i < routes.count { setRoute(i, to: out) }
@@ -1290,13 +1350,14 @@ final class AppModel {
 
     /// Adds an instrument: a Puls synth with settings of its own (a plug-in can then take its place).
     @discardableResult
-    func addInstrument(at place: Int? = nil, name: String? = nil, out: Int? = nil, show: Bool = false) -> InstrumentModel? {
+    func addInstrument(at place: Int? = nil, name: String? = nil, out: Int? = nil, show: Bool = false, kit: Bool = false) -> InstrumentModel? {
         guard let index = place ?? (1..<Mixer.maxInstruments).first(where: { instrument($0) == nil }),
               index > 0, index < Mixer.maxInstruments, instrument(index) == nil else { return nil }
         let engine = Synth(sr: Float(mixer.sr))
         let target = out.flatMap { strip(at: $0) != nil ? $0 : nil } ?? Mixer.synthCh
-        let model = InstrumentModel(index: index, engine: engine, name: name, out: target)
-        mixer.setInstrument(index, Mixer.Instrument(engine: engine, out: target))
+        let drums = kit ? DrumMachine(sr: mixer.sr) : nil
+        let model = InstrumentModel(index: index, engine: engine, name: name, out: target, kit: drums)
+        mixer.setInstrument(index, Mixer.Instrument(engine: engine, out: target, kit: drums))
         instruments.append(model)
         instruments.sort { $0.index < $1.index }
         plugins.outsChanged()
@@ -1304,6 +1365,22 @@ final class AppModel {
         if show { layout.open(.synth(of: index)) }
         saveSoon()
         return model
+    }
+
+    /// Another drum machine beside the drums: an instrument that is a kit, on the out the drums go to. `DRUMS 2` and on.
+    @discardableResult
+    func addDrums(name: String? = nil, show: Bool = false) -> InstrumentModel? {
+        var n = 2
+        while instruments.contains(where: { $0.name == "DRUMS \(n)" }) { n += 1 }
+        guard let added = addInstrument(name: name ?? "DRUMS \(n)", out: routes[Mixer.routeDrums], kit: true) else { return nil }
+        seq.ensureLane(for: added.index)
+        if show {
+            // It shows in the main instrument block, like the drums themselves, and takes no place of its own.
+            // Side by side with another is there for whoever wants it: LAYOUT lists its block.
+            if layout.shown.contains(.synth) { drumsInFront = false; synthPage = added.index } else { layout.open(.synth(of: added.index)) }
+            pads.go(to: .instrument(added.index))
+        }
+        return added
     }
 
     func removeInstrument(_ index: Int) {

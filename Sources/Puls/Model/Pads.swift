@@ -107,6 +107,7 @@ final class PadsModel {
         ("Chromatic", [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]), ("Major", [0, 2, 4, 5, 7, 9, 11]), ("Minor", [0, 2, 3, 5, 7, 8, 10]),
         ("Minor pentatonic", [0, 3, 5, 7, 10]), ("Major pentatonic", [0, 2, 4, 7, 9]), ("Dorian", [0, 2, 3, 5, 7, 9, 10]), ("Harmonic minor", [0, 2, 3, 5, 7, 8, 11]),
         ("Lydian", [0, 2, 4, 6, 7, 9, 11]),     // new ones go last: a session keeps a scale by its place
+        ("Hicaz", [0, 1, 4, 5, 7, 8, 10]), ("Phrygian · Kürdi", [0, 1, 3, 5, 7, 8, 10]), ("Nikriz", [0, 2, 3, 6, 7, 9, 10]), ("Mixolydian", [0, 2, 4, 5, 7, 9, 10]),
     ]
     /// The SPLIT face: the bottom two rows are drums; the top two are the instrument's notes, or effects.
     var splitFX = false
@@ -222,9 +223,12 @@ final class PadsModel {
     static let noteNames = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"]
     static func noteName(_ note: Int) -> String { noteNames[((note % 12) + 12) % 12] + "\(note / 12 - 1)" }
 
+    var padsInKeyForTest: [Int] { (0..<7).map { note(of: $0) } }
     /// The note a pad plays on the NOTES face: the pads climb the scale from the bottom-left one,
     /// unless the pad was given a note of its own.
     func note(of pad: Int) -> Int {
+        // On a drum kit the pads are its sixteen drums, whatever the scale.
+        if noteKit != nil { return DrumMachine.note(ofPad: min(15, max(0, pad))) }
         if pad >= 0, pad < 16, padNote[pad] >= 0 { return padNote[pad] }
         return scaleNote(of: pad)
     }
@@ -234,6 +238,8 @@ final class PadsModel {
         return min(127, noteRoot + 12 * (pad / steps.count) + steps[pad % steps.count])
     }
 
+    /// The drum kit the NOTES face plays, when the instrument in hand is one.
+    var noteKit: KitModel? { noteInstrument.kit }
     /// The instrument the NOTES face plays (the first, if the one picked is gone).
     var noteInstrument: InstrumentModel { app.instrument(noteTarget) ?? app.instruments[0] }
 
@@ -409,6 +415,8 @@ final class PadsModel {
 
     /// The pause key of a device: the sequencer, its recording, the loops and every latched note end.
     func stopAll() {
+        // Stopped by hand, a take that plays is over.
+        if app.takes.playing, !app.takes.applying { app.takes.stop(); return }
         app.seq.endRecording()
         app.seq.endLoops()
         stopEverything()
@@ -479,7 +487,7 @@ final class PadsModel {
         notches[id] = sum - by * each
         guard by != 0 else { return }
         func moved(_ index: Int, _ count: Int) -> Int { min(count - 1, max(0, index + by)) }
-        let onNotes = mode == .notes || (mode == .split && !splitFX), synth = noteInstrument.synth
+        let onNotes = (mode == .notes || (mode == .split && !splitFX)) && noteKit == nil, synth = noteInstrument.synth
         switch id {
         case "walk.x": Walk.shared.move(across: by)
         case "walk.y": Walk.shared.move(down: by)
@@ -631,7 +639,9 @@ final class PadsModel {
             // The first free pad offers to keep the surface as it is now.
             return k < count ? app.snapshots.names[k] : (k == count ? "+ SAVE" : "")
         case .steps: return "\(stepIndex(pad) + 1)"
-        case .notes: return PadsModel.noteName(note(of: pad)) + (padChord[pad] == 0 ? "" : " " + ["", "5", "maj", "min", "8"][padChord[pad]])
+        case .notes:
+            if let kit = noteKit { return kit.name(pad) }
+            return PadsModel.noteName(note(of: pad)) + (padChord[pad] == 0 ? "" : " " + ["", "5", "maj", "min", "8"][padChord[pad]])
         case .split: return ""
         case .loops: return app.seq.padLoops[pad]?.name ?? "+ KEEP"
         }
@@ -646,7 +656,9 @@ final class PadsModel {
             return Theme.families[family]
         case .cue: return pad < 8 ? Zone.deckA.color : Zone.deckB.color
         // The scale's own first note stands out in every octave.
-        case .notes: return (note(of: pad) - noteRoot) % 12 == 0 ? Color.white : Zone.synth.color
+        case .notes:
+            if noteKit != nil { return Theme.families[DrumKit.family(pad)] }
+            return (note(of: pad) - noteRoot) % 12 == 0 ? Color.white : Zone.synth.color
         case .fx: return pad / 4 < Zone.effects.count ? Zone.effects[pad / 4].color : .gray
         case .stage: return pad >= 12 ? Zone.stage.color : Theme.hue(0.62, 0.5)
         case .split: return .gray
@@ -673,7 +685,10 @@ final class PadsModel {
             let k = snapshotIndex(pad)
             return k < app.snapshots.names.count && app.snapshots.names[k] == app.snapshots.last
         case .steps: return drums.step(selected, stepIndex(pad)) > 0
-        case .notes: return playing[physical] != nil || noteInstrument.synth.engine.isNoteActive(note(of: pad))
+        case .notes:
+            // A drum flashes when it is struck; only one that is held repeating stays lit.
+            if noteKit != nil { return latch && repeatOn && playing[physical] != nil }
+            return playing[physical] != nil || noteInstrument.synth.engine.isNoteActive(note(of: pad))
         case .split: return false
         case .loops: return app.seq.loopPlaying(pad)
         }
@@ -685,6 +700,10 @@ final class PadsModel {
         let (face, sound) = part(pad)
         if face == .drum, drums.hits[sound] != seen[pad] {
             seen[pad] = drums.hits[sound]
+            struck[pad] = now
+        }
+        if face == .notes, let kit = noteKit, kit.machine.hits[sound] != seen[pad] {
+            seen[pad] = kit.machine.hits[sound]
             struck[pad] = now
         }
         return max(0, min(1, exp(-(now - struck[pad]) * 7)))
@@ -702,7 +721,8 @@ final class PadsModel {
             if face == .drum { selected = pad; app.seq.erase(drum: pad) }
             if face == .notes {
                 let root = note(of: pad)
-                app.seq.erase(notes: PadsModel.chords[padChord[pad]].steps.map { root + $0 }, instrument: noteTarget)
+                noteKit?.selected = pad
+                app.seq.erase(notes: chord(pad).map { root + $0 }, instrument: noteTarget)
             }
             if face == .drum || face == .notes { triggers[physical].velocity = 1; return }
         }
@@ -757,8 +777,10 @@ final class PadsModel {
             // Latched and already sounding: this press lets it go.
             if playing[physical] != nil { endNotes(physical); if latch { break } }
             // A pad is a key of the instrument, or a chord of it: held as long as the pad is.
-            let root = note(of: pad), hit = max(0.15, max(0.3, velocity) * noteLevel[pad] * noteForce)
-            let notes = PadsModel.chords[padChord[pad]].steps.map { root + $0 }.filter { $0 <= 127 }
+            // On a kit the level is the drum's own, and a light touch is a light strike.
+            noteKit?.selected = pad
+            let root = note(of: pad), hit = noteKit != nil ? max(0.05, velocity * noteForce) : max(0.15, max(0.3, velocity) * noteLevel[pad] * noteForce)
+            let notes = chord(pad).map { root + $0 }.filter { $0 <= 127 }
             let keys = notes.indices.map { 20_000 + physical * 8 + $0 }
             let instrument = noteInstrument
             for (key, note) in zip(keys, notes) { instrument.synth.noteDown(key: key, note: note, velocity: hit) }
@@ -775,10 +797,21 @@ final class PadsModel {
     func strike(_ sound: Int, velocity: Float) {
         let hit = max(0.05, velocity * drumLevel[sound])
         lastHit[sound] = hit
+        if TakeModel.listening { app.takes.struck(sound, hit: hit) }
         drums.hit(sound, velocity: hit)
         app.seq.padPlayed(sound, velocity: hit)
         drums.held[sound] = UInt8(max(1, min(127, hit * 127)))
         selected = sound
+        if repeatOn { writeRepeats() }
+    }
+
+    /// A strike of a take: as loud as it was, whatever the pads are on now.
+    func replay(drum sound: Int, hit: Float) {
+        lastHit[sound] = hit
+        drums.hit(sound, velocity: hit)
+        app.seq.padPlayed(sound, velocity: hit)
+        drums.held[sound] = UInt8(max(1, min(127, hit * 127)))
+        if mode == .drum { selected = sound; VisualBus.shared.hit(frame: triggers[sound].frame, hue: Float(Zone.pads.hue), strength: 1) }
         if repeatOn { writeRepeats() }
     }
 
@@ -810,7 +843,8 @@ final class PadsModel {
         if part(physical).face == .loops { app.seq.loopUp(physical); return }
         // A drum is held under its own number, whichever pad of the face it sits on. A latched one stays held.
         if !drumLatched.contains(physical) { drums.held[physical] = 0 }
-        if !latch { endNotes(physical) }
+        // Latched, a drum is kept only while it repeats: without REPEAT there is nothing to keep.
+        if !latch || (noteKit != nil && !repeatOn) { endNotes(physical) }
         if let turned = punched.removeValue(forKey: physical) {
             for t in turned { app.setSlot(t.unit, t.slot, on: false) }
         }
@@ -826,7 +860,7 @@ final class PadsModel {
             let (face, pad) = part(physical)
             guard face == .notes, let synth = app.instrument(held.instrument)?.synth else { continue }
             let root = note(of: pad)
-            let notes = PadsModel.chords[padChord[pad]].steps.map { root + $0 }.filter { $0 <= 127 }
+            let notes = chord(pad).map { root + $0 }.filter { $0 <= 127 }
             guard notes != held.notes else { continue }
             for key in held.keys { synth.noteUp(key: key) }
             let keys = notes.indices.map { 20_000 + physical * 8 + $0 }
@@ -834,6 +868,9 @@ final class PadsModel {
             playing[physical] = (held.instrument, keys, notes, held.velocity)
         }
     }
+
+    /// How far above its note a pad's notes are: its chord, or the one drum of a kit.
+    private func chord(_ pad: Int) -> [Int] { noteKit != nil ? [0] : PadsModel.chords[padChord[pad]].steps }
 
     private func endNotes(_ physical: Int) {
         guard let held = playing.removeValue(forKey: physical) else { return }
@@ -904,7 +941,9 @@ final class PadsModel {
                     continue
                 }
                 // A sequence runs on sixteenths; plain repeat on the chosen speed.
-                let pattern = min(max(0, group.pulse.pattern), PadsModel.patterns.count)
+                // The sequences move notes up the scale, which on a drum kit would be another drum: a kit repeats plainly.
+                let drums = group.notes.values.first.map { app.instrument($0.instrument)?.kit != nil } ?? false
+                let pattern = drums ? 0 : min(max(0, group.pulse.pattern), PadsModel.patterns.count)
                 let period = pattern > 0 ? 0.25 : max(0.0625, PadsModel.repeatBeats[min(max(0, group.pulse.rate), PadsModel.repeatBeats.count - 1)])
                 let place = app.mixer.transport / period, now = Int(place.rounded(.down))
                 var st = state[group.key] ?? (now, true)
@@ -1042,7 +1081,7 @@ final class PadsModel {
     /// none was. A star after it says its steps were changed by hand since; ×2 and ÷2 its pace.
     var grooveNames = [String](repeating: "", count: DrumMachine.patternCount)
     private var grooveID: String { grooveNames[min(max(0, drums.editPattern), grooveNames.count - 1)] }
-    private func nameGroove(_ name: String) { grooveNames[min(max(0, drums.editPattern), grooveNames.count - 1)] = name }
+    func nameGroove(_ name: String) { grooveNames[min(max(0, drums.editPattern), grooveNames.count - 1)] = name }
     /// The steps were changed by hand: the pattern is no longer exactly the groove it was given.
     private func grooveEdited() { let n = grooveID; if !n.isEmpty, !n.hasSuffix("*") { nameGroove(n + "*") } }
     /// The folder and the name the pattern's groove was taken from, without the marks after it.
@@ -1218,6 +1257,7 @@ final class PadsModel {
     // MARK: Sequencer and repeat
 
     func setRunning(_ on: Bool, from: Int = Int.min) {
+        if TakeModel.listening { app.takes.ran(on, was: running) }
         if on != running { Log.write("seq   \(on ? "starts" : "stops") at beat \(String(format: "%.2f", app.mixer.transport))") }
         if !on { app.seq.endRecording() }
         drums.from = from
@@ -1400,7 +1440,7 @@ final class PadsModel {
         let now = kitNow("")
         return myKits.first { $0.variants == now.variants && $0.samples == now.samples && $0.sound == now.sound }
     }
-    private func kitNow(_ name: String) -> OwnKit { OwnKit(name: name, variants: drums.variants, samples: samplePaths, sound: kitInstrument != nil ? kitSound : "") }
+    func kitNow(_ name: String) -> OwnKit { OwnKit(name: name, variants: drums.variants, samples: samplePaths, sound: kitInstrument != nil ? kitSound : "") }
 
     /// Keeps the drums' sounds as they are now under a name; the same name again is written over. Answers the
     /// name it was kept under (a ready-made kit's name is never taken).

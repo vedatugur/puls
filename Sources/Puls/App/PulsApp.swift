@@ -318,6 +318,102 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         }
+        if let path = value("--picture") {
+            // The window draws itself into a file: a look at it works with the screen locked too.
+            DispatchQueue.main.asyncAfter(deadline: .now() + (args.contains("--look") ? 7 : 4)) {
+                if let view = NSApp.windows.first(where: { $0.isVisible && $0.frame.height > 400 && (!args.contains("--waves") || $0.title == "Puls — Waves") })?.contentView?.superview, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+                    view.cacheDisplay(in: view.bounds, to: rep)
+                    try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+                }
+                exit(0)
+            }
+        }
+        if args.contains("--take-again") {
+            // The project of that trial, opened in a new start: its performance and the inputs' sound are there.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                let app = AppModel.shared
+                app.takes.play(app.takes.picked)
+                var top: Float = 0
+                let t = Timer.scheduledTimer(withTimeInterval: 0.02, repeats: true) { _ in if app.mixer.tape.playing { top = max(top, app.strips.first { $0.index == Mixer.inputCh }?.strip.peak ?? 0) } }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                    t.invalidate()
+                    Log.write("take  trial: opened \(app.projects.current ?? "nothing"), plays \(app.takes.playing), input level \(top)")
+                    exit(0)
+                }
+            }
+        }
+        if args.contains("--take") {
+            // A short performance recorded and played with the real clock and sound; the log tells how it went.
+            let app = AppModel.shared
+            var began = 0.0, saw: [Bool: [(Double, Int)]] = [:]
+            func at(_ t: Double, _ work: @escaping () -> Void) { DispatchQueue.main.asyncAfter(deadline: .now() + t, execute: work) }
+            let watch = Timer.scheduledTimer(withTimeInterval: 0.002, repeats: true) { _ in
+                let held = app.pads.drums.held[0] > 0 ? 1 : 0, on = app.takes.playing
+                guard began > 0, held != (saw[on]?.last?.1 ?? 0) else { return }
+                saw[on, default: []].append((CACurrentMediaTime() - began, held))
+            }
+            at(1.5) { app.pads.stopAll(); app.pads.go(to: .drums); app.pads.latch = false; app.pads.setRepeat(on: false) }
+            at(2) { began = CACurrentMediaTime()
+                // A tone as the first input's loop: heard from the sequencer's start.
+                let tone = (0..<96_000).map { 0.2 * sinf(Float($0 % 128) / 128 * 2 * .pi) }
+                for slot in 0..<4 { app.input.looper.load(slot: slot, left: tone, right: tone, bars: 1, playing: true) }
+                app.record.press(); app.pads.playKey.press(); app.pads.playKey.release() }
+            for i in 0..<8 { at(2.5 + Double(i) * 0.31) { app.pads.triggers[0].velocity = 0.8; app.pads.triggers[0].press() }; at(2.6 + Double(i) * 0.31) { app.pads.triggers[0].release() } }
+            at(5.2) { app.pads.stopKey.press() }
+            at(5.5) { app.record.press() }
+            at(5.8) { app.takes.play(app.takes.picked); began = CACurrentMediaTime() }
+            at(10) {
+                watch.invalidate()
+                let a = saw[false] ?? [], b = saw[true] ?? []
+                let shift = a.isEmpty || b.isEmpty ? 0 : b[0].0 - a[0].0
+                let off = zip(a, b).map { abs($1.0 - $0.0 - shift) * 1000 }
+                Log.write("take  trial: \(a.count) recorded, \(b.count) played, starts \(Int(shift * 1000)) ms later, at most \(Int(off.max() ?? -1)) ms off, over \(!app.takes.playing)")
+                let saved = app.projects.save(as: "Take trial"), take = app.takes.saved.last
+                Log.write("take  trial: saved \(saved), inputs \(take?.tape ?? []), file \(take?.file ?? "none")")
+                exit(0)
+            }
+        }
+        if args.contains("--waves") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                WavesWindow.shared.open(0)
+                AppModel.shared.synth.noteDown(key: 1, note: 50)
+            }
+        }
+        if args.contains("--look") {
+            // The walk's frame on a knob and LISTEN at work, to look at them.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                let app = AppModel.shared
+                app.listen.start(.instrument(0))
+                app.synth.arp.press()
+                app.synth.noteDown(key: 1, note: 50); app.synth.noteDown(key: 2, note: 54); app.synth.noteDown(key: 3, note: 57); app.synth.noteDown(key: 4, note: 51)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5.5) { Walk.shared.look() }
+        }
+        if args.contains("--catch") {
+            // CATCH with a rhythm already played into it, to look at its keys.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                let app = AppModel.shared
+                var clock = 0.0
+                app.catcher.now = { clock }
+                app.seq.metronome = true
+                app.catcher.press()
+                for k in 0..<16 { clock = Double(k) * 0.5; app.catcher.struck(k % 2 == 0 ? 0 : 4, velocity: 0.8) }
+                app.catcher.press()
+                app.catcher.now = { CACurrentMediaTime() }
+            }
+        }
+        if let where_ = value("--drums2") {
+            // A second drum machine with a groove on it, to look at: --drums2=block, or --drums2=seq for its page.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                let app = AppModel.shared
+                guard let added = app.addDrums(show: true) else { return }
+                added.kit?.setKit(2)
+                added.kit?.applyGroove(folder: 1, 0)
+                if where_ == "seq" { app.seq.page = .instrument(added.index); app.seq.open = true }
+                if where_ == "all" { app.seq.page = .all; app.seq.open = true }
+                if where_ == "routing" { app.tab = .plugins }
+            }
+        }
         if let count = value("--outs").flatMap({ Int($0) }) {
             // Adds outs and instruments, to look at the mixer and the routing tab with more than the first five:
             // --outs=3 adds three outs and three synths, each synth sent to its own out.

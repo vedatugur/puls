@@ -677,7 +677,8 @@ struct Knob: View {
             .onHover { hover = $0 }
             .modifier(Placed(key: "p." + param.id, set: { param.frame = $0 }, clear: { param.frame = .zero; param.held = false })).walkable(.turn(param))
             .modifier(Learnable(id: param.id))
-            .help("\(param.name): drag, or two-finger scroll over it. Shift for fine adjustment, double-click for the default.")
+            // No tooltip: it opened over the knob while it was being turned. The value stands under the knob instead.
+            .accessibilityHint("Drag, or two-finger scroll over it. Shift for fine adjustment, double-click for the default.")
     }
 }
 
@@ -854,7 +855,7 @@ struct Chip: View {
                 .background(KeyFace(on: on, tint: tint))
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).walkable()
+        .buttonStyle(.plain).walkable(name: text)
     }
 }
 

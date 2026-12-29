@@ -314,6 +314,7 @@ final class PluginUnit {
     static let lifecycle = NSRecursiveLock()
 
     deinit {
+        watch(nil)
         window?.close()
         PluginUnit.lifecycle.lock(); defer { PluginUnit.lifecycle.unlock() }
         if let au, ready { AudioUnitUninitialize(au) }
@@ -455,6 +456,79 @@ final class PluginUnit {
             guard let plist = try? PropertyListSerialization.propertyList(from: newValue, options: [], format: nil) as? [String: Any] else { return }
             av?.auAudioUnit.fullState = plist
         }
+    }
+
+    // MARK: What a performance keeps of a plug-in
+
+    /// Which plug-in this is: a move recorded on one means nothing to another.
+    var ident: String { info.format == .vst3 ? "vst3 " + info.uid : "au \(info.type) \(info.subtype) \(info.manufacturer)" }
+    private var watcher: AUEventListenerRef?
+    private var told: ((UInt32, Float) -> Void)?
+
+    /// The settings the plug-in lets its host turn. What it keeps to itself (a page, a loaded sound) is not among them.
+    var turnable: [UInt32] {
+        if let vst {
+            return (0..<min(4000, vst3_param_count(vst))).compactMap { i in
+                var id: UInt32 = 0
+                var name = [CChar](repeating: 0, count: 8)
+                return vst3_param_info(vst, i, &id, &name, 8) == 1 ? id : nil
+            }
+        }
+        guard let au else { return [] }
+        var size: UInt32 = 0
+        guard AudioUnitGetPropertyInfo(au, kAudioUnitProperty_ParameterList, kAudioUnitScope_Global, 0, &size, nil) == noErr, size > 0 else { return [] }
+        var ids = [AudioUnitParameterID](repeating: 0, count: Int(size) / MemoryLayout<AudioUnitParameterID>.size)
+        guard AudioUnitGetProperty(au, kAudioUnitProperty_ParameterList, kAudioUnitScope_Global, 0, &ids, &size) == noErr else { return [] }
+        return ids.prefix(4000).filter { id in
+            var info = AudioUnitParameterInfo(), size = UInt32(MemoryLayout<AudioUnitParameterInfo>.size)
+            guard AudioUnitGetProperty(au, kAudioUnitProperty_ParameterInfo, kAudioUnitScope_Global, id, &info, &size) == noErr else { return false }
+            if info.flags.contains(.flag_CFNameRelease) { info.cfNameString?.release() }
+            return info.flags.contains(.flag_IsWritable) && !info.flags.contains(.flag_MeterReadOnly)
+        }
+    }
+
+    func setting(_ id: UInt32) -> Float {
+        if vst != nil { return Float(parameter(id)) }
+        var v: Float = 0
+        if let au { AudioUnitGetParameter(au, id, kAudioUnitScope_Global, 0, &v) }
+        return v
+    }
+
+    /// Turns one, and lets the plug-in's own panel know.
+    func turn(_ id: UInt32, _ value: Float) {
+        if vst != nil { setParameter(id, Double(value)); return }
+        guard let au else { return }
+        var p = AudioUnitParameter(mAudioUnit: au, mParameterID: id, mScope: kAudioUnitScope_Global, mElement: 0)
+        AUParameterSet(nil, nil, &p, value, 0)
+    }
+
+    /// Tells of every setting turned from now on, on the main thread. Nil ends it.
+    func watch(_ told: ((UInt32, Float) -> Void)?) {
+        if let watcher { AUListenerDispose(watcher) }
+        watcher = nil
+        self.told = told
+        if let vst {
+            vst3_watch(vst, told == nil ? nil : Unmanaged.passUnretained(self).toOpaque(), told == nil ? nil : { context, id, value in
+                guard let context else { return }
+                let unit = Unmanaged<PluginUnit>.fromOpaque(context).takeUnretainedValue()
+                if Thread.isMainThread { unit.told?(id, Float(value)) } else { DispatchQueue.main.async { [weak unit] in unit?.told?(id, Float(value)) } }
+            })
+            return
+        }
+        guard told != nil, let au else { return }
+        var ref: AUEventListenerRef?
+        AUEventListenerCreate({ context, _, event, _, value in
+            guard let context, event.pointee.mEventType == .parameterValueChange else { return }
+            Unmanaged<PluginUnit>.fromOpaque(context).takeUnretainedValue().told?(event.pointee.mArgument.mParameter.mParameterID, value)
+        }, Unmanaged.passUnretained(self).toOpaque(), CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue, 0.01, 0.005, &ref)
+        guard let ref else { return }
+        for id in turnable {
+            var e = AudioUnitEvent()
+            e.mEventType = .parameterValueChange
+            e.mArgument.mParameter = AudioUnitParameter(mAudioUnit: au, mParameterID: id, mScope: kAudioUnitScope_Global, mElement: 0)
+            AUEventListenerAddEventType(ref, Unmanaged.passUnretained(self).toOpaque(), &e)
+        }
+        watcher = ref
     }
 
     /// The knobs of a VST3, for the plain panel: (id, name), at most the first 48 a person would turn.

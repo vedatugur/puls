@@ -179,8 +179,21 @@ final class Mixer {
         fileprivate(set) var plugin: PluginUnit?
         /// The out its sound goes to.
         var out: Int
-        init(engine: Synth, out: Int) { self.engine = engine; self.out = out }
+        /// The instrument is a drum kit: the engine's notes strike these drums and the synth itself is silent.
+        let kit: DrumMachine?
+        /// The notes that kit is played with when a plug-in sounds in its place.
+        let kitMap = UnsafeMutablePointer<UInt8>.allocate(capacity: 16)
+        fileprivate let kitOffs = UnsafeMutablePointer<UInt8>.allocate(capacity: 64)
+        fileprivate var kitOffCount = 0
+        init(engine: Synth, out: Int, kit: DrumMachine? = nil) {
+            self.engine = engine; self.out = out; self.kit = kit
+            setKitNotes(Mixer.kitNotes)
+        }
+        deinit { kitMap.deallocate(); kitOffs.deallocate() }
+        func setKitNotes(_ notes: [UInt8]) { for i in 0..<16 { kitMap[i] = i < notes.count ? notes[i] : Mixer.kitNotes[i] } }
     }
+    /// Where an instrument's VOLUME knob starts: there a kit sounds as loud as the drums.
+    static let kitVolume: Float = 0.7
     static let maxFrames = 4096
 
     private(set) var sr: Double
@@ -220,6 +233,9 @@ final class Mixer {
     private var drumOffCount = 0
     let fx: [FXUnit]
     let recorder = Recorder()
+    /// What the inputs play in a performance, recorded and played back.
+    let tape = InputTape()
+    private let ownL = allocFloats(Mixer.maxFrames), ownR = allocFloats(Mixer.maxFrames)
 
     var crossfader: Float = 0.5
     var master: Float = 0.8
@@ -247,10 +263,15 @@ final class Mixer {
     /// Where that start is, in beats: the sequencer starts a little ahead of a bar, or a count-in ahead of it.
     var transportStart: Double = 0
     /// The click: heard on every beat from one beat up to (not including) another.
+    var clickLevel: Float = 0.1
     var clickFrom = Double.infinity, clickTo = -Double.infinity
     private var clickBeat = Double.nan, clickPos = Int.max, clickHigh = false
     private(set) var renderLoad: Float = 0
     let scope = StereoRing(capacityPow2: 16384)
+    /// What LISTEN hears: 0 and 1 the decks, 2 everything, from 10 the inputs as they come in, from 100 the instruments.
+    let ear = StereoRing(capacityPow2: 1 << 18)
+    var earSource = -1
+    private func hear(_ l: UnsafePointer<Float>, _ r: UnsafePointer<Float>, _ n: Int) { for k in 0..<n { ear.write(l[k], r[k]) } }
 
     // The audio I/O layer fills these before calling render.
     let inBuf = allocFloats(Mixer.maxInputChannels * Mixer.maxFrames)
@@ -351,10 +372,33 @@ final class Mixer {
         _ = old
     }
 
+    /// A drum machine's strikes, as the notes of a kit in a plug-in. Each is let go at the start of the
+    /// next block: a drum sample plays itself out.
+    private func strike(_ plugin: PluginUnit, _ drums: DrumMachine, _ map: UnsafeMutablePointer<UInt8>, _ offs: UnsafeMutablePointer<UInt8>, _ offCount: inout Int) {
+        for k in 0..<offCount { plugin.note(offs[k], velocity: 0, offset: 0) }
+        offCount = 0
+        for k in 0..<drums.hitsOutCount {
+            let h = drums.hitsOut[k]
+            let note = map[Int((h >> 16) & 0x7F) % 16]
+            plugin.note(note, velocity: UInt8((h >> 24) & 0x7F), offset: Int(h & 0xFFFF))
+            if offCount < 64 { offs[offCount] = note; offCount += 1 }
+        }
+    }
+
+    /// Another kit's kicks join the drums' own for DUCK, while there is room among the four of a block.
+    private func addKicks(_ more: (Int, Int, Int, Int)) {
+        func add(_ at: Int) {
+            guard at >= 0 else { return }
+            if clock.kicks.0 < 0 { clock.kicks.0 = at } else if clock.kicks.1 < 0 { clock.kicks.1 = at }
+            else if clock.kicks.2 < 0 { clock.kicks.2 = at } else if clock.kicks.3 < 0 { clock.kicks.3 = at }
+        }
+        add(more.0); add(more.1); add(more.2); add(more.3)
+    }
+
     func setSampleRate(_ v: Double) {
         sr = v
         decks.forEach { $0.setSampleRate(v) }
-        for i in 0..<Mixer.maxInstruments { instrument(i)?.engine.setSampleRate(Float(v)) }
+        for i in 0..<Mixer.maxInstruments { instrument(i)?.engine.setSampleRate(Float(v)); instrument(i)?.kit?.setSampleRate(v) }
         inputStrips.forEach { $0.setSampleRate(Float(v)) }
         drums.setSampleRate(v)
     }
@@ -504,7 +548,7 @@ final class Mixer {
         guard clickPos < length else { return }
         let w = 2 * Float.pi * (clickHigh ? 1760 : 1175) / fsr
         for i in from..<n where clickPos < length {
-            let v = sinf(Float(clickPos) * w) * expf(-Float(clickPos) / (0.009 * fsr)) * 0.4
+            let v = sinf(Float(clickPos) * w) * expf(-Float(clickPos) / (0.009 * fsr)) * clickLevel
             l[i] = clampf(l[i] + v, -1, 1); r[i] = clampf(r[i] + v, -1, 1)
             clickPos += 1
         }
@@ -528,8 +572,10 @@ final class Mixer {
         // 1. Every source plays into the bus of the out it is sent to.
         for o in 0..<Mixer.maxOuts { filled[o] = false }
         decks[0].render(chL, chR, n)
+        if earSource == 0 { hear(chL, chR, n) }
         deliver(routes[Mixer.routeDeckA], n, fallback: Mixer.deckA)
         decks[1].render(chL, chR, n)
+        if earSource == 1 { hear(chL, chR, n) }
         deliver(routes[Mixer.routeDeckB], n, fallback: Mixer.deckB)
         // The drums come before the instruments: when a real kit in a plug-in plays them, this block's
         // strikes have to be known by the time that instrument is rendered.
@@ -543,26 +589,25 @@ final class Mixer {
             for i in 0..<Mixer.maxInstruments {
                 guard let instrument = instruments[i] else { continue }
                 let engine = instrument.engine
-                engine.silent = instrument.plugin?.enabled == true
+                engine.silent = instrument.plugin?.enabled == true || instrument.kit != nil
                 engine.render(chL, chR, n, clock: clock)
+                if let kit = instrument.kit {
+                    // A kit of its own: the notes strike its drums, here or in a plug-in.
+                    kit.external = instrument.plugin?.enabled == true
+                    kit.render(chL, chR, n, clock: clock, notes: engine.notesOut, noteCount: engine.notesOutCount,
+                               level: engine.params.volume / Mixer.kitVolume)
+                    addKicks(kit.kicks)
+                }
                 // A plug-in, when the instrument has one, plays the same notes in the synth's place.
                 if let plugin = instrument.plugin, plugin.enabled {
-                    for k in 0..<engine.notesOutCount {
+                    if let kit = instrument.kit { strike(plugin, kit, instrument.kitMap, instrument.kitOffs, &instrument.kitOffCount) }
+                    for k in 0..<(instrument.kit == nil ? engine.notesOutCount : 0) {
                         let e = engine.notesOut[k]
                         plugin.note(UInt8((e >> 16) & 0x7F), velocity: UInt8((e >> 24) & 0x7F), offset: Int(e & 0xFFFF))
                     }
                     for k in 0..<engine.bendsOutCount { plugin.bend(engine.bendsOut[k].value, offset: Int(engine.bendsOut[k].offset)) }
                     if i == drumKit {
-                        // The drum machine's strikes, as the notes of a kit. Each is let go at the start of
-                        // the next block: a drum sample plays itself out.
-                        for k in 0..<drumOffCount { plugin.note(drumOffs[k], velocity: 0, offset: 0) }
-                        drumOffCount = 0
-                        for k in 0..<drums.hitsOutCount {
-                            let h = drums.hitsOut[k]
-                            let note = kitMap[Int((h >> 16) & 0x7F) % 16]
-                            plugin.note(note, velocity: UInt8((h >> 24) & 0x7F), offset: Int(h & 0xFFFF))
-                            if drumOffCount < 64 { drumOffs[drumOffCount] = note; drumOffCount += 1 }
-                        }
+                        strike(plugin, drums, kitMap, drumOffs, &drumOffCount)
                     }
                     plugin.generate(chL, chR, n)
                 }
@@ -570,30 +615,50 @@ final class Mixer {
                 var at = synthScopeAt[i]
                 for k in 0..<n { ring[at & Mixer.synthScopeMask] = (chL[k] + chR[k]) * 0.5; at &+= 1 }
                 synthScopeAt[i] = at
+                if earSource == 100 + i { hear(chL, chR, n) }
                 deliver(instrument.out, n, fallback: Mixer.synthCh)
             }
             os_unfair_lock_unlock(&instrumentLock)
         }
+        let taping = tape.recording, taped = tape.playing
+        if taping || taped { tape.begin(transport: clock.transport, beatsPerSample: clock.beatsPerSample, sampleRate: sr, n) }
         for k in 0..<Mixer.maxInputs {
             let live = inputLive && inputActive[k], looper = loopers[k]
+            // The loops of a performance are on its tape: the desk's own wait until it is over.
+            let loops = looper.busy && !taped
             // An input with a loop goes on playing it when the sound card's input is off.
-            guard live || looper.busy else { continue }
+            guard live || loops || taping || taped else { continue }
             if live {
                 let strip = inputStrips[k]
-                strip.process(input(channel: strip.channel), input(channel: strip.channel + 1), chL, chR, n, keep: looper.busy)
+                if earSource == 10 + k { let c = input(channel: strip.channel); hear(c, c, n) }
+                strip.process(input(channel: strip.channel), input(channel: strip.channel + 1), chL, chR, n, keep: loops)
             } else {
                 memset(chL, 0, n * 4); memset(chR, 0, n * 4)
             }
-            if looper.busy {
+            // On the tape the input and its loops are told apart: only the input comes in late.
+            let monitored = live && inputStrips[k].monitor
+            if taping {
+                let bytes = n * MemoryLayout<Float>.size
+                if monitored { memcpy(ownL, chL, bytes); memcpy(ownR, chR, bytes) } else { memset(ownL, 0, bytes); memset(ownR, 0, bytes) }
+                if !loops { memset(chL, 0, bytes); memset(chR, 0, bytes) }
+            }
+            if loops {
                 looper.run = seqRunning && clock.transport >= Double(drums.from) * 0.25
                 looper.counting = seqRunning && !looper.run
-                looper.heard = !live || inputStrips[k].monitor
+                looper.heard = !taping && (!live || inputStrips[k].monitor)
                 looper.lag = live ? inputLag : 0
                 looper.pattern = drums.pattern
                 looper.process(chL, chR, n, transport: clock.transport, beatsPerSample: clock.beatsPerSample)
             }
+            if taping {
+                tape.push(k, live: (ownL, ownR), loops: (chL, chR), n)
+                vDSP_vadd(chL, 1, ownL, 1, chL, 1, vDSP_Length(n))
+                vDSP_vadd(chR, 1, ownR, 1, chR, 1, vDSP_Length(n))
+            }
+            if taped { tape.add(k, chL, chR, n, sampleRate: sr) }
             deliver(inputOut[k], n, fallback: Mixer.inputCh)
         }
+        if taped { tape.end() }
 
         // 2. Every out in use: its insert, its strip, the effect units it is sent to, its fader. While
         // any out is soloed the others are faded out at their fader, with what their effects add.
@@ -636,6 +701,7 @@ final class Mixer {
             scope.write(a, b)
         }
         limiting = 1 - minGain
+        if earSource == 2 { hear(outL, outR, n) }
         var pl: Float = 0, pr: Float = 0
         vDSP_maxmgv(outL, 1, &pl, vDSP_Length(n))
         vDSP_maxmgv(outR, 1, &pr, vDSP_Length(n))

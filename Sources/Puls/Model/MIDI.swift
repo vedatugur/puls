@@ -238,11 +238,17 @@ final class MIDIManager {
         case 0x90 where d2 > 0:
             let note = min(127, max(0, d1 + octaveShift() * 12)), at = AppModel.shared.mixer.transport
             synth.noteOn(note, velocity: Float(d2) / 127)
-            DispatchQueue.main.async { AppModel.shared.seq.noteDown(note, velocity: Float(d2) / 127, at: at) }
+            DispatchQueue.main.async { 
+                AppModel.shared.seq.noteDown(note, velocity: Float(d2) / 127, at: at)
+                if TakeModel.listening { AppModel.shared.takes.note(true, instrument: AppModel.shared.keys, key: 10_100 + note, note: note, velocity: Float(d2) / 127) }
+            }
         case 0x80, 0x90:
             let note = min(127, max(0, d1 + octaveShift() * 12)), at = AppModel.shared.mixer.transport
             synth.noteOff(note)
-            DispatchQueue.main.async { AppModel.shared.seq.noteUp(note, at: at) }
+            DispatchQueue.main.async { 
+                AppModel.shared.seq.noteUp(note, at: at)
+                if TakeModel.listening { AppModel.shared.takes.note(false, instrument: AppModel.shared.keys, key: 10_100 + note, note: note) }
+            }
         case 0xB0 where d1 == 1:
             synth.params.mod = Float(d2) / 127
         case 0xB0 where d1 == 123:

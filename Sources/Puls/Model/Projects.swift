@@ -151,6 +151,10 @@ final class Projects {
             let from = InputModel.loopFile(loop.input, loop.slot)
             if fm.fileExists(atPath: from.path) { try fm.copyItem(at: from, to: new.appendingPathComponent(from.lastPathComponent)) }
         }
+        for f in (s.takes ?? []).flatMap({ $0.tape ?? [] }) {
+            let from = TakeModel.folder.appendingPathComponent(f.name)
+            if fm.fileExists(atPath: from.path) { try fm.copyItem(at: from, to: new.appendingPathComponent(f.name)) }
+        }
         if fm.fileExists(atPath: home(name).path) { _ = try fm.replaceItemAt(home(name), withItemAt: new) } else { try fm.moveItem(at: new, to: home(name)) }
     }
 
@@ -190,6 +194,10 @@ final class Projects {
                     try? FileManager.default.removeItem(at: to)
                     try? FileManager.default.copyItem(at: home(name).appendingPathComponent(to.lastPathComponent), to: to)
                 }
+                for f in (s.takes ?? []).flatMap({ $0.tape ?? [] }) {
+                    let to = TakeModel.folder.appendingPathComponent(f.name)
+                    if !FileManager.default.fileExists(atPath: to.path) { try? FileManager.default.copyItem(at: home(name).appendingPathComponent(f.name), to: to) }
+                }
                 current = name
                 result = (Projects.joined(s, settings: last ?? Session()), false)
                 if let panes = s.panes { app.layout.use(panes) }
@@ -214,6 +222,11 @@ final class Projects {
                 // Said no to, but not thrown away: one copy stays until the next time.
                 try? Projects.encoded(last).write(to: app.store.file("session-last.json"), options: .atomic)
             }
+        }
+        // Sound of performances nothing on the desk plays any more; a week is left to come back for it.
+        let used = Set((result?.1 == false ? result?.0.takes ?? [] : []).flatMap { ($0.tape ?? []).map(\.name) })
+        for file in (try? FileManager.default.contentsOfDirectory(at: TakeModel.folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [] where !used.contains(file.lastPathComponent) {
+            if let date = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate, date.timeIntervalSinceNow < -7 * 86_400 { try? FileManager.default.removeItem(at: file) }
         }
         state = State(project: current, running: true, changed: changed)
         writeState()
@@ -312,6 +325,8 @@ final class Projects {
         guard on, !leaving else { return true }
         // A show puts things on the desk that are not the performer's: they go first.
         app.engine.stopAll()
+        app.endRecording()
+        app.takes.stop()
         guard changed() else { return true }
         let alert = NSAlert()
         alert.messageText = title

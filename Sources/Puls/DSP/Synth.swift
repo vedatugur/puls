@@ -94,6 +94,10 @@ final class Synth {
     private(set) var watchFenv: Float = 0
     private(set) var watchAmpStage = 0
     private(set) var watchFStage = 0
+    private(set) var watchNote = 57
+    private(set) var watchVel: Float = 0.7
+    /// Where the LFO is in its cycle, 0...1.
+    private(set) var watchLfo: Float = 0
     private var sr: Float
     private let voices: UnsafeMutablePointer<Voice>
     private let phases: UnsafeMutablePointer<Float>   // voice * 10: five unison phases per oscillator
@@ -548,7 +552,9 @@ final class Synth {
             watchFreq = v.freq
             watchAmp = v.amp; watchFenv = v.fenv
             watchAmpStage = v.ampStage; watchFStage = v.fStage
+            watchNote = v.note; watchVel = v.vel
         }
+        watchLfo = lfoPhase
         watchActive = newest >= 0
     }
 }

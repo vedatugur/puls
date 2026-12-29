@@ -1,24 +1,34 @@
 import AppKit
 import SwiftUI
 
-/// Going round the screen from a device: one knob walks left and right, another up and down, a key presses what the
-/// frame is on. A button or a menu is clicked; a knob or a fader is taken in hand, and both knobs then turn it until
-/// the key is pressed again. In an open menu the knobs walk its rows and the key picks one.
+/// Going round the screen from a device. One knob goes from block to block, the other through the controls of the block
+/// it is in, one after another as they are read; every block remembers where it was left. A key presses what the frame
+/// is on: a button or a menu is clicked; a knob or a fader is taken in hand, and then the first knob turns it finely and
+/// the other coarsely until the key is pressed again. In an open menu the knobs walk its rows and the key picks one.
 @Observable
 final class Walk {
     static let shared = Walk()
 
     enum Kind { case click, turn(Param), press(Trigger) }
-    enum Way { case left, right, up, down }
+    struct Zone { var name: String; var frame: CGRect; var controls: [(id: UUID, frame: CGRect)] }
 
     /// Everything on screen that can be walked to. Plain storage: it changes while views are being laid out.
-    @ObservationIgnored private var places: [UUID: (frame: CGRect, kind: Kind)] = [:]
+    @ObservationIgnored private var places: [UUID: (frame: CGRect, kind: Kind, name: String)] = [:]
     @ObservationIgnored private var at: UUID?
     /// Where the frame is drawn; none while nobody walks.
     private(set) var shown: CGRect?
     /// A knob is in hand.
     private(set) var holding = false
     private(set) var label = ""
+    /// The block it is in: its name and its place.
+    private(set) var zone: (name: String, frame: CGRect) = ("", .zero)
+    /// The key was pressed this moment.
+    private(set) var down = false
+    /// The control each block was left at.
+    @ObservationIgnored private var left: [String: UUID] = [:]
+    @ObservationIgnored private var movedAt = 0.0
+    /// A test has blocks of its own.
+    @ObservationIgnored var blocks: [(name: String, frame: CGRect)]?
     @ObservationIgnored private var until = 0.0
     @ObservationIgnored private var menus = 0
     /// The menu that is open, and the row the knobs are on, inside a submenu too.
@@ -42,35 +52,82 @@ final class Walk {
                     center.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: nil) { [weak self] _ in self.map { $0.menus = max(0, $0.menus - 1) } }]
     }
 
-    func place(_ id: UUID, _ frame: CGRect, _ kind: Kind) { places[id] = (frame, kind) }
+    func place(_ id: UUID, _ frame: CGRect, _ kind: Kind, name: String = "") { places[id] = (frame, kind, name) }
+    func rename(_ id: UUID, _ name: String) { places[id]?.name = name }
     func remove(_ id: UUID) { places[id] = nil }
 
     // MARK: Which one is next
 
-    /// The nearest one that way. What lies straight ahead comes before what lies aside.
-    static func next(from: CGRect, _ way: Way, among all: [(id: UUID, frame: CGRect)]) -> UUID? {
-        let flat = way == .left || way == .right
-        var best: (id: UUID, score: CGFloat)?
-        for (id, f) in all {
-            let ahead: CGFloat, aside: CGFloat
-            switch way {
-            case .right: ahead = f.midX - from.midX
-            case .left: ahead = from.midX - f.midX
-            case .down: ahead = f.midY - from.midY
-            case .up: ahead = from.midY - f.midY
-            }
-            guard ahead > 2 else { continue }
-            // How far apart the two are across the way: none while they overlap.
-            if flat { aside = max(0, max(f.minY - from.maxY, from.minY - f.maxY)) } else { aside = max(0, max(f.minX - from.maxX, from.minX - f.maxX)) }
-            // Along a row only what is really in the row counts as straight ahead.
-            let shared = flat ? min(f.maxY, from.maxY) - max(f.minY, from.minY) : min(f.maxX, from.maxX) - max(f.minX, from.minX)
-            let least = max(1, flat ? min(f.height, from.height) : min(f.width, from.width))
-            let off = shared > least * 0.3 ? 0 : 40 + aside * 4
-            let middle = abs(flat ? f.midY - from.midY : f.midX - from.midX) * 0.2
-            let score = ahead + off + middle
-            if best == nil || score < best!.score { best = (id, score) }
+    /// Things in the order they are read: rows from the top, each from the left.
+    static func reading<T>(_ all: [T], _ frame: (T) -> CGRect) -> [T] {
+        var rows: [(y: CGFloat, half: CGFloat, items: [T])] = []
+        for item in all.sorted(by: { frame($0).midY < frame($1).midY }) {
+            let f = frame(item)
+            if let last = rows.last, f.midY - last.y < max(6, min(last.half, f.height / 2)) { rows[rows.count - 1].items.append(item) }
+            else { rows.append((f.midY, f.height / 2, [item])) }
         }
-        return best?.id
+        return rows.flatMap { $0.items.sorted { frame($0).minX < frame($1).minX } }
+    }
+
+    /// The blocks on screen with what can be walked to in each, in the order they are read.
+    var zones: [Zone] {
+        let layout = AppModel.shared.layout, spots = Spots.shared.frames
+        var boxes = blocks ?? []
+        // The blocks' places as they are planned, brought to the window's own size: the whole surface is drawn smaller in a small window.
+        if blocks == nil, let (block, plan) = layout.frames.first(where: { $0.key.kind != .pads && $0.value.width > 0 && spots[$0.key.rawValue] != nil }), let real = spots[block.rawValue] {
+            let k = real.width / plan.width
+            boxes = layout.frames.map { (Walk.name(of: $0.key), CGRect(x: real.minX + ($0.value.minX - plan.minX) * k, y: real.minY + ($0.value.minY - plan.minY) * k, width: $0.value.width * k, height: $0.value.height * k)) }
+        }
+        if blocks == nil, AppModel.shared.drawerOpen, let f = spots["drawer"] { boxes.append(("DRAWER", f)) }
+        // Blocks begin on the same line or on another; how tall one is says nothing about its place.
+        boxes.sort { abs($0.frame.minY - $1.frame.minY) > 24 ? $0.frame.minY < $1.frame.minY : $0.frame.minX < $1.frame.minX }
+        let top = boxes.map(\.frame.minY).min() ?? .infinity
+        var inside = [[(id: UUID, frame: CGRect)]](repeating: [], count: boxes.count), above: [(id: UUID, frame: CGRect)] = [], rest = above
+        for c in reachable {
+            let middle = CGPoint(x: c.frame.midX, y: c.frame.midY)
+            if let i = boxes.firstIndex(where: { $0.frame.contains(middle) }) { inside[i].append(c) } else if middle.y < top { above.append(c) } else { rest.append(c) }
+        }
+        func zone(_ name: String, _ frame: CGRect?, _ controls: [(id: UUID, frame: CGRect)]) -> Zone? {
+            guard let first = controls.first else { return nil }
+            return Zone(name: name, frame: frame ?? controls.reduce(first.frame) { $0.union($1.frame) }.insetBy(dx: -8, dy: -6), controls: Walk.reading(controls) { $0.frame })
+        }
+        let middle = boxes.indices.flatMap { i in
+            boxes[i].name == "MIXER" ? strips(inside[i]).map { zone($0.name, $0.frame, $0.controls) } : [zone(boxes[i].name, boxes[i].frame, inside[i])]
+        }
+        return ([zone("TOP BAR", nil, above)] + middle + [zone("SCREEN", nil, rest)]).compactMap { $0 }
+    }
+
+    /// The mixer is too much for one block: each of its strips is one, and what belongs to none of them (the master, the
+    /// crossfader) comes last.
+    private func strips(_ all: [(id: UUID, frame: CGRect)]) -> [(name: String, frame: CGRect?, controls: [(id: UUID, frame: CGRect)])] {
+        var columns: [(name: String, x: CGFloat, controls: [(id: UUID, frame: CGRect)])] = [], rest: [(id: UUID, frame: CGRect)] = []
+        for strip in AppModel.shared.strips { if let c = all.first(where: { if case .turn(let p)? = places[$0.id]?.kind { p === strip.fader } else { false } }) { columns.append((strip.name.uppercased(), c.frame.midX, [])) } }
+        columns.sort { $0.x < $1.x }
+        guard columns.count > 1 else { return [("MIXER", nil, all)] }
+        let wide = (columns[columns.count - 1].x - columns[0].x) / CGFloat(columns.count - 1)
+        for c in all {
+            let i = columns.indices.min { abs(columns[$0].x - c.frame.midX) < abs(columns[$1].x - c.frame.midX) }!
+            if abs(columns[i].x - c.frame.midX) < wide * 0.55, c.frame.width < wide * 1.2 { columns[i].controls.append(c) } else { rest.append(c) }
+        }
+        return columns.map { ("MIXER · " + $0.name, nil, $0.controls) } + [("MIXER · MASTER", nil, rest)]
+    }
+
+    private static func name(of block: Block) -> String {
+        switch block.kind {
+        case .deckA: "DECK A"
+        case .deckB: "DECK B"
+        case .fxLeft: "FX 1 / 3"
+        case .fxRight: "FX 2 / 4"
+        case .mixer: "MIXER"
+        case .pads: "PAD"
+        case .tabs: "LIBRARY"
+        case .seq: "SEQUENCER"
+        case .synth: AppModel.shared.instrument(block.n)?.name.uppercased() ?? "SYNTH"
+        case .keys: "KEYBOARD" + (block.n > 0 ? " \(block.n + 1)" : "")
+        case .input: "INPUT" + (block.n > 0 ? " \(block.n + 1)" : "")
+        case .keypad: "KEYPAD \(block.n + 1)"
+        case .drums: "DRUMS"
+        }
     }
 
     private var window: NSWindow? { NSApp.windows.first { $0.identifier?.rawValue.hasPrefix("main") == true } }
@@ -88,7 +145,7 @@ final class Walk {
 
     // MARK: From the device
 
-    /// Steps to the right or down (negative: left or up).
+    /// `across` goes through the controls of a block, `down` from block to block; negative goes back.
     func move(across: Int = 0, down: Int = 0) {
         let steps = across + down
         guard steps != 0 else { return }
@@ -97,21 +154,29 @@ final class Walk {
         if menus > 0 { for _ in 0..<min(4, abs(steps)) { key(steps > 0 ? 125 : 126) }; return }
         let now = CACurrentMediaTime()
         if holding, let at, case .turn(let p)? = places[at]?.kind {
-            p.handAt = now; p.relative(steps * 2); AppModel.shared.saveSoon()
+            p.handAt = now; p.relative(across != 0 ? steps : steps * 4); AppModel.shared.saveSoon()
             show(at); return
         }
         // The first movement only shows where the frame stands.
-        guard shown != nil, let from = at.flatMap({ places[$0]?.frame }) else {
+        guard shown != nil, let at, places[at] != nil else {
             if let at, places[at] != nil { show(at) } else if let first = start() { show(first) }
             return
         }
-        var frame = from, id = at
-        for _ in 0..<min(6, abs(steps)) {
-            let way: Way = across != 0 ? (steps > 0 ? .right : .left) : (steps > 0 ? .down : .up)
-            guard let next = Walk.next(from: frame, way, among: reachable.filter { $0.id != id }), let f = places[next]?.frame else { break }
-            id = next; frame = f
+        let all = zones
+        guard let z = all.firstIndex(where: { $0.controls.contains { $0.id == at } }) else { if let first = start() { show(first) }; return }
+        if down != 0 {
+            // One block at a time: a block is a large step, and a turned knob must not run past it.
+            let next = min(all.count - 1, max(0, z + steps.signum()))
+            guard next != z else { show(at); return }
+            let controls = all[next].controls
+            show(left[all[next].name].flatMap { id in controls.contains { $0.id == id } ? id : nil } ?? controls[0].id)
+        } else {
+            let controls = all[z].controls, i = controls.firstIndex { $0.id == at } ?? 0
+            // Turned fast in a block with much in it, it goes faster.
+            let far = min(6, abs(steps)) * (now - movedAt < 0.05 && controls.count > 16 ? 2 : 1)
+            show(controls[min(controls.count - 1, max(0, i + steps.signum() * far))].id)
         }
-        if let id { show(id) }
+        movedAt = now
     }
 
     /// The first time the frame comes up at what the pads play.
@@ -125,6 +190,8 @@ final class Walk {
     func press() -> Bool {
         if menus > 0 { key(row.item?.hasSubmenu == true ? 124 : 36); return true }
         guard shown != nil, let at, let place = places[at] else { return false }
+        down = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.11) { self.down = false }
         switch place.kind {
         case .turn: holding.toggle()
         case .press(let t): t.press(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { t.release() }
@@ -156,14 +223,18 @@ final class Walk {
     private func show(_ id: UUID) {
         guard let place = places[id] else { return }
         at = id
-        until = CACurrentMediaTime() + (holding ? 10 : 5)
+        until = CACurrentMediaTime() + (holding ? 12 : 8)
         let text: String
         switch place.kind {
         case .turn(let p): text = p.name + "  " + p.display
         case .press(let t): text = t.name
-        case .click: text = ""
+        case .click: text = place.name
         }
         if text != label { label = text }
+        if let z = zones.first(where: { $0.controls.contains { $0.id == id } }) {
+            left[z.name] = id
+            if zone.name != z.name || zone.frame != z.frame { zone = (z.name, z.frame) }
+        }
         if shown != place.frame { shown = place.frame }
     }
 
@@ -178,21 +249,25 @@ final class Walk {
 
     // MARK: Trying it
 
+    /// The frame on the synth's cutoff.
+    func look() {
+        let cutoff = AppModel.shared.synth.knobs["cutoff"]
+        if let id = places.first(where: { if case .turn(let p) = $0.value.kind { p === cutoff } else { false } })?.key { show(id) } else { move(down: 1); move(down: 1) }
+    }
+
     /// Goes round a real window: which controls the four directions reach, a button, a knob, and a menu's row.
     func tryOut() {
         func say(_ text: String) { print("walk: " + text); fflush(stdout) }
         func after(_ seconds: Double, _ run: @escaping () -> Void) { DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: run) }
-        let all = reachable
-        guard let first = start() else { say("nothing to walk to"); return }
-        var seen: Set<UUID> = [first], queue = [first]
-        while let id = queue.popLast() {
-            guard let from = places[id]?.frame else { continue }
-            for way in [Way.left, .right, .up, .down] {
-                if let next = Walk.next(from: from, way, among: all.filter { $0.id != id }), seen.insert(next).inserted { queue.append(next) }
-            }
-        }
-        say("on screen \(all.count), reached \(seen.count)")
-        for (id, f) in all where !seen.contains(id) { say("  not reached: \(f)") }
+        let all = zones
+        guard start() != nil else { say("nothing to walk to"); return }
+        say("on screen \(reachable.count), in blocks \(all.reduce(0) { $0 + $1.controls.count })")
+        for z in all { say("  \(z.name): \(z.controls.count) at \(Int(z.frame.minX)),\(Int(z.frame.minY))") }
+        // From one end to the other: every block comes up once, and one that was left comes back where it was.
+        show(all[0].controls[0].id)
+        for _ in 1..<all.count { move(across: 1); move(down: 1) }
+        let end = zone.name; for _ in 1..<all.count { move(down: -1) }
+        say("blocks to \(end), back to \(zone.name), where it was left \(at == all[0].controls[min(1, all[0].controls.count - 1)].id)")
         let app = AppModel.shared
         func place(of param: Param) -> UUID? { places.first { if case .turn(let p) = $0.value.kind { p === param } else { false } }?.key }
         // A knob is taken, turned and left.
@@ -294,36 +369,51 @@ final class Walk {
 /// Puts a control on the way of the walk for as long as it is on screen.
 struct Walkable: ViewModifier {
     var kind: Walk.Kind = .click
+    var name = ""
     @State private var id = UUID()
 
     func body(content: Content) -> some View {
         content
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { Walk.shared.place(id, $0, kind) }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { Walk.shared.place(id, $0, kind, name: name) }
+            .onChange(of: name) { Walk.shared.rename(id, name) }
             .onDisappear { Walk.shared.remove(id) }
     }
 }
 
 extension View {
-    func walkable(_ kind: Walk.Kind = .click) -> some View { modifier(Walkable(kind: kind)) }
+    func walkable(_ kind: Walk.Kind = .click, name: String = "") -> some View { modifier(Walkable(kind: kind, name: name)) }
 }
 
-/// The frame round what the device's knobs have walked to.
+/// The frame round what the device's knobs have walked to, and a thin one round the block it is in. It glides to the
+/// next one from wherever it is, so the eye keeps it; with Reduce Motion on it is simply there.
 struct WalkFrame: View {
+    @Environment(\.accessibilityReduceMotion) private var still
+
     var body: some View {
         let walk = Walk.shared
         GeometryReader { geo in
             if let f = walk.shown {
-                let r = f.insetBy(dx: -4, dy: -4), tint: Color = walk.holding ? .green : .white
-                RoundedRectangle(cornerRadius: 8, style: .continuous).fill(tint.opacity(walk.holding ? 0.18 : 0.10))
-                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(tint, lineWidth: 3))
-                    .shadow(color: .black.opacity(0.9), radius: 3)
-                    .frame(width: r.width, height: r.height).position(x: r.midX, y: r.midY)
-                if !walk.label.isEmpty {
-                    let below = r.minY < 40
-                    Text(walk.label).font(.system(size: 13, weight: .bold, design: .rounded)).foregroundStyle(.black).lineLimit(1).fixedSize()
-                        .padding(.horizontal, 9).padding(.vertical, 3).background(Capsule().fill(tint))
-                        .position(x: min(geo.size.width - 90, max(90, r.midX)), y: below ? r.maxY + 15 : r.minY - 15)
+                let r = f.insetBy(dx: -4, dy: -4), tint: Color = walk.holding ? .green : .white, z = walk.zone.frame
+                let below = r.minY < 40
+                ZStack(alignment: .topLeading) {
+                    RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(Color.white.opacity(0.4), lineWidth: 1.5)
+                        .frame(width: z.width, height: z.height).position(x: z.midX, y: z.midY)
+                    RoundedRectangle(cornerRadius: 9, style: .continuous).fill(tint.opacity(walk.holding ? 0.18 : 0.10))
+                        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(tint, lineWidth: 3))
+                        .shadow(color: .black.opacity(0.9), radius: 3)
+                        .frame(width: r.width, height: r.height)
+                        .scaleEffect(walk.down && !still ? 0.95 : 1).animation(.easeOut(duration: 0.1), value: walk.down)
+                        .position(x: r.midX, y: r.midY)
+                    HStack(spacing: 6) {
+                        Text(walk.zone.name).foregroundStyle(.black.opacity(walk.label.isEmpty ? 1 : 0.55))
+                        if !walk.label.isEmpty { Text(walk.label).foregroundStyle(.black).monospacedDigit() }
+                    }
+                    .font(.system(size: 13, weight: .bold, design: .rounded)).lineLimit(1).fixedSize()
+                    .padding(.horizontal, 10).padding(.vertical, 3).background(Capsule().fill(tint))
+                    .position(x: min(geo.size.width - 130, max(130, r.midX)), y: below ? r.maxY + 15 : r.minY - 15)
                 }
+                .animation(still ? nil : .spring(response: 0.22, dampingFraction: 1), value: f)
+                .transition(.opacity)
             }
         }
         .allowsHitTesting(false)

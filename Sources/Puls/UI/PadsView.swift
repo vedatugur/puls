@@ -8,7 +8,7 @@ struct PadsView: View {
     var body: some View {
         let _ = Debug.changes ? Self._printChanges() : ()
         let pads = app.pads
-        let notesInHand = pads.mode == .notes || (pads.mode == .split && !pads.splitFX)
+        let notesInHand = (pads.mode == .notes || (pads.mode == .split && !pads.splitFX)) && pads.noteKit == nil
         VStack(spacing: 5) {
             // 1. Where the hand goes: one press takes the pads from the drums to a synth and on. Each
             // target wears its own colour, and so do the pads once they play it.
@@ -51,22 +51,24 @@ struct PadsView: View {
                 PadPlayRow().frame(height: 32).spot("pads.play")
                 // One line that says what a press does here; beside it, the quick changes of the target in hand:
                 // the drums' four patterns, or an instrument's four kept moments.
-                if pads.mode == .notes {
+                if pads.mode == .notes, pads.noteKit == nil {
                     // On an instrument the line is its key: the root note and the scale, each a key of its
                     // own that says what it is set to, and the four kept moments beside them.
                     // In a narrow block the line is drawn short (no step keys, no titles, no KEEP menu), so
                     // it never asks for more width than the block has and pushes the pads over the next block.
+                    if app.listen.shown { ListenRow().boxed().frame(height: 22) } else {
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 4) { PadKey(); Spacer(minLength: 0); PadSnaps() }
                         HStack(spacing: 4) { PadKey(compact: true); Spacer(minLength: 0); PadSnaps(keep: false) }
                     }
                     .boxed().frame(height: 22)
                     .help(pads.mode.hint)
+                    }
                 } else {
                     HStack(spacing: 3) {
                         // On LOOPS the line says for a moment what a press kept, or why it kept nothing.
                         let note = pads.mode == .loops ? app.seq.loopNote : ""
-                        let hint = pads.inputInHand.map { "● records \($0.name), \($0.loopBars) bar\($0.loopBars == 1 ? "" : "s"). The pads play the drums." } ?? pads.mode.hint
+                        let hint = pads.inputInHand.map { "● records \($0.name), \($0.loopBars) bar\($0.loopBars == 1 ? "" : "s"). The pads play the drums." } ?? (pads.mode == .notes ? "Each pad is a drum of " + pads.noteInstrument.name + ". ● records them on its own track." : pads.mode.hint)
                         Text(note.isEmpty ? hint : note).font(.system(size: 9, weight: .medium)).foregroundStyle(note.isEmpty ? Theme.dim : Color.yellow).lineLimit(1).minimumScaleFactor(0.6)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         if pads.mode == .drum { GrooveSteps() }
@@ -113,7 +115,7 @@ struct PadsView: View {
     static func tint(_ target: PadsModel.Target) -> Color {
         switch target {
         case .drums: Zone.pads.color
-        case .instrument: Zone.synth.color
+        case .instrument(let i): AppModel.shared.instrument(i)?.kit != nil ? Zone.pads.color : Zone.synth.color
         case .input: Zone.input.color
         case .loops: Theme.hue(0.13, 0.75)
         case .split: .white
@@ -480,6 +482,11 @@ struct PadPlayRow: View {
                     if pads.mode == .split { repeatKey(rate) }
                 } else {
                     repeatKey(rate)
+                    if pads.mode == .notes, let kit = pads.noteKit {
+                        Pad(trigger: pads.run, label: pads.running ? "■ SEQ" : "▶ SEQ")
+                            .help("Run or stop the sequencer: the same key as PLAY on the sequencer")
+                        KitGrooveMenu(kit: kit)
+                    } else if pads.noteKit == nil {
                     let gate = PadsModel.gates.firstIndex(of: pads.noteGate) ?? 1
                     PlayKey(title: "GATE", value: "length", count: PadsModel.gates.count, index: gate, options: PadsModel.gates.map { $0 >= 1 ? "full" : "\(Int($0 * 100))%" }) {
                         pads.noteGate = PadsModel.gates[(gate + 1) % PadsModel.gates.count]; app.saveSoon()
@@ -494,6 +501,7 @@ struct PadPlayRow: View {
                     } pick: { synth.setArp(rate: Synth.arpOrder[$0]); app.saveSoon() }
                         .spot("pads.arp")
                         .help("Arpeggiator: the notes you hold are played one after another, in time. Click the key to switch it and the value for its speed. Its direction is behind the gear.")
+                    }
                 }
             }
         }
@@ -509,7 +517,7 @@ struct PadPlayRow: View {
     private func repeatKey(_ rate: String) -> some View {
         let pads = app.pads
         // On an instrument's notes REPEAT also offers sequences: a bar of sixteen steps played from the pad's note.
-        let notes = pads.mode == .notes || (pads.mode == .split && !pads.splitFX)
+        let notes = (pads.mode == .notes || (pads.mode == .split && !pads.splitFX)) && pads.noteKit == nil
         let choices = notes ? pads.repeatChoices : PadsModel.repeatNames
         return PlayKey(title: "REPEAT", value: pads.repeatOn ? "on" : "off", on: pads.repeatOn, count: choices.count, index: notes ? pads.repeatChoice : pads.repeatRate, options: choices) {
             pads.setRepeat(on: !pads.repeatOn); app.saveSoon()
@@ -526,7 +534,7 @@ struct PadSetMenu: View {
 
     var body: some View {
         let pads = app.pads
-        let notes = pads.mode == .notes || (pads.mode == .split && !pads.splitFX)
+        let notes = (pads.mode == .notes || (pads.mode == .split && !pads.splitFX)) && pads.noteKit == nil
         Menu {
             Text(pads.mode.hint)
             Divider()
@@ -625,11 +633,11 @@ struct PadStrip: View {
         } else if notes {
             let instrument = pads.noteInstrument
             let plugged = app.plugins.slot(instrument.pluginSlot).map { $0.loaded && $0.enabled } ?? false
-            if !plugged, let cutoff = instrument.synth.knobs["cutoff"] {
+            if !plugged, instrument.kit == nil, let cutoff = instrument.synth.knobs["cutoff"] {
                 TouchStrip(label: "CUT", tint: Zone.synth.color, value: { cutoff.value }, set: { cutoff.set($0) })
                     .help("The filter's cutoff of the synth in hand: down is dark, up is bright. The same control as CUTOFF in the synth panel.")
             } else {
-                TouchStrip(label: "VEL", tint: Zone.synth.color, least: 0.2, value: { pads.noteForce }, set: { pads.noteForce = $0; app.saveSoon() })
+                TouchStrip(label: "VEL", tint: instrument.tint, least: 0.2, value: { pads.noteForce }, set: { pads.noteForce = $0; app.saveSoon() })
                     .help("How hard a press lands on this instrument: down is soft, up is hard")
             }
         } else {
@@ -715,6 +723,37 @@ struct PadKey: View {
             } label: { face("SCALE", PadsModel.scales[pads.noteScale].name) }
                 .menuStyle(.button).buttonStyle(.plain).walkable().menuIndicator(.hidden).fixedSize(horizontal: true, vertical: false).spot("pads.scale")
                 .help("The scale the pads climb: every pad is in key, so nothing sounds wrong")
+            Menu {
+                Text("Find the key and the scale of…")
+                ForEach(app.listen.sources(), id: \.source) { s in Button(s.name) { app.listen.start(s.source) } }
+            } label: {
+                Image(systemName: "ear").font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.text)
+                    .frame(width: 24).frame(maxHeight: .infinity).background(KeyFace()).contentShape(Rectangle())
+            }
+                .menuStyle(.button).buttonStyle(.plain).walkable(name: "LISTEN").menuIndicator(.hidden).fixedSize(horizontal: true, vertical: false)
+                .modifier(Learnable(id: "pads.listen")).spot("pads.listen").accessibilityLabel("Listen")
+                .help("LISTEN: hears a sound from outside or a channel and offers the note it rests on and its scale for the pads")
+        }
+    }
+}
+
+/// While LISTEN hears and once it has something to offer: the offers, best first, in the place of the key.
+private struct ListenRow: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        let listen = app.listen
+        HStack(spacing: 3) {
+            Chip(text: listen.listening ? "■" : "✓", on: true, tint: Zone.pads.color) { listen.listening ? listen.stop() : listen.close() }.frame(width: 26)
+                .help(listen.listening ? "Stop listening and keep what was found" : "Done: back to the key")
+            if listen.guesses.isEmpty {
+                Text(listen.message.isEmpty ? "LISTENING… play or sing" : listen.message).font(Theme.label(9.5)).foregroundStyle(Theme.dim).lineLimit(1).minimumScaleFactor(0.7)
+            }
+            ForEach(Array(listen.guesses.enumerated()), id: \.offset) { i, g in
+                Chip(text: listen.short(g), on: listen.isSet(g), tint: Zone.synth.color) { listen.take(g) }
+                    .opacity(i == 0 || listen.isSet(g) ? 1 : 0.7)
+                    .help("\(listen.name(g)), \(Int((g.sure * 100).rounded())) in 100. Press to set the pads to it. Its chords: \(listen.chords(g))")
+            }
         }
     }
 }
@@ -1286,6 +1325,7 @@ struct PadCell: View {
             .modifier(Learnable(id: pads.triggers[pad].id))
             .dropDestination(for: URL.self) { urls, _ in
                 let (face, sound) = pads.part(pad)
+                if face == .notes, let kit = pads.noteKit, let url = urls.first { kit.load(url, on: sound); return true }
                 guard face == .drum, let url = urls.first else { return false }
                 pads.load(url, on: sound)
                 return true
@@ -1308,6 +1348,8 @@ struct PadCell: View {
                     }
                 } else if face == .drum {
                     DrumSoundMenu(sound: sound)
+                } else if face == .notes, let kit = pads.noteKit {
+                    KitSoundMenu(kit: kit, sound: sound)
                 } else if face == .notes {
                     let own = pads.scaleNote(of: sound)
                     Text("Pad \(sound + 1): " + pads.label(pad))

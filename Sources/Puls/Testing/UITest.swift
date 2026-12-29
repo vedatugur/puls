@@ -700,6 +700,22 @@ enum UITest {
                 hits = drums.hits[0]
                 pads.drumTriggers[0].press()
             }
+            // A second drum machine opens in a block of its own; its page has a row for each drum; it leaves without a trace.
+            var kitAdded = -1, pageBefore = app.seq.page
+            steps.append { pageBefore = app.seq.page; kitAdded = app.addDrums(show: true)?.index ?? -1; app.layout.open(.synth(of: kitAdded)) }
+            for _ in 0..<14 { steps.append {} }
+            steps.append {
+                let block = Spots.shared.frames["inst\(kitAdded)"] ?? .zero, cells = Spots.shared.frames["inst\(kitAdded).cells"] ?? .zero
+                check("ikinci davul kendi bloğunda açılır, pad'ler ona geçer", cells.width > 120 && cells.height > 80 && pads.noteKit != nil && overlapsNow().isEmpty,
+                      "blok \(Int(block.width))×\(Int(block.height)), hücreler \(Int(cells.width))×\(Int(cells.height)), taşma: \(overlapsNow())")
+                app.seq.page = .instrument(kitAdded)
+                let l = SequencerView.layout(app.seq, size: CGSize(width: 1100, height: 340))
+                check("ikinci davulun sayfasında her davula bir satır var", l.rollRows == 16 && l.base == DrumMachine.firstNote && app.seq.pageKit != nil, "\(l.rollRows) satır")
+                app.removeInstrument(kitAdded)
+                app.seq.page = pageBefore
+                check("ikinci davul silinince iz kalmaz", app.layout.frames[.synth(of: kitAdded)] == nil && pads.noteKit == nil, "")
+                pads.go(to: .drums)
+            }
             steps.append { pads.drumTriggers[0].release() }
             for _ in 0..<3 { steps.append {} }
             steps.append {

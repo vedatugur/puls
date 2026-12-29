@@ -197,6 +197,30 @@ struct MixerView: View {
 
 // MARK: Effects
 
+/// The performer's own effect units: kept under a name, and put on any of the four.
+private struct FXPresetMenu: View {
+    let unit: FXUnitModel
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        let mine = app.presets, now = mine.unitName[unit.index]
+        Menu {
+            Button("Save this unit as…") {
+                if let name = TextPrompt.ask(title: "Save FX \(unit.index + 1)", info: "The three effects, their knobs, which of them are on, and D/W are kept under this name. It can be put on any effect unit. The same name again is written over.",
+                                             value: now ?? "", placeholder: "Name, e.g. Wide Room") { mine.keep(unit: unit, as: name) }
+            }
+            if mine.effects.isEmpty { Text("No presets of yours yet") } else {
+                Text("Your presets")
+                ForEach(mine.effects, id: \.name) { p in Button((now == p.name ? "✓ " : "   ") + p.name) { mine.use(p, on: unit) } }
+                Menu("Delete a preset of yours") { ForEach(mine.effects, id: \.name) { p in Button(p.name) { mine.deleteFX(p.name) } } }
+            }
+        } label: { MenuChip(text: (now ?? "Preset").uppercased()) }
+            .menuStyle(.button).buttonStyle(.plain).walkable().menuIndicator(.hidden).fixedSize().frame(height: 17)
+            .spot("fx\(unit.index + 1).preset")
+            .help("Your effect presets: keep this unit as it is now, or put a kept one here. The unit's own ON stays as it is.")
+    }
+}
+
 struct FXUnitView: View {
     /// The units this panel can show; the header switches between them.
     let units: [FXUnitModel]
@@ -207,9 +231,12 @@ struct FXUnitView: View {
     var body: some View {
         let _ = Debug.changes ? Self._printChanges() : ()
         Panel("FX \(unit.index + 1)", unit.zone, trailing: AnyView(
-            Segments(options: units.map { "FX \($0.index + 1)" }, selected: page, tint: unit.zone.color) { page = $0 }
-                .frame(height: 17)
-                .help("Which effect unit this panel shows")
+            HStack(spacing: 6) {
+                FXPresetMenu(unit: unit)
+                Segments(options: units.map { "FX \($0.index + 1)" }, selected: page, tint: unit.zone.color) { page = $0 }
+                    .frame(height: 17)
+                    .help("Which effect unit this panel shows")
+            }
         )) {
             HStack(spacing: 4) {
                 VStack(spacing: 4) {
@@ -230,8 +257,8 @@ struct FXUnitView: View {
         HStack(spacing: 2) {
             VStack(spacing: 4) {
                 Menu {
-                    ForEach(FXType.allCases, id: \.rawValue) { t in
-                        Button(t.name) { slot.setType(t) }
+                    ForEach(FXType.groups, id: \.0) { name, types in
+                        Section(name) { ForEach(types, id: \.rawValue) { t in Button((slot.type == t ? "✓ " : "   ") + t.name) { slot.setType(t) }.help(t.hint) } }
                     }
                 } label: {
                     Text(slot.type.name).font(Theme.label(9.5)).foregroundStyle(unit.zone.color).lineLimit(1)
@@ -242,8 +269,8 @@ struct FXUnitView: View {
                 .frame(height: 20)
                 .background(RoundedRectangle(cornerRadius: 6).fill(Theme.well))
                 .help(slot.type.hint + " Click: pick another effect.")
-                Pad(trigger: slot.on, label: slot.type == .beatRepeat ? "HOLD" : "ON").frame(height: 22)
-                    .help(slot.type == .beatRepeat ? "On, it catches the last slice and repeats it; off, the music carries on from where it was" : "Switch this effect on or off")
+                Pad(trigger: slot.on, label: slot.type.holds ? "HOLD" : "ON").frame(height: 22)
+                    .help(slot.type.holds ? "On, it takes hold of the moment that just played; off, the music carries on from where it was" : "Switch this effect on or off")
             }
             .frame(width: 60)
             Knob(param: slot.amount, size: 32, label: "AMOUNT")
@@ -346,30 +373,35 @@ struct KeyboardView: View {
     }
 }
 
-struct SynthView: View {
-    let synth: SynthModel
-    /// The main synth block: its header turns it to any of the instruments.
-    var pages = false
+/// Turns the main synth block to another instrument, or adds one.
+struct InstrumentPager: View {
+    let index: Int
 
-    /// Turns the main synth block to another instrument, or adds one.
-    private var pager: some View {
+    var body: some View {
         let app = AppModel.shared
         return Menu {
             ForEach(app.instruments) { instrument in
-                Button((instrument.index == synth.index ? "✓ " : "   ") + instrument.name + "  →  " + (app.strip(at: instrument.out)?.name ?? "?")) { app.synthPage = instrument.index }
+                Button((instrument.index == index ? "✓ " : "   ") + instrument.name + "  →  " + (app.strip(at: instrument.out)?.name ?? "?")) { app.synthPage = instrument.index }
             }
             Divider()
             Button("Add an instrument") { app.addInstrument(show: true) }.disabled(!app.canAddInstrument)
+            Button("Add a drum machine") { app.addDrums(show: true) }.disabled(!app.canAddInstrument)
             Button("Give every instrument a block of its own") { for instrument in app.instruments where instrument.index > 0 { app.layout.open(.synth(of: instrument.index)) } }
                 .disabled(app.instruments.allSatisfy { $0.index == 0 || app.layout.shown.contains(.synth(of: $0.index)) })
         } label: {
-            Text("\(app.instruments.firstIndex { $0.index == synth.index }.map { $0 + 1 } ?? 1) / \(app.instruments.count) ▾").font(Theme.label(9.5)).foregroundStyle(Theme.text).lineLimit(1)
+            Text("\(app.instruments.firstIndex { $0.index == index }.map { $0 + 1 } ?? 1) / \(app.instruments.count) ▾").font(Theme.label(9.5)).foregroundStyle(Theme.text).lineLimit(1)
                 .padding(.horizontal, 6).frame(height: 16).background(KeyFace())
                 .contentShape(Rectangle())
         }
         .menuStyle(.button).buttonStyle(.plain).walkable().menuIndicator(.hidden).fixedSize()
         .help("Turn this block to another instrument, or add one. Each instrument has its own settings and its own out (see the ROUTING tab), and can have a small block of its own.")
     }
+}
+
+struct SynthView: View {
+    let synth: SynthModel
+    /// The main synth block: its header turns it to any of the instruments.
+    var pages = false
 
     private func group(_ title: String, _ keys: [String]) -> some View {
         VStack(spacing: 2) {
@@ -401,7 +433,7 @@ struct SynthView: View {
 
     var body: some View {
         let _ = Debug.changes ? Self._printChanges() : ()
-        Panel(AppModel.shared.instrument(synth.index)?.name ?? "SYNTH", .synth, trailing: AnyView(HStack(spacing: 6) { if pages { pager }; if let instrument = AppModel.shared.instrument(synth.index) { SoundPicker(instrument: instrument) }; OutPicker(out: AppModel.shared.instrument(synth.index)?.out ?? 0, name: pages ? "synth.out" : nil) { AppModel.shared.setOut(of: synth.index, to: $0) }; KeyboardOwner(index: synth.index); presetMenu })) {
+        Panel(AppModel.shared.instrument(synth.index)?.name ?? "SYNTH", .synth, trailing: AnyView(HStack(spacing: 6) { if pages { InstrumentPager(index: synth.index) }; if let instrument = AppModel.shared.instrument(synth.index) { SoundPicker(instrument: instrument) }; OutPicker(out: AppModel.shared.instrument(synth.index)?.out ?? 0, name: pages ? "synth.out" : nil) { AppModel.shared.setOut(of: synth.index, to: $0) }; KeyboardOwner(index: synth.index); presetMenu })) {
                 VStack(spacing: 6) {
                     selectors.frame(height: 20)
                     arpRow.frame(height: 20)
@@ -439,6 +471,10 @@ struct SynthView: View {
                     }
                     SynthScope(synth: synth).frame(minHeight: 44, maxHeight: AppModel.shared.keyboardShown ? 120 : .infinity).spot("synth.scope")
                         .modifier(Resting(on: plugged))
+                        .overlay(alignment: .topTrailing) {
+                            Chip(text: "WAVES") { WavesWindow.shared.open(synth.index) }.fixedSize().frame(height: 15).padding(3)
+                                .help("Open the wave functions of this synth in a window: each oscillator, their sum, the filter, the envelopes, the output and its harmonics, with the sums worked out for the note you play")
+                        }
                         .help("How the sound is made, left to right: the wave the oscillators produce, what the filter lets through (it moves with the filter envelope while a note sounds), the two envelopes with a dot where the note is, and the sound that comes out.")
                     if AppModel.shared.keyboardShown { KeyboardView(synth: synth).frame(minHeight: 52, maxHeight: .infinity).spot("keyboard") }
                 }
@@ -446,17 +482,29 @@ struct SynthView: View {
     }
 
     private var presetMenu: some View {
-        Menu {
+        let mine = AppModel.shared.presets
+        return Menu {
+            Button("Save this sound as…") {
+                if let name = TextPrompt.ask(title: "Save this sound", info: "The waves, every knob and the arpeggiator are kept under this name; VOLUME stays with the instrument. The same name again is written over.",
+                                             value: synth.own ?? "", placeholder: "Name, e.g. Night Pluck") { mine.keep(synth: synth, as: name) }
+            }
+            if !mine.synths.isEmpty {
+                Text("Your presets")
+                ForEach(mine.synths, id: \.name) { p in Button((synth.own == p.name ? "✓ " : "   ") + p.name) { mine.use(p, on: synth) } }
+                Menu("Delete a preset of yours") { ForEach(mine.synths, id: \.name) { p in Button(p.name) { mine.deleteSynth(p.name) } } }
+            }
+            Divider()
             ForEach(SynthModel.presets.indices, id: \.self) { i in
-                Button(SynthModel.presets[i].name) { synth.apply(preset: i); AppModel.shared.saveSoon() }
+                Button((synth.own == nil && synth.preset == i ? "✓ " : "   ") + SynthModel.presets[i].name) { synth.apply(preset: i); AppModel.shared.saveSoon() }
             }
         } label: {
-            Text(SynthModel.presets[min(synth.preset, SynthModel.presets.count - 1)].name)
+            Text(synth.own ?? SynthModel.presets[min(synth.preset, SynthModel.presets.count - 1)].name)
                 .font(Theme.label(10)).foregroundStyle(Zone.synth.color)
         }
         .menuStyle(.borderlessButton)
         .frame(width: 84, height: 18)
         .spot("synth.preset\(synth.index)")
+        .help("Presets: your own and the ready ones. Save this sound as… keeps the synth as it is now.")
     }
 
     private var selectors: some View {
@@ -909,6 +957,10 @@ struct InstrumentCard: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     } else {
                         SynthScope(synth: synth).frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .overlay(alignment: .topTrailing) {
+                            Chip(text: "WAVES") { WavesWindow.shared.open(synth.index) }.fixedSize().frame(height: 15).padding(3)
+                                .help("Open the wave functions of this synth in a window: each oscillator, their sum, the filter, the envelopes, the output and its harmonics, with the sums worked out for the note you play")
+                        }
                         ForEach(["cutoff", "reso", "ar", "volume"], id: \.self) { key in
                             if let p = synth.knobs[key] { Knob(param: p, size: 28) }
                         }

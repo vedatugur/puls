@@ -108,6 +108,7 @@ final class Sequencer {
     /// What the top bar says beside the tempo: before a recording it blinks with the beat and counts down, while it
     /// records it stays lit, and `done` is how far it has come (none for one that has no end).
     func recordSign(at beat: Double) -> (text: String, light: Double, done: Double?)? {
+        if let sign = app.catcher.sign() { return sign }
         if erasing, CACurrentMediaTime() >= clearedUntil { return ("ERASE", 0.2, nil) }
         if !clearedName.isEmpty, CACurrentMediaTime() < clearedUntil { return ("− " + clearedName, 0.2, nil) }
         for input in app.inputs { if let sign = input.sign(at: beat) { return sign } }
@@ -130,6 +131,13 @@ final class Sequencer {
     var click = UserDefaults.standard.object(forKey: "puls.seq.click") as? Bool ?? false {
         didSet { if !Host.testing { UserDefaults.standard.set(click, forKey: "puls.seq.click") }; setClick() }
     }
+    /// How loud the click is: quiet, medium or loud.
+    static let clickLevels: [(name: String, level: Float)] = [("Quiet", 0.1), ("Medium", 0.2), ("Loud", 0.4)]
+    var clickLevel = min(2, max(0, UserDefaults.standard.integer(forKey: "puls.seq.clickLevel"))) {
+        didSet { if !Host.testing { UserDefaults.standard.set(clickLevel, forKey: "puls.seq.clickLevel") }; setClick() }
+    }
+    /// The metronome beside the tempo: a click on every beat, whatever plays. It is off when the app opens.
+    var metronome = false { didSet { app.catcher.metronomeKey.isOn = metronome; setClick() } }
     /// The first step that sounds after a start: the ones before it are the count-in.
     @ObservationIgnored private var from = Int.min
     /// The drums' pattern: on screen in the DRUMS page and under the pads.
@@ -888,6 +896,9 @@ final class Sequencer {
 
     // MARK: Undo
 
+    /// Moves with every change that can be undone, and with every undo.
+    @ObservationIgnored private(set) var undoMark = 0
+
     /// Remembers the tracks as they are, before a change: the drums in `pattern` (the one on screen
     /// when none is named), and each lane in its own pattern, or with `atStep` in the one it plays then.
     func pushUndo(_ pattern: Int? = nil, atStep: Int? = nil) {
@@ -898,6 +909,7 @@ final class Sequencer {
             return (lp, store[i].notes[lp], bars(ofLane: i, lp))
         }
         keyCleared = false
+        undoMark += 1
         undoStack.append(Undo(pattern: p, bars: bars[p], cells: cells, lanes: lanes))
         if undoStack.count > 40 { undoStack.removeFirst() }
         canUndo = true
@@ -905,6 +917,7 @@ final class Sequencer {
 
     func undo() {
         guard let last = undoStack.popLast() else { return }
+        undoMark += 1
         keyCleared = false
         Log.write("seq   UNDO, pattern \(last.pattern + 1)")
         for (i, v) in last.cells.enumerated() { drums.setStep(last.pattern, i / DrumMachine.maxSteps, i % DrumMachine.maxSteps, v) }
@@ -952,6 +965,8 @@ final class Sequencer {
     /// nothing in its pattern is recorded once round and then plays; on one that has something the hand plays on top
     /// until REC is pressed again. Pressed while waiting or recording, it ends that.
     func recordPressed() {
+        // While a take plays the patterns are the take's: what was written now would go with them.
+        if app.takes.playing, !app.takes.applying { Log.write("rec   a take is playing, nothing is recorded"); return }
         if recording || recordAt != nil { Log.write("rec   REC pressed again"); endRecording(); return }
         if let input = app.pads.inputInHand { input.recordPressed(); return }
         let track = recordTrack
@@ -1020,7 +1035,7 @@ final class Sequencer {
         if !erased { takeBackPress(); erased = true }
         let i = ensureLane(for: instrument), p = pattern(ofLane: i)
         Log.write("seq   REC held: notes \(notes) erased, track \(i + 1)")
-        clearedName = notes.first.map { PadsModel.noteName($0) } ?? ""; clearedUntil = CACurrentMediaTime() + 1.5
+        clearedName = notes.first.map { n in app.instrument(instrument)?.kit?.name(DrumMachine.pad(ofNote: n)) ?? PadsModel.noteName(n) } ?? ""; clearedUntil = CACurrentMediaTime() + 1.5
         guard store[i].notes[p].contains(where: { notes.contains($0.note) }) else { return }
         pushUndo()
         store[i].notes[p].removeAll { notes.contains($0.note) }
@@ -1057,6 +1072,12 @@ final class Sequencer {
     /// a deck, others on Link or a running file set the beat the transport stays where it is, and the start is a bar line of it.
     @discardableResult
     func start(countIn beats: Double = 0) -> Int {
+        var first = Int.min
+        app.takes.kept(.start, v: Float(beats)) { first = begin(countIn: beats) }
+        return first
+    }
+
+    private func begin(countIn beats: Double) -> Int {
         let mixer = app.mixer, t = mixer.transport
         let free = !(mixer.masterDeck >= 0 && mixer.decks[mixer.masterDeck].playing) && app.link.peers == 0 && !app.engine.running
         let first: Int
@@ -1098,8 +1119,11 @@ final class Sequencer {
         return recordEnd.map { step < $0 } ?? true
     }
 
-    private func setClick() {
+    func setClick() {
         let mixer = app.mixer
+        mixer.clickLevel = Sequencer.clickLevels[clickLevel].level
+        // Not over a rhythm that is being caught: that one has a tempo of its own.
+        if metronome, !app.catcher.listening { mixer.clickFrom = -Double.infinity; mixer.clickTo = Double.infinity; return }
         guard click, recording || recordAt != nil else { mixer.clickTo = -Double.infinity; mixer.clickFrom = Double.infinity; return }
         // Drums that play keep the time themselves; the click is for the count-in then.
         let p = edit
@@ -1135,6 +1159,7 @@ final class Sequencer {
 
     /// A pad was struck by hand. With KAYIT on and the sequencer running it is written to the nearest step.
     func padPlayed(_ pad: Int, velocity: Float, at transport: Double? = nil) {
+        app.catcher.struck(pad, velocity: velocity)
         let t = transport ?? app.mixer.transport
         let absolute = Int((t * 4).rounded())
         guard takes(absolute) else {
@@ -1152,7 +1177,11 @@ final class Sequencer {
         app.saveSoon()
     }
 
+    /// The kit the track on the page plays, when it is a drum kit's.
+    var pageKit: KitModel? { if case .instrument(let i) = page { return app.instrument(i)?.kit }; return nil }
+
     func noteDown(_ note: Int, velocity: Float, at transport: Double? = nil, instrument: Int = 0) {
+        if app.catcher.listening, app.instrument(instrument)?.kit != nil { app.catcher.struck(DrumMachine.pad(ofNote: note), velocity: velocity, instrument: instrument) }
         // What is played is written to the lane of the instrument being played, whichever lane is on
         // screen. An instrument that has no lane yet gets one the moment it is recorded.
         guard takes(Int(((transport ?? app.mixer.transport) * 4).rounded())) else { return }
@@ -1178,6 +1207,8 @@ final class Sequencer {
         undoForRecording(absolute, drums.pattern)
         let step = ((absolute % length) + length) % length
         var n = SeqNote(step: step, length: max(1, min(length, Int(((t - began.at) * 4).rounded()))), note: note, vel: began.vel)
+        // A drum is a strike, however long the pad was held.
+        if app.instrument(store[began.lane].instrument)?.kit != nil { n.length = 1 }
         // Still to come within what has not been handed to the synth yet: the hand already played it.
         if absolute > lastStep { n.skip = absolute }
         store[began.lane].notes[p].removeAll { $0.note == note && $0.step == step }
@@ -1540,6 +1571,10 @@ final class Sequencer {
     /// stays on, it gives way to that one again when let go. A sequencer standing still is started for the loops alone.
     func loopDown(_ pad: Int) {
         guard pad >= 0, pad < 16 else { return }
+        app.takes.kept(.loopDown, a: pad) { pressLoop(pad) }
+    }
+
+    private func pressLoop(_ pad: Int) {
         guard let loop = padLoops[pad] else { keepLoop(at: pad); return }
         if loopLatched.contains(pad) { stopLoop(pad); return }
         let before = loop.instrument.map { i in lane(for: i).flatMap { loopInLane[$0]?.pad } } ?? drumsBack?.pad
@@ -1629,7 +1664,7 @@ final class Sequencer {
     /// pressed with LATCH on (then a second press ends it).
     func loopUp(_ pad: Int) {
         guard !loopLatched.contains(pad) else { return }
-        stopLoop(pad)
+        app.takes.kept(.loopUp, a: pad) { stopLoop(pad) }
     }
 
     private func stopLoop(_ pad: Int) {
@@ -1665,7 +1700,39 @@ final class Sequencer {
     }
 
     /// Called every frame: follows the audio thread and hands the coming notes to the synth.
+    // MARK: What a take puts in the patterns
+
+    /// The patterns sounding when a take begins, whatever is on screen.
+    func sound(drums p: Int, lanes: [Int]) {
+        if p >= 0, p < DrumMachine.patternCount { drums.select(p, atStep: nil); playing = p; predicted = p; pending = nil; queued = nil }
+        for (i, q) in lanes.enumerated() where i < store.count && q >= 0 && q < DrumMachine.patternCount { store[i].playing = q; store[i].queued = nil; store[i].switchAt = nil }
+        publish()
+    }
+
+    func replay(hits: [Int], pattern p: Int) {
+        guard p >= 0, p < DrumMachine.patternCount else { return }
+        var want: [Int: UInt8] = [:]
+        for i in stride(from: 0, to: hits.count - 2, by: 3) { want[hits[i] * DrumMachine.maxSteps + hits[i + 1]] = UInt8(max(0, min(127, hits[i + 2]))) }
+        for pad in 0..<DrumMachine.padCount { for step in 0..<DrumMachine.maxSteps {
+            let v = want[pad * DrumMachine.maxSteps + step] ?? 0
+            if drums.step(p, pad, step) != v { drums.setStep(p, pad, step, v) }
+        } }
+        app.pads.gridVersion += 1
+    }
+
+    /// A note that is there already stays the one it is: it may have been told to keep silent once.
+    func replay(notes: [SeqNote], lane i: Int, pattern p: Int) {
+        guard i >= 0, i < store.count, p >= 0, p < DrumMachine.patternCount else { return }
+        let had = store[i].notes[p]
+        store[i].notes[p] = notes.map { n in had.first { $0.step == n.step && $0.note == n.note && $0.length == n.length && $0.vel == n.vel && !$0.live } ?? n }
+        if i == lane { clearSelection() }
+        publish()
+    }
+
+    func replay(loops: [PadLoop?]) { if loops.count == 16 { padLoops = loops } }
+
     func tick() {
+        app.catcher.tick()
         listen()
         takeOverLatched()
         // The hidden place a held loop plays from is not a pattern of the screen's.

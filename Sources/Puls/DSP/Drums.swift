@@ -460,7 +460,26 @@ final class DrumMachine {
         timedIn = .allocate(capacity: 256)
         timed = .allocate(capacity: 1024)
         sounds = (0..<DrumMachine.padCount).map { DrumKit.render($0, sampleRate: sr) }
+        trim.initialize(repeating: 1, count: DrumMachine.padCount)
     }
+
+    deinit {
+        grid.deallocate(); lengths.deallocate(); skip.deallocate(); held.deallocate(); muted.deallocate(); hits.deallocate()
+        hitsOut.deallocate(); flashes.deallocate(); trim.deallocate()
+        voices.deallocate(); immediate.deallocate(); timedIn.deallocate(); timed.deallocate()
+    }
+
+    // MARK: A second kit, played by notes
+
+    /// A drum machine can also be the sound of an instrument (`Mixer.Instrument.kit`): its sixteen drums sit on
+    /// sixteen notes in a row, from this one up, and its steps are the instrument's own notes in the sequencer.
+    static let firstNote = 36
+    /// The drum a note plays. Every key plays one: the sixteen repeat up and down the keyboard.
+    static func pad(ofNote note: Int) -> Int { (((note - firstNote) % padCount) + padCount) % padCount }
+    static func note(ofPad pad: Int) -> Int { firstNote + pad }
+    /// How loud each drum is when notes play it.
+    let trim = UnsafeMutablePointer<Float>.allocate(capacity: DrumMachine.padCount)
+    private var lastLevel: Float = 1
 
     // MARK: Main thread
 
@@ -558,7 +577,9 @@ final class DrumMachine {
         flashCount &+= 1
     }
 
-    func render(_ outL: UnsafeMutablePointer<Float>, _ outR: UnsafeMutablePointer<Float>, _ n: Int, clock: BeatClock) {
+    /// `notes` are the notes an instrument's engine started in this block (see `Synth.notesOut`): each strikes its drum.
+    func render(_ outL: UnsafeMutablePointer<Float>, _ outR: UnsafeMutablePointer<Float>, _ n: Int, clock: BeatClock,
+                notes: UnsafeMutablePointer<UInt32>? = nil, noteCount: Int = 0, level: Float = 1) {
         memset(outL, 0, n * 4); memset(outR, 0, n * 4)
         hitsOutCount = 0
         kicks = (-1, -1, -1, -1); kickCount = 0
@@ -572,6 +593,15 @@ final class DrumMachine {
 
         for i in 0..<immediateCount { start(Int(immediate[i].pad), immediate[i].vel, delay: 0, byHand: true) }
         immediateCount = 0
+        if let notes {
+            for k in 0..<noteCount {
+                let e = notes[k], velocity = Float((e >> 24) & 0x7F) / 127
+                // The note's end is nothing to a drum: it plays itself out.
+                guard velocity > 0 else { continue }
+                let pad = DrumMachine.pad(ofNote: Int((e >> 16) & 0x7F))
+                start(pad, velocity * trim[pad], delay: Int(e & 0xFFFF))
+            }
+        }
 
         if dropScheduled {
             // The steps are counted anew: a step the hand played ahead of itself belongs to the count before.
@@ -650,6 +680,14 @@ final class DrumMachine {
                 voices[v].pos += count
             }
             if voices[v].pos >= sound.frames { voices[v].active = false }
+        }
+        if level != 1 || lastLevel != 1 {
+            // Turned while it sounds, the level glides over the block.
+            var from = lastLevel, step = (level - lastLevel) / Float(n)
+            vDSP_vrampmul(outL, 1, &from, &step, outL, 1, vDSP_Length(n))
+            from = lastLevel
+            vDSP_vrampmul(outR, 1, &from, &step, outR, 1, vDSP_Length(n))
+            lastLevel = level
         }
     }
 }

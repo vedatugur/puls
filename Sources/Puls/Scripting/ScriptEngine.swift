@@ -99,6 +99,9 @@ final class ScriptEngine {
         }
     }
 
+    /// A file is playing: a show, a tutorial, code of the performer's.
+    var plays: Bool { !runs.isEmpty }
+
     /// A running file has instruments, outs or keypads of its own on the desk. They are not the
     /// performer's, so the session is not saved until the file has taken them away again.
     var holdsDesk: Bool { runs.values.contains { $0.kind != nil && (!$0.madeInstruments.isEmpty || !$0.madeOuts.isEmpty || $0.madeKeypads > 0) || $0.lent != nil } }
@@ -296,6 +299,14 @@ final class ScriptEngine {
             model(i).synth.setArp(mode: mode < 0 ? nil : Int(mode), rate: rate < 0 ? nil : Int(rate), octaves: octaves < 0 ? nil : Int(octaves))
         } as @convention(block) (Double, Double, Double, Double) -> Void)
         put("_wave", { [weak self] (i: Double, osc: Double, wave: Double) in if self != nil { model(i).synth.setWave(Int(osc), Int(wave)) } } as @convention(block) (Double, Double, Double) -> Void)
+        put("_synthPreset", { [weak self] (i: Double, name: String) in
+            guard let self else { return }
+            if !self.app.presets.useSynth(named: name, on: model(i).synth) { self.say("? \(layer): no such synth preset: \(name)") }
+        } as @convention(block) (Double, String) -> Void)
+        put("_fxPreset", { [weak self] (unit: Double, name: String) in
+            guard let self else { return }
+            if !self.app.presets.useFX(named: name, on: Int(unit) - 1) { self.say("? \(layer): no such effect preset: \(name)") }
+        } as @convention(block) (Double, String) -> Void)
         put("_patch", { [weak self] (i: Double, values: JSValue) in
             guard self != nil, let dict = values.toDictionary() as? [String: Any] else { return }
             // A patch names what it cares about; everything else goes back to its default.
@@ -315,6 +326,25 @@ final class ScriptEngine {
             run?.madeInstruments.append(added.index)
             return Double(added.index)
         } as @convention(block) (JSValue, Bool) -> Double)
+        // Another drum machine by name, added when there is none; -1 when that name is a synth's or there is no room.
+        put("_kitInst", { [weak self, weak run] (name: String) -> Double in
+            guard let self else { return -1 }
+            let name = name.uppercased()
+            if let found = self.app.instruments.first(where: { $0.name == name }) { return found.kit != nil ? Double(found.index) : -1 }
+            guard let added = self.app.addDrums(name: name) else { return -1 }
+            run?.madeInstruments.append(added.index)
+            return Double(added.index)
+        } as @convention(block) (String) -> Double)
+        put("_kitSet", { [weak self] (i: Double, name: String) in
+            guard let self, let kit = model(i).kit else { return }
+            if !kit.setKit(named: name) { self.say("? \(layer): no such drum kit: \(name)") }
+        } as @convention(block) (Double, String) -> Void)
+        put("_kitSound", { [weak self] (i: Double, pad: Double, character: String) in
+            guard let self, let kit = model(i).kit, pad >= 0, pad < 16 else { return }
+            guard let v = DrumKit.variants.firstIndex(where: { $0.lowercased() == character.lowercased() }) else { self.say("? \(layer): no such character: \(character)"); return }
+            kit.setVariant(Int(pad), v, audition: false)
+        } as @convention(block) (Double, Double, String) -> Void)
+        put("_kitSteps", { [weak self] (i: Double, pad: Double, row: String) in if self != nil, pad >= 0, pad < 16 { model(i).kit?.setSteps(Int(pad), row) } } as @convention(block) (Double, Double, String) -> Void)
         // An out by name; with `make`, one of that name is added when there is none. Answers the part of its
         // controls' ids that names it ("synth", "out6"), or "" when there is no such out.
         put("_out", { [weak self, weak run] (name: String, make: Bool) -> String in
@@ -547,6 +577,8 @@ final class ScriptEngine {
         "filter": .filter, "delay": .delay, "reverb": .reverb, "flanger": .flanger, "phaser": .phaser,
         "chorus": .chorus, "gater": .gater, "crush": .crush, "repeat": .beatRepeat, "beatrepeat": .beatRepeat, "drive": .drive, "pitch": .pitch,
         "eq": .eq, "compressor": .compressor, "comp": .compressor, "limiter": .limiter, "limit": .limiter, "duck": .duck,
+        "wah": .wah, "talk": .talk, "wobble": .wobble, "strings": .strings, "shimmer": .shimmer, "climb": .climb, "freeze": .freeze,
+        "brake": .brake, "reverse": .reverse, "scatter": .scatter, "tape": .tape, "orbit": .orbit,
     ]
 
     private func unit(_ n: Double) -> Int? {
@@ -747,6 +779,7 @@ enum ScriptPrelude {
         arp: on => _arp(i, !!on),
         latch: on => _latch(i, !!on),
         arpSet: (o = {}) => _arpSet(i, o.mode === undefined ? -1 : __modes[o.mode] ?? o.mode, o.rate === undefined ? -1 : __rates[o.rate] ?? o.rate, o.octaves ?? -1),
+        preset: name => _synthPreset(i, String(name)),
         patch: (values, waves) => { _patch(i, values || {}); if (waves) { _wave(i, 0, __waves[waves[0]] ?? 0); _wave(i, 1, __waves[waves[1]] ?? 0); } },
         wave: (osc, w) => _wave(i, osc - 1, __waves[w] ?? 0),
         /// The id of one of its knobs, for set() and ramp(): inst('BASS').id('cutoff')
@@ -807,6 +840,21 @@ enum ScriptPrelude {
       clear: name => _drumClear(name === undefined ? -1 : __pad(name)),
       /// What the pads on screen do: 'drum', 'loops', 'split', 'fx', 'stage' or 'steps'.
       mode: m => _padMode(String(m)),
+      /// Another drum machine beside this one, by name (added when there is none): const two = drums.more('DRUMS 2');
+      /// two.kit('Ethnic'); two.hit('perc'); two.seq('~ rim ~ rim'); two.steps('shaker', '..x...x.'); two.to('PERC').
+      more: (name = 'DRUMS 2') => {
+        const i = _kitInst(String(name));
+        if (i < 0) throw new Error('no drum machine called ' + name);
+        const note = n => 36 + __pad(n), loop = 'drums' + (i + 1);
+        return Object.assign(__instrument(i), {
+          hit: (n, o = {}) => _note(i, note(n), o.velocity ?? 0.9, o.at ?? __now, 0.1),
+          seq: (src, o = {}) => { const cycle = o.cycle ?? 4, vel = o.velocity ?? 0.9; __loop(o.name ?? loop, pattern(src), cycle, (e, beat) => _note(i, note(e.value), vel, beat, 0.1)); },
+          stop: n => { delete __patterns[n ?? loop]; },
+          steps: (n, row) => _kitSteps(i, __pad(n), String(row)),
+          kit: n => _kitSet(i, String(n)),
+          sound: (n, character) => _kitSound(i, __pad(n), String(character)),
+        });
+      },
     };
     function deck(x) {
       const i = (x === 'B' || x === 'b' || x === 1) ? 1 : 0, id = 'deck' + 'AB'[i];
@@ -833,6 +881,7 @@ enum ScriptPrelude {
         slot: (n, o = {}) => _fxSlot(unit, n, o.type ?? '', o.amount ?? -1, o.param ?? -1, o.on === undefined ? -1 : (o.on ? 1 : 0)),
         on: (n, on) => _fxSlot(unit, n, '', -1, -1, on ? 1 : 0),
         power: on => _fxPower(unit, !!on),
+        preset: name => _fxPreset(unit, String(name)),
         assign: (channel, on) => _fxAssign(unit, channel, !!on),
         mix: v => set('fx' + unit + '.mix', v),
       };

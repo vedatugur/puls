@@ -486,7 +486,7 @@ enum DefaultScripts {
     // 9 · FINALE (bars 103-118) and the close.
     chapter(408, '9 · Finale');
     cap(408.5, "Finale: a ride, a shimmer on top, a three-octave arpeggio.", 'deckB.wave', 8);
-    cap(424, "REC at the top right records what comes out: into Puls in your Music folder.", 'master.rec', 10);
+    cap(424, "REC at the top right records everything you do, and the sound into Puls in your Music folder. ▶ plays it live again.", 'master.rec', 10);
     at(434, () => tab('routing'));
     cap(434, "ROUTING adds instruments (more synths, plug-ins), inputs and outs, and sends each to a mixer channel of its own.", 'tabs', 6);
     cap(440, "HIDE (Tab) takes the controls away and leaves the stage full screen. 2ND SCREEN sends the stage to a projector.", 'stage.hideUI', 12);

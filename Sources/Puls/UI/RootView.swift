@@ -341,6 +341,22 @@ struct TopBar: View {
                     Menu("Which show") { picks(.show) }
                     Menu("Which tutorial") { picks(.tutorial) }
                     Divider()
+                    if app.takes.saved.isEmpty { Text("No performance yet: REC records everything you do") } else {
+                        Text("Your performances, played live")
+                        ForEach(Array(app.takes.saved.enumerated()), id: \.offset) { i, take in
+                            Button((app.takes.playing && app.takes.picked == i ? "■ " : "▶ ") + take.name + "  ·  " + TakeKeys.time(Int(take.seconds))) {
+                                if app.takes.playing, app.takes.picked == i { app.takes.stop() } else { app.takes.play(i) }
+                            }.disabled(app.takes.recording)
+                        }
+                        Menu("Rename a performance") { ForEach(Array(app.takes.saved.enumerated()), id: \.offset) { i, take in Button(take.name) {
+                            if let name = TextPrompt.ask(title: "Rename this performance", info: "Performances are saved with the project.", value: take.name) { app.takes.rename(i, to: name) }
+                        } } }
+                        Menu("Show the sound file in Finder") { ForEach(Array(app.takes.saved.enumerated()), id: \.offset) { i, take in
+                            if let file = take.file, FileManager.default.fileExists(atPath: file) { Button(take.name) { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: file)]) } }
+                        } }
+                        Menu("Delete a performance") { ForEach(Array(app.takes.saved.enumerated()), id: \.offset) { i, take in Button(take.name) { app.takes.delete(i) } } }
+                    }
+                    Divider()
                     Button((app.tutor.captions ? "✓ " : "   ") + "Captions: the text it writes on screen") { app.tutor.captions.toggle() }
                     Button((app.tutor.pointers ? "✓ " : "   ") + "Pointers: the yellow frame around a control") { app.tutor.pointers.toggle() }
                 } label: { MenuChip(text: "PLAY") }
@@ -411,6 +427,7 @@ struct TopBar: View {
                     }.disabled(!app.canAddInstrument)
                     Button("Keyboard block for " + app.instruments[0].name) { app.layout.open(.keys(of: 0)) }.disabled(app.layout.frames[.keys(of: 0)] != nil)
                     Button("New instrument (a synth of its own, in a block of its own)") { app.addInstrument(show: true) }.disabled(!app.canAddInstrument)
+                    Button("New drum machine (a second kit, with beats and a mixer level of its own)") { app.addDrums(show: true) }.disabled(!app.canAddInstrument)
                     Button("New input (another microphone or instrument; the input block turns to it)") { app.addInput(show: true) }.disabled(!app.canAddInput)
                     Button("New keypad (sixteen pads that play an instrument)") { app.addKeypad(show: true) }.disabled(app.keypads.count >= AppModel.maxKeypads)
                     if !app.keypads.isEmpty { Button("Remove keypad \(app.keypads.count)") { app.removeLastKeypad() } }
@@ -433,7 +450,9 @@ struct TopBar: View {
                 Chip(text: "☰", on: app.drawerOpen && app.tabsInDrawer, tint: Zone.stage.color) { app.toggleDrawer() }
                     .frame(width: 30, height: 24).spot("top.drawer").accessibilityLabel("Drawer")
                     .help("The library, stage, code, routing, MIDI and settings tabs in a drawer at the right edge: open it when you need it, shut it and the whole surface is for decks, instruments and pads.")
-                Pad(trigger: app.record, label: app.recording ? "● REC" : "REC", tint: .red).frame(width: 54, height: 24)
+                TakeKeys()
+                Pad(trigger: app.record, label: app.takes.recording ? "● " + TakeKeys.time(app.takes.seconds) : app.recording ? "● REC" : "REC", tint: .red).frame(width: 56, height: 24)
+                    .help("Records everything: what you do on knobs, pads, patterns, effects and decks, what the inputs play, and the sound as a file in Music › Puls. Press again to finish, then ▶ plays the performance live.")
                 Circle().fill(app.audioRunning ? Color.green : Color.red).frame(width: 7, height: 7)
                     .help(app.audioError.isEmpty ? app.audioSummary : app.audioError)
             }
@@ -512,7 +531,16 @@ struct TopBar: View {
             .frame(width: 50, height: 22)
             .help("Ableton Link: shares tempo and bar position with Link apps on the same network (Ableton Live, Traktor, another Puls). The number is how many apps are connected. While a deck plays Puls sets the tempo; with no deck playing Puls follows the shared tempo.")
             }
+            Chip(text: "METRO", on: app.seq.metronome, tint: .white) { app.seq.metronome.toggle() }.fixedSize().frame(height: 22)
+                .modifier(Learnable(id: "seq.metronome")).spot("metronome")
+                .contextMenu {
+                    ForEach(Sequencer.clickLevels.indices, id: \.self) { i in
+                        Button((app.seq.clickLevel == i ? "✓ " : "   ") + Sequencer.clickLevels[i].name) { app.seq.clickLevel = i }
+                    }
+                }
+                .help("Metronome: a click on every beat, higher on the first of the bar. Right-click: how loud. With spare outputs it goes to the headphones only, and never into a recording of the performance.")
             if !app.decks[0].playing && !app.decks[1].playing {
+                CatchKeys().frame(height: 22)
                 HStack(spacing: 3) {
                     Chip(text: "−") { app.setManualBPM(app.manualBPM - 1) }.frame(width: 24).help("Tempo down 1 BPM")
                     Chip(text: "+") { app.setManualBPM(app.manualBPM + 1) }.frame(width: 24).help("Tempo up 1 BPM")
@@ -641,6 +669,8 @@ struct RootView: View {
             // The main synth block shows the instrument its header is turned to; a block added for an instrument shows that one.
             // With the pads on the drums, the instrument block shows the drums in the synth's place.
             if block.n == 0, app.drumsInFront { DrumsBlock(inFront: true) }
+            else if block.n == 0, let kit = app.instrument(app.synthPage), kit.kit != nil { KitBlock(instrument: kit, pages: true).id(app.synthPage) }
+            else if let kit = app.instrument(block.n), kit.kit != nil { KitBlock(instrument: kit) }
             else if block.n == 0 { SynthView(synth: (app.instrument(app.synthPage) ?? app.instruments[0]).synth, pages: true).id(app.synthPage) }
             else if let instrument = app.instrument(block.n) { InstrumentCard(instrument: instrument) }
         case .keys: if let instrument = app.instrument(block.n) { KeysBlock(instrument: instrument) }
@@ -880,5 +910,42 @@ struct TutorOverlay: View {
         // every frame it is handed would be drawn somewhere else. A test reads this.
         .spot("tutor.overlay")
         .allowsHitTesting(false)
+    }
+}
+
+/// ▶ beside REC: plays the last performance (or the one picked) live again.
+struct TakeKeys: View {
+    @Environment(AppModel.self) private var app
+    static func time(_ s: Int) -> String { String(format: "%d:%02d", s / 60, s % 60) }
+
+    var body: some View {
+        let t = app.takes
+        if t.playing || (!t.saved.isEmpty && !t.recording) {
+            Chip(text: t.playing ? "■ " + TakeKeys.time(t.seconds) : "▶", on: t.playing, tint: .white) { t.playing ? t.stop() : t.play(t.picked) }
+                .frame(width: t.playing ? 52 : 30, height: 24).modifier(Learnable(id: "take.play")).spot("take.play")
+                .help(t.playing ? "Stop the performance: the desk goes back to how it was before" : "Play \(t.saved[min(t.picked, t.saved.count - 1)].name) live, as it was recorded. A knob you hold stays yours, and you can play on top. The others are in the PLAY menu.")
+        }
+    }
+}
+
+/// CATCH beside the tempo and, once it has found a beat, the keys that put it right.
+private struct CatchKeys: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        let c = app.catcher
+        HStack(spacing: 3) {
+            Chip(text: c.listening ? "■ DONE" : "CATCH", on: c.listening, tint: Zone.pads.color) { c.press() }.fixedSize()
+                .modifier(Learnable(id: "seq.catch")).spot("catch")
+                .help("Play a rhythm on the drum pads as you hear it, with no click, twice round or more, then stop. Puls finds its tempo and its first beat, writes it over this pattern and plays it on.")
+            if let f = c.found {
+                Chip(text: "÷2") { c.scale(0.5) }.fixedSize().help("It went twice too fast: hear it at half the tempo")
+                Chip(text: "×2") { c.scale(2) }.fixedSize().help("It went twice too slow: hear it at double the tempo")
+                Chip(text: "◀") { c.move(-1) }.fixedSize().help("The rhythm a step earlier in the bar")
+                Chip(text: "▶") { c.move(1) }.fixedSize().help("The rhythm a step later in the bar")
+                Chip(text: "UNDO") { c.undo() }.fixedSize().help("Take it back: the pattern and the tempo as they were")
+                Chip(text: "✓", on: true, tint: Zone.pads.color) { c.keep() }.fixedSize().spot("catch.keep").help("\(Int(f.bpm.rounded())) BPM, \(f.bars) bar\(f.bars > 1 ? "s" : ""): keep it")
+            }
+        }
     }
 }

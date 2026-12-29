@@ -4,6 +4,22 @@ import Accelerate
 /// The effects an FX slot can hold. Each has one main AMOUNT knob and one secondary knob.
 enum FXType: Int, CaseIterable, Codable {
     case filter, delay, reverb, flanger, phaser, chorus, gater, crush, beatRepeat, drive, pitch, eq, compressor, limiter, duck
+    // Kept by number in projects: new ones go at the end.
+    case wah, talk, wobble, strings, shimmer, climb, freeze, brake, reverse, scatter, tape, orbit
+
+    /// How the menu lays them out.
+    static let groups: [(String, [FXType])] = [
+        ("Colour", [.filter, .eq, .drive, .crush, .tape, .wah, .talk]),
+        ("Space", [.delay, .reverb, .shimmer, .climb, .strings]),
+        ("Movement", [.flanger, .phaser, .chorus, .wobble, .orbit, .pitch]),
+        ("Beat", [.gater, .beatRepeat, .reverse, .scatter, .freeze, .brake]),
+        ("Level", [.compressor, .limiter, .duck]),
+    ]
+
+    /// Works on what has just played, so it takes that in while it is switched off.
+    var listens: Bool { self == .beatRepeat || self == .freeze || self == .brake || self == .reverse || self == .scatter }
+    /// Takes hold of the sound for as long as it is on.
+    var holds: Bool { self == .beatRepeat || self == .freeze || self == .brake }
 
     var name: String {
         switch self {
@@ -22,6 +38,18 @@ enum FXType: Int, CaseIterable, Codable {
         case .compressor: "COMP"
         case .limiter: "LIMIT"
         case .duck: "DUCK"
+        case .wah: "WAH"
+        case .talk: "TALK"
+        case .wobble: "WOBBLE"
+        case .strings: "STRINGS"
+        case .shimmer: "SHIMMER"
+        case .climb: "CLIMB"
+        case .freeze: "FREEZE"
+        case .brake: "BRAKE"
+        case .reverse: "REVERSE"
+        case .scatter: "SCATTER"
+        case .tape: "TAPE"
+        case .orbit: "ORBIT"
         }
     }
 
@@ -44,6 +72,18 @@ enum FXType: Int, CaseIterable, Codable {
         case .compressor: "COMP (compressor): evens out the loud and the quiet, so the sound sits steady and fuller. AMOUNT is how much (it squeezes harder and makes up the level it took); SPEED is how fast it grabs and lets go: slow glues the sound together, fast catches every hit."
         case .limiter: "LIMIT (limiter): nothing gets past the ceiling. GAIN makes the sound louder going in (up to +18 dB) while the peaks are held down; CEILING is the highest it may go (−12 dB to 0 dB)."
         case .duck: "DUCK (sidechain): dips this channel on every kick of the drums, so a bass or a pad makes room for the kick, or pumps with it. AMOUNT is how deep the dip is (up to −24 dB); RELEASE how long it takes to come back (40 ms to 600 ms)."
+        case .wah: "WAH: every note says wah, the louder the wider. AMOUNT is how much, SENS how little it takes to open it."
+        case .talk: "TALK: the sound speaks, a new vowel on each step of the beat. AMOUNT is how much, TIME how fast it talks."
+        case .wobble: "WOBBLE: a filter opens and closes with the beat. AMOUNT is how much, TIME the length of one swing."
+        case .strings: "STRINGS: five strings beside the sound, like a sitar's, ring along when it hits their notes. AMOUNT is how loud they ring, NOTE what they are tuned to."
+        case .shimmer: "SHIMMER: a room whose echo rises by an octave again and again, like a choir far above. AMOUNT is how much, SIZE how long it stays."
+        case .climb: "CLIMB: echoes that go up (or down) a stair, each one a step from the last. AMOUNT is how many, STEP how far apart in semitones."
+        case .freeze: "FREEZE: HOLD stops time: the moment that just played hangs in the air until you let go, and you can go on over it from another channel. SIZE is how fine the grains are."
+        case .brake: "BRAKE: HOLD stops the record: it slows down and sinks to a halt. TIME is how long that takes. Let go and the music is back, on the beat."
+        case .reverse: "REVERSE: each slice plays backwards, on the beat. AMOUNT is how much of it is heard, TIME the length of a slice."
+        case .scatter: "SCATTER: throws the beat about: steps come back early, backwards, at half or double speed, or stutter. AMOUNT is how many of them, TIME their length. The pattern comes round every four bars."
+        case .tape: "TAPE: an old cassette: it wavers, dulls and hisses. AMOUNT is how much, AGE how worn it is."
+        case .orbit: "ORBIT: the sound walks round your head (best on headphones). AMOUNT is how much, TIME how long one round takes."
         }
     }
 
@@ -51,7 +91,12 @@ enum FXType: Int, CaseIterable, Codable {
         switch self {
         case .filter: "RESO"
         case .delay, .gater, .beatRepeat: "TIME"
-        case .reverb: "SIZE"
+        case .reverb, .shimmer, .freeze: "SIZE"
+        case .talk, .wobble, .brake, .reverse, .scatter, .orbit: "TIME"
+        case .wah: "SENS"
+        case .strings: "NOTE"
+        case .climb: "STEP"
+        case .tape: "AGE"
         case .flanger, .phaser, .chorus: "RATE"
         case .crush: "RATE"
         case .drive: "TONE"
@@ -79,6 +124,14 @@ enum FXType: Int, CaseIterable, Codable {
             let ms = FXTables.compAttack(p) * 1000
             return ms < 10 ? String(format: "%.1f ms", ms) : "\(Int(ms.rounded())) ms"
         case .limiter: return String(format: "%.1f dB", FXTables.limitCeilingDB(p))
+        case .talk, .wobble: return FXTables.sweepNames[FXTables.step(p, FXTables.sweepBeats.count)]
+        case .brake: return FXTables.brakeNames[FXTables.step(p, FXTables.brakeBeats.count)]
+        case .reverse: return FXTables.turnNames[FXTables.step(p, FXTables.turnBeats.count)]
+        case .scatter: return FXTables.scatterNames[FXTables.step(p, FXTables.scatterBeats.count)]
+        case .orbit: return FXTables.orbitNames[FXTables.step(p, FXTables.orbitBeats.count)]
+        case .strings: return FXTables.noteNames[FXTables.step(p, 12)]
+        case .climb: return String(format: "%+d st", Int(FXTables.climbSteps[FXTables.step(p, FXTables.climbSteps.count)]))
+        case .freeze: return "\(Int((FXTables.freezeSeconds(p) * 1000).rounded())) ms"
         case .duck: return "\(Int((FXTables.duckRelease(p) * 1000).rounded())) ms"
         default: return "\(Int(p * 100))"
         }
@@ -149,7 +202,7 @@ struct BeatClock {
     var kicks: (Int, Int, Int, Int) = (-1, -1, -1, -1)
 }
 
-private final class Freeverb {
+final class Freeverb {
     static let combTuning = [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617]
     static let apTuning = [556, 441, 341, 225]
     let combBuf: [UnsafeMutablePointer<Float>]
@@ -232,17 +285,17 @@ final class FXProcessor {
     static let size = 1 << 18
     static let mask = size - 1
 
-    private let dl = allocFloats(FXProcessor.size)
-    private let dr = allocFloats(FXProcessor.size)
-    private var w = 0
-    private var current: FXType = .filter
-    private var sr: Float
-    private let reverb: Freeverb
+    let dl = allocFloats(FXProcessor.size)
+    let dr = allocFloats(FXProcessor.size)
+    var w = 0
+    var current: FXType = .filter
+    var sr: Float
+    let reverb: Freeverb
 
-    private var amt = Smooth(0, ms: 15)
+    var amt = Smooth(0, ms: 15)
     private var lfo: Float = 0
     private var svfL = SVF(), svfR = SVF()
-    private var dTime: Float = 12000
+    var dTime: Float = 12000
     private var fbLpL: Float = 0, fbLpR: Float = 0
     private var apL = [Float](repeating: 0, count: 6), apR = [Float](repeating: 0, count: 6)
     private var phFbL: Float = 0, phFbR: Float = 0
@@ -250,7 +303,7 @@ final class FXProcessor {
     private var holdL: Float = 0, holdR: Float = 0, holdCount: Float = 0
     private var repOn = false, repStart = 0, repLen = 1, repPos = 0
     /// How many samples in a row the repeat has taken in while waiting; it needs a slice's worth before it can repeat.
-    private var heard = 0
+    var heard = 0
     /// Where the pitch effect's two reading heads are in their sweep (0...1).
     private var pitchPhase: Float = 0
     private var toneL: Float = 0, toneR: Float = 0
@@ -266,13 +319,17 @@ final class FXProcessor {
     /// How far the duck is dipped now (0 open, 1 fully down), and the samples left of its fall.
     private var duckDip: Float = 0, duckFalling = 0
 
+    var more = MoreFXState()
+    /// Room for one chunk (64) of what goes into the shimmer's room, and what went in.
+    let roomL = allocFloats(64), roomR = allocFloats(64), dryL = allocFloats(64), dryR = allocFloats(64)
+
     init(sr: Float) {
         self.sr = sr
         reverb = Freeverb(sr: sr)
         amt = Smooth(0, ms: 15, sr: sr)
     }
 
-    deinit { dl.deallocate(); dr.deallocate() }
+    deinit { for p in [dl, dr, roomL, roomR, dryL, dryR] { p.deallocate() } }
 
     private func reset() {
         dl.update(repeating: 0, count: FXProcessor.size)
@@ -285,13 +342,15 @@ final class FXProcessor {
         pitchPhase = 0
         eqL.reset(); eqR.reset(); eqDB = 0; eqHz = 0; eqOctave = -1
         compEnv = 0; limitEnv = 0; duckDip = 0; duckFalling = 0
+        more = MoreFXState()
     }
 
-    /// A repeat that is switched off still takes in what passes, so that pressing ON repeats the
+    /// An effect that works on the last moment (a repeat, a freeze) still takes in what passes, so that pressing ON repeats the
     /// last slice of what was actually playing rather than silence or something old.
-    func listen(_ l: UnsafeMutablePointer<Float>, _ r: UnsafeMutablePointer<Float>, _ n: Int) {
-        if current != .beatRepeat { current = .beatRepeat; reset() }
+    func listen(_ type: FXType, _ l: UnsafeMutablePointer<Float>, _ r: UnsafeMutablePointer<Float>, _ n: Int) {
+        if current != type { current = type; reset() }
         repOn = false
+        more.held = false; more.fade = 0
         for i in 0..<n {
             dl[w] = l[i]; dr[w] = r[i]
             w = (w + 1) & FXProcessor.mask
@@ -299,7 +358,7 @@ final class FXProcessor {
         heard = min(FXProcessor.size, heard + n)
     }
 
-    @inline(__always) private func tap(_ buf: UnsafeMutablePointer<Float>, _ delay: Float) -> Float {
+    @inline(__always) func tap(_ buf: UnsafeMutablePointer<Float>, _ delay: Float) -> Float {
         let pos = Float(w) - delay
         let ip = Int(pos.rounded(.down))
         let fr = pos - Float(ip)
@@ -580,6 +639,9 @@ final class FXProcessor {
                 }
                 w = (w + 1) & mask
             }
+
+        case .wah, .talk, .wobble, .strings, .shimmer, .climb, .freeze, .brake, .reverse, .scatter, .tape, .orbit:
+            chunkMore(l, r, n, amount: amount, param: param, clock: clock, beat: beat)
         }
     }
 }
@@ -635,8 +697,8 @@ final class FXUnit {
     /// Processes one channel in place if this unit is assigned to it.
     func process(channel: Int, _ l: UnsafeMutablePointer<Float>, _ r: UnsafeMutablePointer<Float>, _ n: Int, clock: BeatClock) {
         guard on, assign[channel] else { return }
-        for s in 0..<FXUnit.slotCount where !slots[s].on && slots[s].type == .beatRepeat {
-            procs[channel * FXUnit.slotCount + s]?.listen(l, r, n)
+        for s in 0..<FXUnit.slotCount where !slots[s].on && slots[s].type.listens {
+            procs[channel * FXUnit.slotCount + s]?.listen(slots[s].type, l, r, n)
         }
         let anyOn = slots[0].on || slots[1].on || slots[2].on
         guard anyOn else { return }

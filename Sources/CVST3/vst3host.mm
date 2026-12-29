@@ -39,11 +39,19 @@ class Handler : public IComponentHandler {
 public:
     std::mutex lock;
     std::vector<std::pair<ParamID, ParamValue>> edits;
+    // Who wants to know of them, if anyone.
+    vst3_edited told = nullptr;
+    void *context = nullptr;
 
     tresult PLUGIN_API beginEdit (ParamID) override { return kResultOk; }
     tresult PLUGIN_API performEdit (ParamID id, ParamValue value) override {
-        std::lock_guard<std::mutex> guard (lock);
-        if (edits.size () < 4096) edits.emplace_back (id, value);
+        vst3_edited tell; void *to;
+        {
+            std::lock_guard<std::mutex> guard (lock);
+            if (edits.size () < 4096) edits.emplace_back (id, value);
+            tell = told; to = context;
+        }
+        if (tell) tell (to, id, value);
         return kResultOk;
     }
     tresult PLUGIN_API endEdit (ParamID) override { return kResultOk; }
@@ -354,6 +362,13 @@ void vst3_param_set (vst3_plugin *p, unsigned int id, double value) {
     if (!p || !p->controller) return;
     p->controller->setParamNormalized (id, value);
     p->handler.performEdit (id, value);
+}
+
+void vst3_watch (vst3_plugin *p, void *context, vst3_edited told) {
+    if (!p) return;
+    std::lock_guard<std::mutex> guard (p->handler.lock);
+    p->handler.told = told;
+    p->handler.context = context;
 }
 
 void vst3_param_text (vst3_plugin *p, unsigned int id, char *text, int textSize) {

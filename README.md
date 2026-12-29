@@ -93,7 +93,7 @@ their names.)
 | --- | --- |
 | Deck A / B | Scrolling waveform, BPM and key analysis, sync, tempo fader (±8 / 16 / 50), key lock, 8 hot cues, loop (1/8 to 32 beats), beat jump, quantize, scratching by dragging the waveform or with two fingers on it (the pointer stays on the needle in the middle; let go with **QNT** on and it lands on the nearest beat, with QNT off or ⌥ held it stays where it was let go; the overview strip below follows the same rule), beat grid fixing |
 | Mixer | Five outs that are always there (A, B, SYNTH, PAD, INPUT) and up to 16 in all: gain, three-band EQ (fully down removes the band), filter, four effect sends, headphone cue, **S** (solo), fader, crossfader side; master limiter; recording the set to `~/Music/Puls` |
-| FX 1 to FX 4 | Three effects each: filter, delay, reverb, flanger, phaser, chorus, gater, crush, repeat, drive, pitch (moves the sound up or down by up to an octave without changing its speed), EQ (lifts or cuts one band: AMOUNT is flat in the middle, cuts down to −24 dB to the left and lifts up to +12 dB to the right; FREQ is where the band is, 40 Hz to 16 kHz; three EQs in one unit make a three-band equalizer), COMP (compressor: AMOUNT is how hard it squeezes, and it gives back the level it took; SPEED goes from slow to fast grab and release), LIMIT (limiter: GAIN lifts the sound going in by up to +18 dB, CEILING is the top, −12 dB to 0 dB, and no peak passes it), DUCK (sidechain: dips the channel on every kick of the drum machine, so a bass or a pad makes room for the kick, or pumps with it; AMOUNT is the depth, down to −24 dB, RELEASE how long it takes to come back, 40 to 600 ms). The ones that keep time follow the master deck. Hover an effect's name to read what it does |
+| FX 1 to FX 4 | Three effects each: filter, delay, reverb, flanger, phaser, chorus, gater, crush, repeat, drive, pitch (moves the sound up or down by up to an octave without changing its speed), EQ (lifts or cuts one band: AMOUNT is flat in the middle, cuts down to −24 dB to the left and lifts up to +12 dB to the right; FREQ is where the band is, 40 Hz to 16 kHz; three EQs in one unit make a three-band equalizer), COMP (compressor: AMOUNT is how hard it squeezes, and it gives back the level it took; SPEED goes from slow to fast grab and release), LIMIT (limiter: GAIN lifts the sound going in by up to +18 dB, CEILING is the top, −12 dB to 0 dB, and no peak passes it), DUCK (sidechain: dips the channel on every kick of the drum machine, so a bass or a pad makes room for the kick, or pumps with it; AMOUNT is the depth, down to −24 dB, RELEASE how long it takes to come back, 40 to 600 ms). Twelve more are described under [Effects that surprise](#effects-that-surprise). The ones that keep time follow the master deck. Hover an effect's name to read what it does |
 | Synth | Eight-voice analog-style synth: two oscillators plus sub and noise, unison, resonant filter, two envelopes, LFO, glide, arpeggiator, presets. With **SYNC** beside the LFO's title on, the LFO keeps time with the tempo: RATE becomes a length of the bar (4 BARS to 1/32, dotted and triplets too) and each cycle starts on the bar line. **BODY** passes the sound through the resonances of a violin body (off at 0). The display under the knobs draws how the sound is made, left to right: the oscillators' wave, what the filter lets through (moving with its envelope while a note plays), both envelopes with a dot where the note is, and the sound that comes out. **PIANO** shows or hides the on-screen keyboard. Since 2026-12-20 the synth comes out 9.5 dB louder than before (a plain chord sat about 22 dB under the drums at the desk's own levels); performance files keep the old scale for VOLUME, so they sound as written |
 | Instrument input | Guitar/bass, vocal or line: trim, gate, compressor, amp drive, tone, tuner, and a loop recorder |
 | Stage | Three scenes (NEON, FLOW, GEO), 8 macros, each macro driven by up to two signals (the sound, the beat or any control) |
@@ -349,6 +349,15 @@ character is brought to the same level as the plain sound, and the sounds of a k
 sound to the ear (K-weighted), not by their peaks, so changing one does not upset the balance; `Puls
 --drum-levels` measures every kit. From a script: `drums.kit('Hard')`, `drums.sound('hat', 'Metallic')`.
 
+**A second drum machine.** **+ DRUMS** (ROUTING tab), or **LAYOUT › New drum machine**, adds another one beside the
+drums: DRUMS 2, with its own kit, grooves, level, out and track in the sequencer, where every drum has a row. The pads go to
+it and the instrument block on the left shows it, as it does the drums; to see two kits side by side, open its own
+block from **LAYOUT**.
+The pads reach it like any instrument (**◀ ▶** or **TAKE PADS**): the sixteen pads are its sixteen drums and **●**
+records them on its own track. In its block a click plays a drum, the dot switches it off, and a right-click changes
+its character and level. It takes one of the instrument places, so there can be several. From a script:
+`const two = drums.more('DRUMS 2')`, then `two.kit('Ethnic')`, `two.steps('rim', '..x...x.')`, `two.to('PERC')`.
+
 **Your own kits.** **KIT › Keep this kit as…** keeps the sixteen sounds as they are now under a name: each drum's
 character, your own sound files (by where they are on this Mac) and the real kit, if one plays. Your kits stand
 at the top of the KIT menu; picking one changes only the drums that differ, so it can be done while the beat
@@ -360,12 +369,80 @@ Choosing one sends the drum machine's hits to that kit as notes: pads, steps, gr
 switches stay the same, the sound comes from the plug-in's samples. A "DRUM KIT" instrument is made for it on the
 drums' out, and goes again when a built-in kit is chosen.
 
+**LISTEN** (the ear beside the pads' KEY and SCALE) finds the key of a sound: something played or sung from outside, a
+deck, an instrument, or everything that plays. It hears which note the music rests on and which scale it moves in, and
+offers up to three keys in the place of the key, the likeliest first, better the longer it hears. Press one and the pads
+are set to it; the sound goes on, so it can be tried and another one pressed. It ends by itself when the music does. The
+scales it knows are the pads' own, Hicaz, Kürdi and Nikriz among them; on the pads a note between two keys, as in Uşşak,
+becomes the nearer key. A few bars that end on the resting note are best.
+
+**CATCH and METRO** stand beside the tempo in the top bar. Press **CATCH**, play a rhythm on the drum pads as you hear
+it, with no click, twice round or more, and stop: a little over two seconds of silence (or the key again) ends it. Puls
+finds the tempo, the first beat and the loop's length (1, 2 or 4 bars), puts every strike on its step, leaves out a slip
+that came only once, writes it over the drums' pattern (a second kit's when the pads play one) and starts it. Heard
+wrong, **÷2** and **×2** hear it at half or double the tempo, **◀ ▶** move it a step in the bar, **UNDO** brings back the
+pattern and the tempo, **✓** keeps it. It hears straight sixteenths, not triplets, and it needs no deck to be playing.
+**METRO** is a quiet click on every beat; right-click it for how loud (Quiet, Medium, Loud). Both can be given to a MIDI key with LEARN.
+
+**Your own presets.** The preset menu at the top right of the synth has **Save this sound as…**: the waves, every
+knob and the arpeggiator are kept (VOLUME stays with the instrument). The **PRESET** menu on an effect unit does the
+same for its three effects, their knobs and switches and D/W, and a kept unit can be put on any of the four; the
+unit's own ON is left as it is. Presets belong to the app, not to a project. From a script: `synth.preset('Pluck')`,
+`fx(1).preset('My Room')`.
+
 **Instrument blocks.** Every instrument added opens in a small block of its own: its sound, its out, four knobs,
 **TAKE KEYS**, **TAKE PADS**, and **⤢ OPEN**, which turns the big synth panel to it.
 
 **Keypads.** **LAYOUT → New keypad** adds a keypad block beside the main pads (up to four): sixteen pads with an
 instrument, root and scale of their own, one on a bass and one on chords, say. A held pad sustains the note;
 sliding moves to the next pad.
+
+### Effects that surprise
+
+Pick them from an effect's name in FX 1 to FX 4, like the others.
+
+| Effect | What it does | Second knob |
+|---|---|---|
+| STRINGS | Five strings beside the sound, like a sitar's, ring along when it hits their notes. It starts in the pads' key | NOTE they are tuned to |
+| SHIMMER | A room whose echo rises by an octave again and again, like a choir far above | SIZE |
+| CLIMB | Echoes that walk up or down a stair, each a step from the last | STEP: −12, −7, −5, +5, +7, +12 semitones |
+| FREEZE | **HOLD** hangs the moment that just played in the air until you let go | SIZE of its grains |
+| BRAKE | **HOLD** stops the record: it slows down and sinks to a halt; let go and the music is back on the beat | TIME to a halt |
+| REVERSE | Each slice plays backwards, on the beat | TIME of a slice |
+| SCATTER | Throws the beat about: steps come back early, backwards, at half or double speed, or stutter. AMOUNT is how many. The pattern comes round every four bars | TIME of a step |
+| TALK | The sound says a new vowel on each step of the beat | TIME |
+| WAH | Every note says wah, the louder the wider | SENS |
+| WOBBLE | A filter opens and closes with the beat | TIME of a swing |
+| ORBIT | The sound walks round your head (best on headphones) | TIME of a round |
+| TAPE | An old cassette: it wavers, dulls, hisses and crackles | AGE |
+
+From a script they go by the same names: `fx(1).slot(1, { type: 'strings', amount: 0.7, on: true })`.
+
+### REC: the whole performance
+
+**REC** in the top bar (the mixer has the same key) records everything at once:
+
+- **Your moves**: every knob and fader, pad strike, note, key, pattern, effect and deck key, each with its beat.
+- **What the inputs play**: a guitar or a voice you hear through Puls (MONITOR on, or a loop), as sound of its own.
+- **Plug-in settings** you turn in a plug-in's window, as far as the plug-in lets its host turn them. A sound loaded inside it is not among them.
+- **The sound file**: what came out, as a WAV in Music › Puls, to share or to keep.
+
+Press it again to finish. **▶** beside it then plays the performance live, like a show: Puls puts the desk as it stood when you
+began and does it all again, so the knobs turn on screen and the stage goes along.
+
+- A knob you hold stays yours until you let go, and what you play meanwhile sounds on top.
+- At the end, or with ■ or ❚❚, the desk is back as it was before you pressed ▶.
+- Performances are kept with the project, the inputs' sound included. The PLAY menu lists them: play, rename, delete, or show the sound file.
+- REC while a performance or a show plays records the sound alone.
+- What an input played keeps its own speed: change the tempo during ▶ and it no longer fits.
+
+● on the pads is something else: it writes what you play into the pattern. While a performance plays it writes nothing.
+
+### WAVES: how a synth's sound is made
+
+**WAVES**, on the synth's graph, opens a window with the synth's wave functions and their sums, worked out for the note you
+play: both oscillators, the sub, the sum before the filter, the cutoff factor by factor, the envelopes, the LFO, the wave that
+comes out and its harmonics in dB. With a plug-in in the synth's place only the last two can be shown.
 
 ## Outs, instruments, inputs and routing
 
@@ -426,14 +503,17 @@ high, on FX how much of each unit is heard. They never jump: a control goes on f
 | Knobs 2-4 | Resonance, envelope and release of the synth in hand; on the drums low, mid and high |
 | Knob 5 | Cutoff of the synth in hand; on the drums their filter |
 | Knob 6 | LFO rate of the synth in hand |
-| Knobs 7, 8 | Walk the screen: 7 left and right, 8 up and down (on both banks) |
+| Knobs 7, 8 | Walk the screen: 8 from block to block, 7 through the controls of the block (on both banks) |
 | Knobs 1-6, second bank | Level of what the pads play, level of the drums, attack, LFO to cutoff, ARP direction, GATE |
 | **NOTE REPEAT** (with the light script below) | REPEAT; held: the ARP. While the walk's frame is up it is the mouse on what is in it: the left button, held the right one (a knob goes back to its default) |
 
-**Walking the screen.** Turn knob 7 or 8 and a white frame shows where you are; the next notches move it. NOTE REPEAT
-presses a button or opens a menu, whose rows the same knobs then walk; knob 7 to the left comes back out of a submenu. Held on a knob or a fader,
-NOTE REPEAT puts it back to its default, as a double-click does; on anything else it is the right mouse button: the menu of a pad, a drum or a kept moment. Held again it closes a menu. On a knob or a fader the frame turns green
-and both knobs turn it until NOTE REPEAT is pressed again. The frame goes by itself after a few seconds.
+**Walking the screen.** Knob 8 goes from block to block (top bar, decks, each strip of the mixer, pads…), one at a time; knob 7 goes
+through the controls of that block in the order they are read. A thin frame shows the block, a thick one the control, and
+the label names both. Every block remembers the control you left it at. The first notch only shows where you are. NOTE
+REPEAT presses a button or opens a menu, whose rows the same knobs then walk; knob 7 to the left comes back out of a
+submenu. On a knob or a fader the press takes it in hand (green): knob 7 then turns it finely, knob 8 coarsely, and
+another press lets it go. Held, NOTE REPEAT puts a knob or a fader back to its default, is the right mouse button on
+anything else, and closes an open menu. The frame goes by itself after some seconds.
 The sequencer's grid is drawn as one piece, so its single steps are not on the way.
 
 SHIFT stays inside the device and sends nothing by itself, and so does NOTE REPEAT without the light script.

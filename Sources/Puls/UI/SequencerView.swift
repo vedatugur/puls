@@ -110,6 +110,10 @@ struct SequencerView: View {
         if case .instrument = seq.page {
             let fit = Int((size.height - SeqLayout.rulerH) / 12)
             let steps = seq.noteSteps(seq.noteEdit)
+            // A drum kit's page has a row for each of its sixteen drums.
+            if seq.pageKit != nil {
+                return SeqLayout(size: size, pads: [], rollRows: DrumMachine.padCount, base: DrumMachine.firstNote, steps: steps, drumSteps: steps, noteSteps: steps, maxRowH: 26)
+            }
             return SeqLayout(size: size, pads: [], rollRows: max(6, min(48, fit)), base: seq.base, steps: steps, drumSteps: steps, noteSteps: steps)
         }
         let steps = seq.steps(seq.edit)
@@ -155,9 +159,9 @@ struct SequencerView: View {
                     pageKey("DRUMS", on: seq.page == .drums, tint: Zone.pads.color) { seq.page = .drums }
                         .spot("seq.page.drums").help("The drums alone, every drum a row. The pads go to the drums too.")
                     ForEach(app.instruments) { instrument in
-                        pageKey(instrument.name, on: seq.page == .instrument(instrument.index), tint: Zone.synth.color) { seq.page = .instrument(instrument.index) }
+                        pageKey(instrument.name, on: seq.page == .instrument(instrument.index), tint: instrument.tint) { seq.page = .instrument(instrument.index) }
                             .spot("seq.page.inst\(instrument.index)")
-                            .help("\(instrument.name) alone, in a piano roll. The pads go to \(instrument.name) too.")
+                            .help("\(instrument.name) alone, \(instrument.kit != nil ? "a row for each drum" : "in a piano roll"). The pads go to \(instrument.name) too.")
                     }
                 }
             }
@@ -198,7 +202,11 @@ struct SequencerView: View {
         case .drums: shown = seq.edit; sounding = seq.playing; waiting = seq.queued
         case .lane(let i): shown = seq.pattern(ofLane: i); sounding = seq.playing(ofLane: i); waiting = seq.queued(ofLane: i)
         }
-        let tint = track == .drums ? Zone.pads.color : Zone.synth.color
+        let tint: Color
+        switch track {
+        case .drums: tint = Zone.pads.color
+        case .lane(let i): tint = (i < seq.laneInstruments.count ? AppModel.shared.instrument(seq.laneInstruments[i])?.tint : nil) ?? Zone.synth.color
+        }
         return HStack(spacing: 3) {
             ForEach(0..<DrumMachine.patternCount, id: \.self) { p in
                 let name = Sequencer.patternNames[p]
@@ -220,7 +228,7 @@ struct SequencerView: View {
         let on = drums ? seq.drumsOn : (seq.lane < seq.laneOn.count ? seq.laneOn[seq.lane] : true)
         let length = drums ? seq.steps(seq.edit) / 16 : (seq.lane < seq.laneBars.count ? seq.laneBars[seq.lane] : 1)
         return HStack(spacing: 5) {
-            Chip(text: on ? "▶ ON" : "■ OFF", on: on, tint: drums ? Zone.pads.color : Zone.synth.color) {
+            Chip(text: on ? "▶ ON" : "■ OFF", on: on, tint: drums || seq.pageKit != nil ? Zone.pads.color : Zone.synth.color) {
                 if drums { seq.setDrumsOn(!on) } else { seq.setLaneOn(seq.lane, !on) }
             }
             .frame(width: 50).spot("seq.track.on")
@@ -239,6 +247,8 @@ struct SequencerView: View {
                 LiveDrumsKeepKey()
                 Chip(text: "ALL PADS", on: seq.allPads) { seq.allPads.toggle() }.fixedSize()
                     .help("Off: the eight most used drums and any that have hits. On: all sixteen pads.")
+            } else if let kit = seq.pageKit {
+                KitGrooveMenu(kit: kit, small: true).fixedSize()
             } else {
                 Text("NOTE").font(Theme.label(8.5)).foregroundStyle(Theme.faint).fixedSize()
                 ForEach([(1, "1/16"), (2, "1/8"), (4, "1/4"), (8, "1/2")], id: \.0) { length, name in
@@ -392,7 +402,10 @@ struct SequencerView: View {
             gesture = .paint(pad: pad, value: value)
         case .key(let note, let step):
             seq.clearSelection()
-            if let index = seq.noteIndex(note: note, step: step) {
+            if seq.pageKit != nil, let index = seq.noteIndex(note: note, step: step), let n = Optional(seq.notes[seq.noteEdit][index]) {
+                // A strike has no length to stretch: it is carried, or taken away by a plain click.
+                gesture = .carry(index: index, grabStep: step - n.step, grabNote: note, moved: false)
+            } else if let index = seq.noteIndex(note: note, step: step) {
                 // By its right end a note is stretched; by its body it is carried.
                 let n = seq.notes[seq.noteEdit][index]
                 let end = SeqLayout.labelW + CGFloat(n.step + n.length) * layout.cellW
@@ -403,7 +416,7 @@ struct SequencerView: View {
                 }
             } else {
                 seq.pushUndo()
-                let index = seq.addNote(note: note, step: step, length: seq.noteLength)
+                let index = seq.addNote(note: note, step: step, length: seq.pageKit != nil ? 1 : seq.noteLength)
                 if !seq.running { seq.audition(note: note) }
                 gesture = .note(index: index, fresh: true, moved: false)
             }
@@ -552,6 +565,13 @@ struct SequencerCanvas: View {
                 for i in 0..<l.rollRows {
                     let note = l.base + l.rollRows - 1 - i
                     let y = l.rollTop + CGFloat(i) * rowH
+                    if let kit = seq.pageKit {
+                        let pad = DrumMachine.pad(ofNote: note)
+                        ctx.fill(Path(CGRect(x: left, y: y, width: gridW, height: rowH - 1)), with: .color(.white.opacity(i % 2 == 0 ? 0.055 : 0.035)))
+                        ctx.draw(Text(kit.name(pad)).font(Theme.label(min(9, rowH * 0.62))).foregroundStyle(SequencerCanvas.families[DrumKit.family(pad)].opacity(0.95)),
+                                 at: CGPoint(x: left - 6, y: y + rowH / 2), anchor: .trailing)
+                        continue
+                    }
                     let dark = SequencerCanvas.black.contains(note % 12)
                     ctx.fill(Path(CGRect(x: left, y: y, width: gridW, height: rowH - 1)), with: .color(.white.opacity(dark ? 0.025 : 0.06)))
                     // The piano down the side: white and black keys, with the name on every C and A.
@@ -631,8 +651,9 @@ struct SequencerCanvas: View {
                     for n in notes where !n.live {
                         guard let r = l.noteRect(n) else { continue }
                         let box = r.insetBy(dx: 1, dy: 1.5)
-                        // A harder note is drawn fuller.
-                        ctx.fill(Path(roundedRect: box, cornerRadius: 2.5), with: .color(synth.opacity(0.4 + 0.55 * Double(n.vel))))
+                        // A harder note is drawn fuller. A drum wears the colour of its family.
+                        let ink = seq.pageKit != nil ? SequencerCanvas.families[DrumKit.family(DrumMachine.pad(ofNote: n.note))] : synth
+                        ctx.fill(Path(roundedRect: box, cornerRadius: 2.5), with: .color(ink.opacity(0.4 + 0.55 * Double(n.vel))))
                         ctx.fill(Path(CGRect(x: box.minX, y: box.minY, width: 2.5, height: box.height)), with: .color(.white.opacity(0.9)))
                         // The right end is the handle that stretches the note.
                         if box.width > 10 { ctx.fill(Path(CGRect(x: box.maxX - 2.5, y: box.minY + 2, width: 1.5, height: box.height - 4)), with: .color(.black.opacity(0.35))) }
@@ -808,12 +829,12 @@ struct SeqAllView: View {
             }
             .spot("seq.row.drums")
         case .instrument(let index):
-            let name = app.instrument(index)?.name ?? "SYNTH"
+            let name = app.instrument(index)?.name ?? "SYNTH", tint = app.instrument(index)?.tint ?? Zone.synth.color
             if let lane = seq.lane(for: index) {
                 let on = lane < seq.laneOn.count ? seq.laneOn[lane] : true
                 HStack(spacing: 3) {
-                    nameKey(name, tint: Zone.synth.color) { seq.page = .instrument(index) }
-                    Chip(text: on ? "▶" : "■", on: on, tint: Zone.synth.color) { seq.setLaneOn(lane, !on) }.frame(width: 22)
+                    nameKey(name, tint: tint) { seq.page = .instrument(index) }
+                    Chip(text: on ? "▶" : "■", on: on, tint: tint) { seq.setLaneOn(lane, !on) }.frame(width: 22)
                         .help("\(name)'s own switch")
                     SequencerView.patternKeys(seq, .lane(lane), width: 26)
                     ForEach([1, 2, 4], id: \.self) { n in
@@ -823,7 +844,7 @@ struct SeqAllView: View {
                 }
             } else {
                 HStack(spacing: 3) {
-                    nameKey(name, tint: Zone.synth.color) { seq.page = .instrument(index) }
+                    nameKey(name, tint: tint) { seq.page = .instrument(index) }
                     Text("no notes yet: open its page").font(Theme.label(8.5)).foregroundStyle(Theme.faint).lineLimit(1)
                     Spacer(minLength: 0)
                 }
@@ -926,6 +947,7 @@ struct SeqAllCanvas: View {
                             break
                         }
                         guard let lane = seq.lane(for: index) else { break }
+                        let isKit = app.instrument(index)?.kit != nil
                         let notes = seq.notes(ofLane: lane), length = seq.steps(lane: lane, seq.pattern(ofLane: lane))
                         if let lo = notes.map(\.note).min(), let hi = notes.map(\.note).max() {
                             // The notes' own range fills the row, never less than an octave so a line of one note stays flat in the middle.
@@ -936,7 +958,7 @@ struct SeqAllCanvas: View {
                                     let r = CGRect(x: CGFloat(turn * length + n.step) * cell + 0.5, y: y + 2 + CGFloat(bottomNote + span - 1 - n.note) * unit,
                                                    width: max(2, CGFloat(n.length) * cell - 1), height: max(1.5, unit))
                                     if n.live { ctx.stroke(Path(roundedRect: r, cornerRadius: 1), with: .color(.white.opacity(turn == 0 ? 0.9 : 0.4)), lineWidth: 1) }
-                                    else { ctx.fill(Path(roundedRect: r, cornerRadius: 1), with: .color(Zone.synth.color.opacity((turn == 0 ? 0.45 + 0.5 * Double(n.vel) : 0.3)))) }
+                                    else { ctx.fill(Path(roundedRect: r, cornerRadius: 1), with: .color((isKit ? Theme.families[DrumKit.family(DrumMachine.pad(ofNote: n.note))] : Zone.synth.color).opacity((turn == 0 ? 0.45 + 0.5 * Double(n.vel) : 0.3)))) }
                                 }
                             }
                         }

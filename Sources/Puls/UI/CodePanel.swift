@@ -116,6 +116,7 @@ struct CodePanel: View {
       synth.chord(['a3','c4','e4'])   synth.arp(true)   synth.latch(true)
       synth.arpSet({ mode: 'updown', rate: '1/16', octaves: 2 })
       synth.patch({ reso: 0.4, env: 0.5 }, ['saw','sqr'])   synth.allOff()
+      synth.preset('Pluck')            a preset by name, one of yours or a ready one
       synth.bend(-1, { at: 6.5 })      the string slides, in semitones (-2 to 2); bend(0) puts it back
 
     INSTRUMENTS and OUTS (an instrument is a synth of its own; an out is a mixer channel)
@@ -132,6 +133,8 @@ struct CodePanel: View {
       drums.mode('steps')     the face the pads show: drum, notes, loops, split, fx, stage, steps
       drums.kit('Hard')       kits: Classic Deep Hard Minimal Bright Metallic Ethnic, or one of yours
       drums.keepKit('Kit 1')  keep the sixteen sounds as they are now as a kit of yours
+      const two = drums.more('DRUMS 2')   another drum machine beside this one, added when there is none:
+      two.seq('~ rim ~ rim')   two.steps('shaker', '..x...x.')   two.kit('Ethnic')   two.hit('perc')   two.to('PERC')
       drums.sound('hat', 'Metallic')   one sound's character: Classic Deep Bright Hard Short Metallic
 
     SEQUENCER (patterns A B C D; each has drum lanes and synth notes; 1, 2 or 4 bars)
@@ -153,6 +156,7 @@ struct CodePanel: View {
       A.sync(true)  A.loopBeats(4)  A.loop(true)  A.halve()  A.cue(1)  A.setCue(1, 32)  A.alignTo(B)
       A.load('~/Music/track.mp3')   A.loadStem('drums')
       fx(1).slot(2, { type: 'delay', amount: 0.4, param: 0.3, on: true })     types include pitch (param 0.5 = no shift), eq, comp, limit, duck
+      fx(1).preset('My Room')          an effect preset of yours, on any unit
       fx(1).assign('synth', true)   fx(1).on(2, false)     channels: a b synth pad input
     """
 

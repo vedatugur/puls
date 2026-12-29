@@ -251,6 +251,10 @@ struct SavedInstrument: Codable {
     var preset: Int
     var arp: [Int]
     var octave: Int
+    /// The drum kit it is, for an instrument that is one.
+    var kit: KitModel.Saved?
+    /// The performer's own preset on it.
+    var own: String?
 }
 
 /// An input that was added, as the session remembers it. Its knobs are with all the others, by id.
@@ -302,6 +306,8 @@ struct Session: Codable {
     /// The tempo of the desk's own clock, and in a project the blocks' places (it may have panels of its own instruments).
     var bpm: Double?
     var panes: Data?
+    /// The performances recorded as moves.
+    var takes: [SavedTake]?
 
     init() {}
 
@@ -321,6 +327,7 @@ struct Session: Codable {
         keypads = get(.keypads, keypads)
         bpm = try? c.decodeIfPresent(Double.self, forKey: .bpm)
         panes = try? c.decodeIfPresent(Data.self, forKey: .panes)
+        takes = try? c.decodeIfPresent([SavedTake].self, forKey: .takes)
         params = get(.params, params)
         midi = get(.midi, midi)
         folders = get(.folders, folders)

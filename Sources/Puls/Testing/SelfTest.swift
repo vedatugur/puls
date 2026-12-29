@@ -60,18 +60,26 @@ enum SelfTest {
         for i in 0..<3 { walk.place(ids[i], CGRect(x: far + CGFloat(i) * 60, y: far, width: 50, height: 30), .press(t)) }
         walk.place(ids[3], CGRect(x: far + 60, y: far + 60, width: 50, height: 50), .turn(p))
         let row = (0..<4).map { (id: ids[$0], frame: $0 == 3 ? CGRect(x: far + 60, y: far + 60, width: 50, height: 50) : CGRect(x: far + CGFloat($0) * 60, y: far, width: 50, height: 30)) }
-        let next = Walk.next(from: row[0].frame, .right, among: Array(row.dropFirst())) == ids[1]
-            && Walk.next(from: row[1].frame, .down, among: row.filter { $0.id != ids[1] }) == ids[3]
-            && Walk.next(from: row[2].frame, .right, among: Array(row.prefix(2))) == nil
+        // They are one block, read row by row; another block lies under it.
+        let other = UUID(), box = CGRect(x: far - 10, y: far - 10, width: 200, height: 140), under = CGRect(x: far - 10, y: far + 200, width: 200, height: 60)
+        walk.place(other, CGRect(x: far, y: far + 210, width: 50, height: 30), .press(t))
+        walk.blocks = [("UNDER", under), ("ROW", box)]
+        let next = walk.zones.filter { $0.name != "SCREEN" && $0.name != "TOP BAR" }.map { $0.controls.map(\.id) } == [row.map(\.id), [other]]
+        walk.start(at: ids[2]); walk.move(down: 1); let toOther = walk.zone.name == "UNDER"
+        walk.move(down: 1); let ends = walk.zone.name == "UNDER" || walk.zone.name == "SCREEN"
+        walk.start(at: other); walk.move(down: -1); let back = walk.zone.name == "ROW" && walk.shown == row[2].frame
+        walk.move(across: 1); walk.move(across: 1); let stops = walk.shown == row[3].frame
+        check("Walk from block to block", toOther && ends && back && stops, "alta \(toOther), sonda \(ends), kaldığı yere \(back), blok sonunda durur \(stops)")
         walk.start(at: ids[0])
         knob(36, [60, 62]); key(0.03); let press = pressed == 1 && !pads.repeatOn
-        knob(37, [60, 62]); key(0.03); let held = walk.holding
-        knob(36, [64]); let turned = p.value > 0.5
+        knob(36, [64, 66]); key(0.03); let held = walk.holding
+        knob(36, [68]); let turned = p.value > 0.5
         key(0.03); let letGo = !walk.holding
         knob(37, [70]); key(0.03); let again = walk.holding; key(0.6)
         let reset = p.value == 0.5 && walk.holding; key(0.03)
         let gone = again && reset && !walk.holding && walk.walking && pressed == 1     // held, the key puts a knob back to its default
         walk.hide()
+        walk.blocks = nil; walk.remove(other)
         for id in ids { walk.remove(id) }
         walk.area = nil
 
@@ -220,7 +228,7 @@ enum SelfTest {
         check("device: an input's loop: on top, undone, emptied, brought back", over && louder && undone && emptied && back,
               "overdub \(over), louder \(louder), undone \(undone), emptied \(emptied), back \(back)")
         holdKey(25, 0.03); let left = !pads.target.isInput; pads.go(to: .input(0)); pads.go(to: .drums)
-        check("pads: to an input and away", left && pads.target == .drums && pads.inputInHand == nil && PadsModel.scales.last.map { $0.name == "Lydian" && $0.steps == [0, 2, 4, 6, 7, 9, 11] } == true, "\(pads.target)")
+        check("pads: to an input and away", left && pads.target == .drums && pads.inputInHand == nil && PadsModel.scales.dropFirst(7).first.map { $0.name == "Lydian" && $0.steps == [0, 2, 4, 6, 7, 9, 11] } == true, "\(pads.target)")
         memset(mixer.input(channel: 0), 0, 128 * 4); mixer.inputLive = live
         pads.stopAll(); to(16.1); pads.stopAll(); input.clearLoop(); input.loopBars = bars; input.gate.set(gate)
         // Eight soft blows and eight hard ones; the range between them is then the whole range.
@@ -1070,6 +1078,372 @@ enum SelfTest {
                       "kopya \(copied), yalnız davul \(drumsGone), yalnız şerit \(laneGone)")
                 seq.state = SeqState()
                 app.removeInstrument(other.index)
+            }
+            // LISTEN: a melody in each scale, resting on its first note, played by plain tones a little out of tune.
+            do {
+                var right = 0, tried = 0, wrong = ""
+                for (index, scale) in PadsModel.scales.enumerated() where scale.steps.count < 12 { for root in [2, 9] {
+                    let up = scale.steps.map { 50 + root + $0 }, line = [up[0]] + up + [50 + root + 12] + up.reversed() + [up[0], up[2], up[0]], rate = 44100.0
+                    let finder = ScaleFinder(sampleRate: rate)
+                    for (i, note) in line.enumerated() {
+                        let long = i == line.count - 1 ? 1.6 : 0.4, f = 440 * pow(2, (Double(note) + 0.15 - 69) / 12)
+                        let sound = (0..<Int(long * rate)).map { k in let x = Double(k) / rate; return Float((sin(2 * .pi * f * x) + 0.5 * sin(4 * .pi * f * x) + 0.3 * sin(6 * .pi * f * x)) * exp(-x * 2) * 0.3) }
+                        sound.withUnsafeBufferPointer { finder.add($0) }
+                    }
+                    tried += 1
+                    let found = finder.guesses(PadsModel.scales.map(\.steps), usual: ListenModel.usual)
+                    if found.first?.root == (50 + root) % 12, found.contains(where: { $0.scale == index && $0.root == (50 + root) % 12 }) { right += 1 } else { wrong += " " + scale.name }
+                } }
+                check("listen finds the key", right == tried, "\(tried) ezgide \(right) doğru\(wrong)")
+                let listen = app.listen, pads = app.pads, was = (pads.noteRoot, pads.noteScale)
+                pads.go(to: .drums); listen.start(.instrument(0))
+                let began = listen.listening && pads.mode == .notes && mixer.earSource == 100
+                pads.noteRoot = 48; listen.take(.init(root: 2, scale: PadsModel.scales.firstIndex { $0.name == "Hicaz" }!, sure: 1))
+                let set = pads.noteRoot == 50 && pads.padsInKeyForTest == [50, 51, 54, 55, 57, 58, 60]
+                listen.close()
+                check("listen sets the pads", began && set && !listen.shown && mixer.earSource == -1
+                      && ScaleFinder.chords(root: 9, steps: [0, 2, 3, 5, 7, 8, 10], names: PadsModel.noteNames) == ["Am", "C", "Dm", "Em", "F", "G"], "\(pads.padsInKeyForTest)")
+                pads.noteRoot = was.0; pads.noteScale = was.1; pads.go(to: .drums)
+            }
+            // TAKE: a performance on knobs, drums, notes, switches and patterns, and the same again from its moves.
+            do {
+                let takes = app.takes, pads = app.pads, state = seq.state, bpm = app.manualBPM
+                pads.stopAll(); pads.go(to: .drums); seq.state = SeqState(); app.setManualBPM(120)
+                app.synth.releaseAll()
+                var clock = 0.0, trace: [String] = [], from = 0.0
+                let l = UnsafeMutablePointer<Float>.allocate(capacity: 128), r = UnsafeMutablePointer<Float>.allocate(capacity: 128)
+                defer { l.deallocate(); r.deallocate() }
+                takes.hostClock = { clock }
+                var times: [Double] = []
+                func stands() -> String {
+                    let notes = app.synth.heldKeys.values.sorted().map(String.init).joined(separator: ","), hands = (0..<16).filter { pads.drums.held[$0] > 0 }.map(String.init).joined(separator: ",")
+                    return "\(Int(app.synth.knobs["cutoff"]!.value * 1000)) n\(notes) d\(hands) \(pads.running) p\(seq.edit) arp\(app.synth.engine.params.arpOn) fx\(app.fx[0].slots[0].type.rawValue)\(app.fx[0].unit.slots[0].on) s\(pads.drums.step(0, 2, 6)) r\(pads.repeatOn) w\(app.synth.wave1)"
+                }
+                func note() { let now = stands(); if trace.last != now { trace.append(now); times.append(clock - from) } }
+                func go(_ seconds: Double) {
+                    let end = clock + seconds
+                    while clock < end - 1e-9 { mixer.render(128, l, r, cueL: nil, cueR: nil); clock += 128 / Double(mixer.sr); seq.tick(); takes.tick(); takes.follow(); note() }
+                }
+                go(0.2)
+                let count = takes.saved.count, before = Projects.music(app.sessionNow())
+                from = clock; takes.press(); note()
+                pads.triggers[0].velocity = 0.7; pads.triggers[0].press(); go(0.13); pads.triggers[0].release(); go(0.2)
+                for i in 1...20 { app.synth.knobs["cutoff"]!.set(0.3 + Float(i) * 0.02); go(0.02) }
+                app.synth.noteDown(key: 7, note: 57, velocity: 0.8); go(0.21); app.synth.noteUp(key: 7); go(0.1)
+                pads.playKey.press(); pads.playKey.release(); go(0.6)
+                seq.setDrum(2, 6, 100); go(0.3)
+                app.fx[0].slots[0].setType(app.fx[0].slots[0].type == .reverb ? .delay : .reverb); go(0.2)
+                app.setSlot(0, 0, on: !app.fx[0].unit.slots[0].on); go(0.2)
+                pads.go(to: .instrument(0)); go(0.1)
+                pads.triggers[2].velocity = 0.9; pads.triggers[2].press(); go(0.4); pads.triggers[2].release(); go(0.1)
+                app.synth.setWave(0, app.synth.wave1 == 2 ? 1 : 2); app.setArp(true); go(0.2)
+                pads.stopKey.press(); go(0.3)
+                takes.press()
+                let first = trace, firstTimes = times, kept = takes.saved.count == count + 1, moves = TakeModel.unpack([TakeModel.Event].self, takes.saved.last?.moves ?? Data())?.count ?? 0
+                // Something else on the desk, which has to be there again afterwards.
+                app.synth.knobs["cutoff"]!.set(0.91); app.setArp(false); seq.setDrum(5, 9, 90); pads.go(to: .drums); go(0.1)
+                let own = Projects.music(app.sessionNow()), ownStands = stands()
+                trace = []; times = []; takes.play(takes.saved.count - 1)
+                while takes.playing, clock < from + 60 { if trace.isEmpty { from = clock }; go(0.003) }
+                let second = Array(trace.dropLast()), late = zip(firstTimes.dropFirst(), times.dropFirst()).map { abs($0 - $1) }.max() ?? 9
+                let same = Array(first.dropFirst()) == Array(second.dropFirst()), back = Projects.music(app.sessionNow()) == own && stands() == ownStands
+                check("take plays the performance again", kept && same && late < 0.06, "\(moves) hareket, \(first.count) durum, aynı \(same), en çok \(Int(late * 1000)) ms kayma")
+                check("take gives the desk back", back && !takes.playing, "masa \(back)")
+                if !same { for (i, a) in first.enumerated() { let b = i < second.count ? second[i] : "-"; if a != b { print("  \(i): \(a)\n     \(b)"); break } } }
+                // The performer's hand wins: a knob held stays, and the pads turned elsewhere stay there.
+                takes.play(takes.saved.count - 1); go(0.1)
+                app.synth.knobs["cutoff"]!.held = true; app.synth.knobs["cutoff"]!.set(0.12); pads.go(to: .loops); go(1.0)
+                let hand = app.synth.knobs["cutoff"]!.value == 0.12 && pads.target == .loops && takes.playing
+                app.synth.knobs["cutoff"]!.held = false; pads.stopAll()
+                let stopped = !takes.playing && pads.target == .drums && stands() == ownStands
+                let i = takes.saved.count - 1
+                takes.rename(i, to: "Night"); let named = takes.saved[i].name == "Night"
+                let read = (try? JSONDecoder().decode(Session.self, from: JSONEncoder().encode(app.sessionNow())))?.takes == takes.saved
+                takes.delete(i)
+                check("take: the hand wins, stop, name, file", hand && stopped && named && read && takes.saved.count == count, "el \(hand), dur \(stopped), ad \(named), dosya \(read)")
+                // The inputs: a click played on the beat arrives late, and a performance puts it back where it was played.
+                do {
+                    let lag = 960, ch = app.input.strip.channel, wasLive = mixer.inputLive, wasLag = mixer.inputLag, wasMonitor = app.input.strip.monitor
+                    pads.stopAll(); app.synth.releaseAll(); seq.state = SeqState()
+                    mixer.inputLive = true; mixer.inputLag = lag; app.input.strip.monitor = true
+                    func run(_ blocks: Int, click: Int?) -> Int? {
+                        var found: Int?, top: Float = 0
+                        for b in 0..<blocks {
+                            let x = mixer.input(channel: ch)
+                            for i in 0..<128 { let at = b * 128 + i; x[i] = click.map { at >= $0 && at < $0 + 40 ? 0.7 : 0 } ?? 0 }
+                            mixer.render(128, l, r, cueL: nil, cueR: nil); clock += 128 / Double(mixer.sr); seq.tick(); takes.tick(); takes.follow()
+                            for i in 0..<128 where abs(l[i]) > max(0.01, top * 1.5) && found == nil { found = b * 128 + i; top = abs(l[i]) }
+                        }
+                        return found
+                    }
+                    _ = run(200, click: nil)
+                    takes.press()
+                    let heard = run(300, click: 9_600 + lag)
+                    takes.press()
+                    let taped = takes.saved.last?.tape?.count == 1
+                    mixer.inputLag = 0
+                    _ = run(200, click: nil)
+                    takes.play(takes.saved.count - 1)
+                    var waits = 0
+                    while !mixer.tape.playing, waits < 200 { _ = run(1, click: nil); waits += 1 }
+                    let again = run(290, click: nil)
+                    let off = again.map { $0 - 9_600 } ?? 99_999
+                    _ = run(60, click: nil)
+                    check("performance: what an input played lands where it was played", taped && heard != nil && abs(off) <= 128 && !takes.playing,
+                          "duyulan \(heard ?? -1), geri çalınan \(again ?? -1) (hedef 9600), kayma \(Double(off) / 48) ms")
+                    let jumps = InputTape.gap(1.6, 4) == 0 && InputTape.gap(4, 0) == 0 && abs(InputTape.gap(2, 2.02) - 0.02) < 1e-9
+                    // REC and the sequencer's start in the same moment: the transport goes somewhere else in between.
+                    takes.press(); pads.setRunning(true); mixer.inputLag = 0
+                    _ = run(150, click: 4_800)
+                    pads.setRunning(false); takes.press()
+                    let from = takes.saved.last?.tape?.first?.from ?? 9
+                    takes.delete(takes.saved.count - 1)
+                    check("performance: REC with the sequencer's start keeps the inputs in place", jumps && abs(from) < 0.02, "baş \(from) sn")
+                    let file = takes.saved.last?.tape?.first.map { TakeModel.folder.appendingPathComponent($0.name).path } ?? ""
+                    let there = FileManager.default.fileExists(atPath: file)
+                    takes.delete(takes.saved.count - 1)
+                    // Nothing is kept of an input that made no sound.
+                    takes.press(); app.synth.knobs["cutoff"]!.set(0.5); _ = run(60, click: nil); app.synth.knobs["cutoff"]!.set(0.6); takes.press()
+                    let quiet = takes.saved.last?.tape == nil
+                    takes.delete(takes.saved.count - 1)
+                    check("performance: the sound of an input comes and goes with it", there && !FileManager.default.fileExists(atPath: file) && quiet, "dosya \(there), sessiz girişte yok \(quiet)")
+                    mixer.inputLive = wasLive; mixer.inputLag = wasLag; app.input.strip.monitor = wasMonitor
+                }
+                // A plug-in's settings, turned as its own panel turns them.
+                if app.plugins.loadSound("inst0", "gm:0"), let unit = app.plugins.unit("inst0"), let id = unit.turnable.first {
+                    func wait(_ s: Double) { RunLoop.main.run(until: Date() + s) }
+                    let old = unit.setting(id)
+                    takes.press(); wait(0.15); go(0.3)
+                    unit.turn(id, old + 3); wait(0.15); go(0.3)
+                    unit.turn(id, old + 6); wait(0.15); go(0.3)
+                    takes.press()
+                    let kept = TakeModel.unpack([TakeModel.Event].self, takes.saved.last?.moves ?? Data())?.filter { $0.k == .plug }.map { $0.v ?? 0 } ?? []
+                    unit.turn(id, old - 5)
+                    takes.play(takes.saved.count - 1)
+                    var seen: [Float] = []
+                    while takes.playing, seen.count < 2000 { go(0.003); let v = unit.setting(id); if seen.last != v { seen.append(v) } }
+                    check("performance: a plug-in's settings move again", kept == [old + 3, old + 6] && seen == [old, old + 3, old + 6, old - 5], "\(unit.turnable.count) ayar, kayıt \(kept), oynatma \(seen)")
+                    takes.delete(takes.saved.count - 1)
+                    app.plugins.remove("inst0")
+                }
+                _ = before
+                takes.hostClock = { CACurrentMediaTime() }
+                pads.stopAll(); seq.state = state; app.setManualBPM(bpm); app.setArp(false); pads.go(to: .drums)
+            }
+            // WAVES: the sums on screen are the ones the sound is made with.
+            do {
+                let e = Synth(sr: 48000), p = e.params, mixer = Mixer(sampleRate: 48000)
+                p.osc1Wave = 0; p.oscMix = 0; p.sub = 0; p.noise = 0; p.unison = 1; p.lfoCutoff = 0; p.lfoPitch = 0; p.cutoff = 0.55; p.keyTrack = 0.5; p.envAmount = 0.4; p.fS = 0.5; p.reso = 0.1
+                let l = UnsafeMutablePointer<Float>.allocate(capacity: 480), r = UnsafeMutablePointer<Float>.allocate(capacity: 480)
+                defer { l.deallocate(); r.deallocate() }
+                let ring = mixer.synthScope(0)
+                func play(_ note: Int) {
+                    e.noteOn(note, velocity: 0.9)
+                    for _ in 0..<100 { e.render(l, r, 480, clock: BeatClock()); for k in 0..<480 { ring[mixer.synthScopeAt[0] & Mixer.synthScopeMask] = (l[k] + r[k]) / 2; mixer.synthScopeAt[0] += 1 } }
+                }
+                play(57)
+                var m = WaveMath(p: p)
+                m.note = e.watchNote; m.hz = Double(e.watchFreq); m.velocity = Double(e.watchVel); m.filterEnv = Double(e.watchFenv)
+                let cutOff = abs(m.cut / Double(e.watchCut) - 1)
+                let meter = HarmonicMeter(); meter.read(mixer, instrument: 0)
+                // Harmonic 3 over harmonic 1: a third as loud from the saw, and what the filter takes from each.
+                let measured = meter.db(at: m.hz * 3, sampleRate: 48000) - meter.db(at: m.hz, sampleRate: 48000)
+                let expected = -20 * log10(3.0) + m.filter(m.hz * 3, cut: m.cut) - m.filter(m.hz, cut: m.cut)
+                check("waves: the sums are the sound's", cutOff < 0.02 && abs(m.hz - 220) < 0.5 && abs(measured - expected) < 2.5,
+                      "kesim farkı %\(String(format: "%.2f", cutOff * 100)), 3. harmonik ölçülen \(String(format: "%.1f", measured)) hesap \(String(format: "%.1f", expected)) dB")
+            }
+            // CATCH: every ready groove, struck loosely by a hand at five tempos, is found again.
+            do {
+                var seed: UInt64 = 7, tried = 0, tempo = 0, exact = 0
+                func random() -> Double { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Double(seed >> 33) / Double(1 << 31) }
+                func loose(_ s: Double) -> Double { sqrt(-2 * log(random() + 1e-9)) * cos(2 * .pi * random()) * s }
+                for groove in PadsModel.library.flatMap(\.grooves) { for bpm in [84.0, 97, 110, 124, 138] {
+                    let rows = Array(groove.rows.prefix(3)).map { ($0.pad, Array($0.steps)) }, wide = rows.map { $0.1.count }.max() ?? 16
+                    var hits: [BeatFinder.Hit] = [], drift = 0.0
+                    for k in 0...(wide * 3) { drift += loose(0.002); for (pad, row) in rows where row[k % row.count] != "." && (k < wide * 3 || pad == rows[0].0) {
+                        hits.append(.init(t: 9 + Double(k) * 15 / bpm + drift + loose(0.014), pad: pad, vel: 0.8)) } }
+                    tried += 1
+                    guard let f = BeatFinder.find(hits), abs(f.bpm - bpm) < 2 else { continue }
+                    tempo += 1
+                    if rows.allSatisfy({ pad, row in (0..<(f.bars * 16)).allSatisfy { (row[$0 % row.count] != ".") == (f.cells[pad]?[$0] != nil) } }) { exact += 1 }
+                } }
+                check("catch finds the beat", Double(tempo) >= 0.93 * Double(tried) && Double(exact) >= 0.9 * Double(tried), "\(tried) ritimde tempo \(tempo), ritmin aynısı \(exact)")
+                check("catch asks for more", BeatFinder.find([]) == nil && BeatFinder.find([.init(t: 1, pad: 0, vel: 1), .init(t: 1.5, pad: 4, vel: 1)]) == nil, "")
+                // By hand, from the key: written, played, half the tempo, moved, and taken back.
+                let c = app.catcher, pads = app.pads, bpmWas = app.manualBPM
+                var clock = 100.0; c.now = { clock }
+                pads.stopAll(); pads.go(to: .drums); seq.state = SeqState(); seq.setDrum(9, 3, 90); app.setManualBPM(140)
+                seq.metronome = true; let clicks = mixer.clickTo == Double.infinity
+                c.press()
+                let quiet = mixer.clickTo == -Double.infinity && c.listening && seq.recordSign(at: 0)?.text == "PLAY IT"
+                for k in 0..<16 { clock = 100 + Double(k) * 0.6 + Double(k % 3) * 0.006; let t = pads.drumTriggers[k % 2 == 0 ? 0 : 4]; t.press(); t.release(); seq.tick() }
+                clock += 2.3; seq.tick()
+                func row(_ pad: Int) -> [Int] { (0..<seq.steps(seq.edit)).filter { drums.step(seq.edit, pad, $0) > 0 } }
+                let written = app.manualBPM == 100 && row(0) == [0, 8] && row(4) == [4, 12] && row(9).isEmpty && pads.running && !c.listening && mixer.clickTo == Double.infinity
+                let said = "\(app.manualBPM) BPM, kick \(row(0)), snare \(row(4))"
+                c.move(1); let moved = row(0) == [1, 9] && c.found != nil
+                app.setManualBPM(103); c.move(-1); let kept = app.manualBPM == 103 && row(0) == [0, 8]
+                c.scale(2); let doubled = app.manualBPM == 200 && c.found != nil
+                c.scale(0.5); let halved = app.manualBPM == 100 && row(0) == [0, 8]
+                c.undo(); let back = app.manualBPM == 140 && row(0).isEmpty && row(9) == [3] && c.found == nil
+                let loud = seq.clickLevel; seq.clickLevel = 2; let two = mixer.clickLevel; seq.clickLevel = 0; let quietly = two == 0.4 && mixer.clickLevel == 0.1; seq.clickLevel = loud
+                seq.metronome = false; let off = mixer.clickTo == -Double.infinity
+                check("catch from the pads", quiet && written && moved && kept && doubled && halved && back, "\(said), sessiz \(quiet), kaydı \(moved), elle tempo kalır \(kept), ×2 \(doubled), ÷2 \(halved), geri \(back)")
+                check("metronome", clicks && off && quietly, "")
+                // On a second kit it goes to that kit's track, and the drums keep theirs.
+                if let two = app.addDrums() {
+                    pads.go(to: .instrument(two.index)); clock = 200; c.press()
+                    for k in 0..<16 { clock = 200 + Double(k) * 0.5; let t = pads.triggers[k % 2 == 0 ? 0 : 5]; t.press(); t.release(); seq.tick() }
+                    c.press()
+                    let steps = seq.lane(for: two.index).map { seq.notes(ofLane: $0).map { $0.note * 100 + $0.step }.sorted() } ?? []
+                    let onKit = steps == [3600, 3608, 4104, 4112] && row(9) == [3] && app.manualBPM == 120
+                    c.undo()
+                    let kitBack = seq.lane(for: two.index).map { seq.notes(ofLane: $0).isEmpty } == true
+                    check("catch on a second kit", onKit && kitBack, "\(steps), geri \(kitBack)")
+                    pads.stopAll(); app.removeInstrument(two.index); pads.go(to: .drums)
+                }
+                c.now = { CACurrentMediaTime() }; pads.stopAll(); app.setManualBPM(bpmWas); seq.state = SeqState()
+            }
+            // Presets of the performer's own: a synth sound and an effect unit kept as files, put back exactly,
+            // the effects on another unit too; VOLUME and the unit's ON stay; the session remembers the name.
+            do {
+                let mine = app.presets, synth = app.instruments[0].synth, one = app.fx[0], two = app.fx[2]
+                let arpWas = (synth.arpMode, synth.arpRate, synth.arpOctaves, synth.engine.params.arpOn), presetWas = synth.preset
+                synth.apply(preset: 5); synth.setWave(0, 3); synth.setWave(1, 1)
+                synth.knobs["cutoff"]?.set(0.12); synth.knobs["lfoCut"]?.set(0.52)
+                synth.setArp(mode: 2, rate: 4, octaves: 2); app.setArp(true)
+                let was = synth.knobs.mapValues(\.value)
+                let kept = mine.keep(synth: synth, as: " Test / Pluck ")
+                let named = synth.own == "Test - Pluck" && app.sessionNow().instruments.first?.own == "Test - Pluck"
+                synth.apply(preset: 0); app.setArp(false); synth.setArp(mode: 0, rate: 1, octaves: 1); synth.knobs["volume"]?.set(0.33)
+                let left = synth.own == nil
+                mine.refresh()
+                let found = mine.useSynth(named: "test - pluck", on: synth)
+                let same = synth.knobs.allSatisfy { $0.key == "volume" ? abs($0.value.value - 0.33) < 0.001 : abs($0.value.value - was[$0.key]!) < 0.0001 }
+                    && synth.wave1 == 3 && synth.wave2 == 1 && synth.arpMode == 2 && synth.arpRate == 4 && synth.arpOctaves == 2 && synth.engine.params.arpOn
+                check("synth preset of one's own", kept && named && left && found && same, "saklandı \(kept), adı \(named), hazır preset adı siler \(left), bulundu \(found), aynı ses \(same)")
+                func look(_ u: FXUnitModel) -> [String] { u.slots.indices.map { "\(u.slots[$0].type.rawValue) \(u.unit.slots[$0].on) \(u.slots[$0].amount.value) \(u.slots[$0].param.value)" } + ["\(u.mix.value)"] }
+                func hold(_ u: FXUnitModel) -> FXPreset { FXPreset(name: "", mix: u.mix.value, slots: u.slots.indices.map { .init(type: u.slots[$0].type.rawValue, on: u.unit.slots[$0].on, amount: u.slots[$0].amount.value, param: u.slots[$0].param.value) }) }
+                let before = (hold(one), hold(two)), power = two.unit.on
+                one.slots[0].setType(.crush); one.slots[1].setType(.reverb); one.slots[2].setType(.gater)
+                app.setSlot(0, 0, on: false); app.setSlot(0, 1, on: true); app.setSlot(0, 2, on: true)
+                one.slots[1].amount.set(0.63); one.slots[2].param.set(0.47); one.mix.set(0.8)
+                let fxKept = mine.keep(unit: one, as: "Test Unit"), want = look(one)
+                engine.run("fx(3).preset('test unit')", name: "fxpreset", onTheBar: false); advance(beats: 0.1); engine.stopAll()
+                let onOther = look(two) == want && two.unit.on == power
+                check("effect preset of one's own", fxKept && onOther, "saklandı \(fxKept), öteki birimde aynı \(onOther)")
+                mine.deleteSynth("Test - Pluck"); mine.deleteFX("Test Unit")
+                check("presets are deleted", mine.synths.allSatisfy { $0.name != "Test - Pluck" } && mine.effects.isEmpty, "")
+                mine.use(before.0, on: one); mine.use(before.1, on: two); mine.unitName = [:]
+                synth.apply(preset: presetWas); synth.knobs["volume"]?.reset(); app.setArp(arpWas.3); synth.setArp(mode: arpWas.0, rate: arpWas.1, octaves: arpWas.2)
+            }
+            // A second drum machine: a kit of its own on a track of its own. Its notes strike its drums and
+            // never the main ones; the pads are its sixteen drums and record on its track; it is kept whole.
+            seq.state = SeqState()
+            // Added by hand it shows in the main instrument block; a block of its own comes only when asked for.
+            if app.layout.shown.contains(.synth) {
+                let blocks = app.layout.tree.blocks, page = app.synthPage, target = app.pads.target
+                if let added = app.addDrums(show: true) {
+                    let inMain = app.layout.tree.blocks == blocks && app.synthPage == added.index && !app.drumsInFront && app.pads.target == .instrument(added.index)
+                    let offered = app.layout.closed.contains(.synth(of: added.index))
+                    app.removeInstrument(added.index)
+                    check("second kit: shows in the instrument block, without a block of its own", inMain && offered && app.synthPage == 0, "ana blokta \(inMain), LAYOUT'ta \(offered)")
+                }
+                app.synthPage = page; app.pads.go(to: target)
+            } else { check("second kit: shows in the instrument block, without a block of its own", false, "ana blok yok") }
+            if let two = app.addDrums(), let kit = two.kit {
+                let pads = app.pads, was = (pads.mode, pads.latch, pads.repeatOn), eng = kit.machine
+                let named = two.name == "DRUMS 2" && two.out == app.routes[Mixer.routeDrums]
+                seq.setDrum(0, 0, 100)
+                kit.setSteps(4, "....x.......x...")
+                kit.setSteps(7, "x.x.")
+                let lane = seq.lane(for: two.index) ?? -1
+                mixer.transportReset = true
+                advance(beats: 0.5)
+                advance(beats: (4 - mixer.transport.truncatingRemainder(dividingBy: 4)) - 0.02)
+                let main = drums.hits[4], kicks = drums.hits[0], own = (eng.hits[4], eng.hits[7], eng.hits[0])
+                app.pads.setRunning(true)
+                advance(beats: 4)
+                let apart = drums.hits[4] == main && drums.hits[0] - kicks == 1 && eng.hits[4] - own.0 == 2 && eng.hits[7] - own.1 == 2 && eng.hits[0] == own.2
+                check("second drums play their own track", named && lane >= 0 && apart,
+                      "ad ve çıkış: \(named), ikinci kitte snare \(eng.hits[4] - own.0) (2) perc \(eng.hits[7] - own.1) (2) kick \(eng.hits[0] - own.2) (0), ilk davulda kick \(drums.hits[0] - kicks) (1) snare \(drums.hits[4] - main) (0)")
+                app.pads.setRunning(false)
+                // The pads: names, latch without REPEAT lets go, REPEAT strikes again and again.
+                pads.go(to: .instrument(two.index))
+                pads.latch = true; pads.setRepeat(on: false)
+                let labels = (0..<16).map { pads.label($0) } == DrumKit.names
+                var before = eng.hits[5]
+                pads.triggers[5].press(); advance(beats: 0.25); pads.triggers[5].release()
+                let once = eng.hits[5] - before == 1 && !pads.holding(5)
+                pads.latch = false
+                // A key of the keyboard two octaves up is a drum as well.
+                before = eng.hits[8]
+                two.synth.noteDown(key: 900, note: 36 + 8 + 32); advance(beats: 0.1); two.synth.noteUp(key: 900)
+                let anyKey = eng.hits[8] - before == 1
+                check("second drums on the pads", labels && once && anyKey, "adlar \(labels), LATCH tek vuruşta takılmadı \(once), her tuş bir davul \(anyKey)")
+                // Erasing one drum leaves the rest; undo brings it back.
+                func count(_ pad: Int) -> Int { seq.notes(ofLane: lane).filter { $0.note == DrumMachine.note(ofPad: pad) }.count }
+                seq.erase(notes: [DrumMachine.note(ofPad: 4)], instrument: two.index)
+                let erased = count(4) == 0 && count(7) == 2
+                seq.undo()
+                let undone = count(4) == 2 && count(7) == 2
+                kit.applyGroove(folder: 0, 0)
+                let groove = PadsModel.library[0].grooves[0].rows.allSatisfy { row in count(row.pad) == Array(row.steps).filter { $0 != "." }.count }
+                    && drums.step(0, 0, 0) == 100 && seq.notes(ofLane: lane).allSatisfy { $0.length == 1 }
+                check("second drums: erase, undo, groove", erased && undone && groove, "silindi \(erased), geri geldi \(undone), groove \(groove)")
+                // The record key writes what the pads play on this kit's track, one step long, and nothing on the drums.
+                kit.clear()
+                let mainBefore = (0..<16).map { p in (0..<64).map { drums.step(0, p, $0) } }
+                seq.recordPressed()
+                for _ in 0..<40 where !seq.recording { advance(beats: 0.25) }
+                let began = seq.recording
+                advance(beats: 1)
+                pads.triggers[6].press(); advance(beats: 0.9); pads.triggers[6].release()
+                advance(beats: 0.2)
+                let onTrack = seq.notes(ofLane: lane).map(\.note) == [DrumMachine.note(ofPad: 6)] && seq.notes(ofLane: lane).first?.length == 1
+                pads.stopAll()
+                let mainSame = (0..<16).map { p in (0..<64).map { drums.step(0, p, $0) } } == mainBefore
+                check("second drums are recorded on their own track", began && onTrack && mainSame, "kayıt başladı \(began), kendi izinde tek adım \(onTrack), ilk davul aynı \(mainSame)")
+                // Its kick is among the block's kicks, which DUCK follows; its snare is not.
+                eng.hit(4, velocity: 1); mixer.render(block, l, r, cueL: nil, cueR: nil)
+                let still = mixer.clock.kicks.0 < 0
+                eng.hit(0, velocity: 1); mixer.render(block, l, r, cueL: nil, cueR: nil)
+                check("second drums reach DUCK", still && mixer.clock.kicks.0 >= 0, "snare sayılmadı \(still), kick \(mixer.clock.kicks.0)")
+                // Kits are apart, the switch and VOLUME work.
+                let mainKit = pads.variants
+                kit.setKit(2); kit.off[4] = true; kit.level[7] = 0.5
+                let muted: Bool = { let b = eng.hits[4]; eng.hit(4, velocity: 1); advance(beats: 0.1); return eng.hits[4] == b }()
+                let apartKits = pads.variants == mainKit && kit.variants == DrumKit.kits[2].pads && kit.kitName == DrumKit.kits[2].name
+                func loud(_ volume: Float) -> Float {
+                    let l = allocFloats(512), r = allocFloats(512); defer { l.deallocate(); r.deallocate() }
+                    let m = DrumMachine(sr: 48000); var sum: Float = 0
+                    var note = UInt32(36) << 16 | UInt32(100) << 24
+                    m.render(l, r, 512, clock: BeatClock(), notes: &note, noteCount: 1, level: volume)
+                    for _ in 0..<8 { m.render(l, r, 512, clock: BeatClock(), level: volume); for k in 0..<512 { sum += abs(l[k]) } }
+                    return m.kicks.0 < 0 ? sum : -1
+                }
+                let full = loud(1), half = loud(0.5)
+                check("second drums: kit, switch and level", muted && apartKits && full > 1 && abs(half / full - 0.5) < 0.01, "kapalı davul sustu \(muted), kitler ayrı \(apartKits), ses \(full) → \(half)")
+                // What a session keeps of it, through the file's own form, on an instrument made anew.
+                let kept = app.sessionNow().instruments.first { $0.index == two.index }
+                let back = kept.flatMap { try? JSONDecoder().decode(SavedInstrument.self, from: JSONEncoder().encode($0)) }
+                let old = try? JSONDecoder().decode(SavedInstrument.self, from: Data(#"{"index":3,"name":"X","out":0,"waves":[0,0],"preset":0,"arp":[0,2,1],"octave":0}"#.utf8))
+                app.removeInstrument(two.index)
+                let gone = app.instrument(two.index) == nil && seq.lane(for: two.index) == nil && pads.noteKit == nil
+                let again = app.addInstrument(at: two.index, name: "DRUMS 2", kit: back?.kit != nil)
+                if let k = back?.kit { again?.kit?.restore(k) }
+                let whole = again?.kit?.variants == DrumKit.kits[2].pads && again?.kit?.off[4] == true && again?.kit?.level[7] == 0.5
+                check("second drums are kept with the session", gone && whole && old != nil && old?.kit == nil, "silindi \(gone), geri geldi \(whole), eski dosya okunur \(old != nil)")
+                app.removeInstrument(two.index)
+                // From a file: made by name, played, and gone when the file stops.
+                engine.run("const two = drums.more('DRUMS 9'); two.kit('Hard'); two.seq('kick*4', { cycle: 4 }); two.steps('hat', 'x...')", name: "davul2", onTheBar: false)
+                advance(beats: 4.1)
+                let nine = app.instruments.first { $0.name == "DRUMS 9" }, struck = nine?.kit?.machine.hits[0] ?? 0, hard = nine?.kit?.kitName
+                let wrote = nine.flatMap { seq.lane(for: $0.index) }.map { seq.notes(ofLane: $0).count } ?? 0
+                engine.stopAll()
+                check("second drums from a file", (4...5).contains(struck) && hard == "Hard" && wrote == 1, "\(struck) kick (4 ya da 5), kit \(hard ?? "-"), adım \(wrote)")
+                for i in app.instruments where i.name == "DRUMS 9" { app.removeInstrument(i.index) }
+                pads.go(to: .drums); pads.mode = was.0; pads.latch = was.1; pads.setRepeat(on: was.2)
             }
             // Tracks on their own patterns. The drums stay on A while a lane plays C; the lane goes to D at
             // the end of its own pattern while the drums go on; ALL's letters put every track on one;
@@ -2095,6 +2469,119 @@ enum SelfTest {
             }
             check("fx repeat repeats what was playing", energy > 100 && difference < energy * 0.02,
                   String(format: "enerji %.0f, bir dilim sonrasıyla fark %.1f", energy, difference))
+        }
+
+        // The later effects, each asked whether it does what it says. 120 bpm: a beat is half a second.
+        do {
+            let rate = Float(sr), beatLen = Int(sr / 2)
+            /// Runs one effect over a sound; `on` says when its key is down, in samples. Starts on beat 0.
+            func run(_ type: FXType, _ amount: Float, _ param: Float, _ seconds: Double, on: (Int) -> Bool = { _ in true }, _ sound: (Int) -> Float) -> (l: [Float], r: [Float]) {
+                let unit = FXUnit(sr: rate, defaults: [type, .filter, .filter])
+                unit.setAssigned(0, true); unit.slots[0].amount = amount; unit.slots[0].param = param
+                var clock = BeatClock(), outL: [Float] = [], outR: [Float] = []
+                clock.sr = rate; clock.bpm = 120; clock.beatsPerSample = 2 / sr
+                for b in 0..<Int(seconds * sr) / block {
+                    for i in 0..<block { l[i] = sound(b * block + i); r[i] = l[i] }
+                    unit.slots[0].on = on(b * block)
+                    clock.beat = Double(b * block) * clock.beatsPerSample
+                    unit.process(channel: 0, l, r, block, clock: clock)
+                    outL.append(contentsOf: UnsafeBufferPointer(start: l, count: block)); outR.append(contentsOf: UnsafeBufferPointer(start: r, count: block))
+                }
+                return (outL, outR)
+            }
+            /// How strong one pitch is in a stretch.
+            func tone(_ x: [Float], _ hz: Float, _ from: Int, _ count: Int) -> Float {
+                var a: Float = 0, b: Float = 0
+                for i in 0..<count where from + i < x.count {
+                    let w = 0.5 - 0.5 * cosf(2 * .pi * Float(i) / Float(count)), p = 2 * Float.pi * (hz * Float(i) / rate).truncatingRemainder(dividingBy: 1)
+                    a += x[from + i] * w * cosf(p); b += x[from + i] * w * sinf(p)
+                }
+                return 4 * sqrtf(a * a + b * b) / Float(count)
+            }
+            func rms(_ x: [Float], _ from: Int, _ count: Int) -> Float { sqrtf(x[from..<min(x.count, from + count)].reduce(0) { $0 + $1 * $1 } / Float(count)) }
+            func sine(_ hz: Float, _ i: Int) -> Float { 0.4 * sinf(2 * .pi * (hz * Float(i) / rate).truncatingRemainder(dividingBy: 1)) }
+            var hiss = Noise(); let white = (0..<Int(sr * 9)).map { _ in hiss.next() * 0.4 }
+
+            var changed: [String] = []
+            for type in FXType.allCases where type.rawValue >= FXType.wah.rawValue {
+                let out = run(type, 0, 0.5, 1.5) { white[$0] }.l
+                if (0..<out.count).contains(where: { abs(out[$0] - white[$0]) > 1e-4 }) { changed.append(type.name) }
+            }
+            check("fx new: AMOUNT at nothing leaves the sound alone", changed.isEmpty, changed.joined(separator: " "))
+            check("fx new: the menu has every effect once", FXType.groups.flatMap(\.1).sorted { $0.rawValue < $1.rawValue } == FXType.allCases, "\(FXType.allCases.count) efekt")
+
+            // Tuned to A: a knock sets A and E ringing and not the note beside them.
+            let ring = run(.strings, 1, 9.5 / 12, 2) { $0 < 60 ? 0.8 : 0 }.l
+            let a = tone(ring, 220, beatLen, beatLen), e = tone(ring, 329.63, beatLen, beatLen), off = tone(ring, 233.08, beatLen, beatLen)
+            check("fx strings: ring in their own key", a > off * 8 && e > off * 4 && a > 0.0005, String(format: "la %.4f, mi %.4f, la# %.5f", a, e, off))
+
+            let choir = run(.shimmer, 1, 0.7, 3) { $0 < beatLen ? sine(440, $0) : 0 }.l
+            let up1 = tone(choir, 880, beatLen * 2, beatLen * 2), beside = tone(choir, 780, beatLen * 2, beatLen * 2)
+            check("fx shimmer: the room answers an octave up", up1 > 0.002 && up1 > beside * 3, String(format: "880 Hz %.4f, yanında %.4f", up1, beside))
+
+            let stair = run(.climb, 0.8, 0.95, 2) { $0 < beatLen / 4 ? sine(300, $0) : 0 }.l, echo = beatLen * 3 / 4, piece = beatLen / 5
+            let first = (tone(stair, 600, echo + 1500, piece), tone(stair, 300, echo + 1500, piece)), second = (tone(stair, 1200, echo * 2 + 2500, piece), tone(stair, 600, echo * 2 + 2500, piece))
+            check("fx climb: every echo is a step higher", first.0 > first.1 * 3 && second.0 > second.1 * 3 && second.0 > 0.01, "ilk \(first), ikinci \(second)")
+
+            // The sound stops after the key goes down: what is held goes on, and is gone when it comes up.
+            let held = run(.freeze, 1, 0.5, 5, on: { $0 > beatLen * 4 && $0 < beatLen * 8 }) { $0 < beatLen * 4 + 2000 ? sine(330, $0) : 0 }.l
+            let hung = rms(held, beatLen * 6, beatLen), gone = rms(held, beatLen * 8 + 2000, beatLen)
+            check("fx freeze: hangs until let go", hung > 0.1 && hung < 0.5 && gone < 0.001, String(format: "asılı %.3f, bırakınca %.4f", hung, gone))
+
+            let stopping = run(.brake, 1, 0.6, 3, on: { $0 >= beatLen * 2 }) { sine(800, $0) }.l
+            let half = tone(stopping, 400, beatLen * 2 + beatLen / 2 - 600, 1200), still = rms(stopping, beatLen * 3 + 500, beatLen)
+            check("fx brake: sinks and stops", half > 0.12 && still < 0.001, String(format: "yarı yolda 400 Hz %.3f, durunca %.4f", half, still))
+
+            let back = run(.reverse, 1, 0.4, 3) { white[$0] }.l
+            let from = beatLen * 4, wrong = (200..<(beatLen - 200)).reduce(Float(0)) { max($0, abs(back[from + $1] - white[from - 1 - $1])) }
+            check("fx reverse: a slice runs backwards on the beat", wrong < 0.02, String(format: "en büyük fark %.4f", wrong))
+
+            // The same sound every four bars gives the same scatter every four bars.
+            let loop = beatLen * 16, seed = Array(white[0..<beatLen])
+            let thrown = run(.scatter, 0.8, 0.5, 17.5) { seed[($0 * 7 / 5 + $0 / beatLen * 977) % beatLen] * ($0 % (beatLen / 2) < beatLen / 4 ? 1 : 0.2) }.l
+            let some = run(.scatter, 0.2, 0.5, 8) { white[$0] }.l, many = run(.scatter, 1, 0.5, 8) { white[$0] }.l
+            func moved(_ x: [Float]) -> Int { (8..<60).filter { k in let i = k * beatLen / 4 + beatLen / 8; return (i..<(i + 40)).contains { abs(x[$0] - white[$0]) > 0.01 } }.count }
+            check("fx scatter: AMOUNT is how many steps are thrown", moved(some) > 2 && moved(some) < 22 && moved(many) > 40 && thrown.count > loop && thrown.allSatisfy { abs($0) < 0.9 }, "az \(moved(some)), çok \(moved(many)) / 52")
+
+            func bright(_ x: [Float], _ from: Int, _ count: Int) -> Float { var d: Float = 0; for i in from..<(from + count) { d += (x[i + 1] - x[i]) * (x[i + 1] - x[i]) }; return sqrtf(d / Float(count)) / max(rms(x, from, count), 1e-6) }
+            let loud = run(.wah, 1, 0.5, 2) { white[$0] * ($0 < beatLen * 2 ? 0.08 : 1.6) }.l
+            check("fx wah: opens with the playing", bright(loud, beatLen * 3, 8000) > bright(loud, beatLen, 8000) * 1.7, "\(bright(loud, beatLen, 8000)) → \(bright(loud, beatLen * 3, 8000))")
+            let swing = run(.wobble, 1, 0.5, 3) { white[$0] }.l
+            check("fx wobble: opens and closes with the beat", bright(swing, beatLen * 4 + beatLen / 2 - 1000, 2000) > bright(swing, beatLen * 4 - 1000, 2000) * 3, "")
+            let speech = run(.talk, 1, 0.5, 8) { white[$0] }.l
+            /// Which of two of a mouth's resonances is the stronger: high for "e" and "i", low for "o" and "u".
+            func mouth(_ from: Int) -> Float {
+                var low = SVF(), high = SVF(), a: Float = 0, b: Float = 0
+                low.set(750, q: 5, sr: rate); high.set(1850, q: 5, sr: rate)
+                for i in from..<(from + 8000) { let x = low.bandpass(speech[i]), y = high.bandpass(speech[i]); a += x * x; b += y * y }
+                return sqrtf(b / max(a, 1e-9))
+            }
+            let mouths = (0..<15).map { mouth($0 * beatLen + beatLen / 2) }
+            check("fx talk: the vowels change", (mouths.max() ?? 0) > (mouths.min() ?? 1) * 4, "\(mouths.min() ?? 0)...\(mouths.max() ?? 0)")
+
+            // A plucked A of a quarter second: once it is damped the strings go on, well below it but heard.
+            func pluck(_ i: Int) -> Float { i < beatLen / 2 ? (sine(220, i) + sine(440, i) * 0.5 + sine(660, i) * 0.3) * expf(-Float(i) / rate * 4) : 0 }
+            let sitar = run(.strings, 0.7, 9.5 / 12, 2, pluck).l
+            let ringing = 20 * log10f(max(1e-6, rms(sitar, beatLen, beatLen / 2) / 0.2))
+            check("fx strings: a plucked note is heard ringing on", ringing > -26 && ringing < -4, String(format: "notadan %.1f dB", ringing))
+
+            let walk = run(.orbit, 1, 0.5, 2.5) { white[$0] }
+            func side(_ at: Double) -> Float { let i = Int(at * Double(beatLen)) - 2000; return rms(walk.r, i, 4000) / rms(walk.l, i, 4000) }
+            check("fx orbit: goes round", side(1) > 1.8 && side(3) < 0.55 && abs(side(4) - 1) < 0.2, "sağ \(side(1)), sol \(side(3)), ön \(side(4))")
+
+            let quiet = run(.tape, 1, 1, 1) { _ in 0 }.l, worn = run(.tape, 1, 1, 3) { white[$0] }.l
+            check("fx tape: dull, and silent when nothing plays", rms(quiet, 0, quiet.count) < 1e-5 && bright(worn, 20_000, 20_000) < bright(white, 20_000, 20_000) * 0.6, "")
+
+            // None of them may cost much: a second of sound on one channel.
+            var slowest = ("", 0.0)
+            for type in FXType.allCases { let t = CACurrentMediaTime(); _ = run(type, 0.8, 0.6, 1) { white[$0] }; let d = CACurrentMediaTime() - t; if d > slowest.1 { slowest = (type.name, d) } }
+            // `swift test` runs code that is not optimized, a hundred times slower than what is played on.
+            #if DEBUG
+            let most = 2.0
+            #else
+            let most = 0.12
+            #endif
+            check("fx: none is heavy", slowest.1 < most, String(format: "en ağırı %@: 1 sn ses %.1f ms", slowest.0, slowest.1 * 1000))
         }
 
         // Audio Unit plug-ins, tried with two that come with macOS: a delay as an insert echoes a burst

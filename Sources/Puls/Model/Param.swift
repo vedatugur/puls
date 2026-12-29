@@ -83,6 +83,7 @@ final class Param: Identifiable {
         let old = value
         value = c
         apply(c)
+        if TakeModel.listening, !quiet { AppModel.shared.takes.moved(self) }
         if !quiet { VisualBus.shared.touch(id: id, frame: frame, hue: Float(zone.hue), delta: abs(c - old), value: c) }
     }
 
@@ -120,11 +121,17 @@ final class Trigger: Identifiable {
     }
 
     func press() {
+        let inside = TakeModel.listening && AppModel.shared.takes.will(self, down: true)
         down()
+        if TakeModel.listening { AppModel.shared.takes.did(inside) }
         VisualBus.shared.hit(frame: frame, hue: Float(zone.hue), strength: 1)
     }
 
-    func release() { up() }
+    func release() {
+        let inside = TakeModel.listening && AppModel.shared.takes.will(self, down: false)
+        up()
+        if TakeModel.listening { AppModel.shared.takes.did(inside) }
+    }
 }
 
 /// Every control by id, so MIDI mappings, shortcuts and the saved session can find them.

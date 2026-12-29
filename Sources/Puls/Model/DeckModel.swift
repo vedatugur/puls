@@ -254,6 +254,16 @@ final class DeckModel {
 
     // MARK: Transport
 
+    /// Puts the needle somewhere, playing or not: how a take finds the deck.
+    func put(at position: Double, playing on: Bool) {
+        guard loaded else { return }
+        deck.playing = false
+        deck.seek(max(0, position))
+        deck.playing = on
+        cuePreview = false
+        playing = on
+    }
+
     func togglePlay() {
         guard loaded else { return }
         if deck.playing {

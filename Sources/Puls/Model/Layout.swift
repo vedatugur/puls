@@ -74,7 +74,7 @@ struct Block: Hashable, Codable {
         case .fxLeft, .fxRight: CGSize(width: 500, height: 100)
         case .mixer: CGSize(width: 400, height: 470)
         // The main synth block is the whole panel; an instrument's own block is a small card.
-        case .synth: n > 0 ? CGSize(width: 270, height: 132) : CGSize(width: 540, height: 330)
+        case .synth: n > 0 ? (AppModel.shared.instrument(n)?.kit != nil ? CGSize(width: 300, height: 230) : CGSize(width: 270, height: 132)) : CGSize(width: 540, height: 330)
         case .pads: CGSize(width: 250, height: 320)
         case .input: CGSize(width: 190, height: 320)
         case .tabs: CGSize(width: 420, height: 320)

@@ -259,6 +259,9 @@ final class PluginsModel {
         app.saveSoon()
     }
 
+    /// The plug-in in a place, for a performance that keeps its settings.
+    func unit(_ id: String) -> PluginUnit? { units[id] }
+
     func openWindow(_ id: String) { units[id]?.openWindow() }
 
     /// The sound card changed its rate: every plug-in is set up again for the new one.

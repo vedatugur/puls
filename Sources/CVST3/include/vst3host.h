@@ -41,6 +41,9 @@ int vst3_param_count(vst3_plugin *plugin);
 int vst3_param_info(vst3_plugin *plugin, int index, unsigned int *id, char *name, int name_size);
 double vst3_param_get(vst3_plugin *plugin, unsigned int id);
 void vst3_param_set(vst3_plugin *plugin, unsigned int id, double value);
+/// Called for every knob turned in the plug-in's own panel, on the thread it was turned on. Null ends it.
+typedef void (*vst3_edited)(void *context, unsigned int id, double value);
+void vst3_watch(vst3_plugin *plugin, void *context, vst3_edited told);
 /// The value as the plug-in words it ("-6.0 dB").
 void vst3_param_text(vst3_plugin *plugin, unsigned int id, char *text, int text_size);
 

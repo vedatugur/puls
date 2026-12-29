@@ -542,7 +542,7 @@ final class PadsModel {
         }
         drumTriggers = (0..<DrumMachine.padCount).map { i in
             Trigger("drum.\(i + 1)", DrumKit.names[i], .pads, down: { [unowned self] in
-                if self.app.seq.erasing { self.selected = i; self.app.seq.erase(drum: i); return }
+                if self.app.midi.recordKeyErases { self.selected = i; self.app.seq.erase(drum: i); return }
                 self.strike(i, velocity: self.drumTriggers[i].velocity); self.drumTriggers[i].velocity = 1 },
                     up: { [unowned self] in self.drums.held[i] = 0 })
         }
@@ -697,7 +697,7 @@ final class PadsModel {
     private func press(_ physical: Int) {
         let velocity = triggers[physical].velocity
         let (face, pad) = part(physical)
-        if app.seq.erasing {
+        if app.midi.recordKeyErases {
             // The REC key is held: the pad takes its sound out of the pattern and stays silent.
             if face == .drum { selected = pad; app.seq.erase(drum: pad) }
             if face == .notes {

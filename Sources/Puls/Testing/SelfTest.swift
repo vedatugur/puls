@@ -409,7 +409,10 @@ enum SelfTest {
         midi.sendOut = nil
         midi.setBindings(bindings)
         // The REC key held empties the pattern of what the pads play, and PLAY held brings it back, from a standstill too.
+        // The light script goes on saying it is there, as on the device: on a slow Mac this takes longer than one word lasts.
+        func there() { midi.handle(status: 0xBF, d1: 127, d2: 0) }
         func holdKey(_ number: Int, _ seconds: Double) {
+            there()
             midi.handle(status: 0xB0, d1: number, d2: 127); wait(seconds)
             midi.handle(status: 0xB0, d1: number, d2: 0); wait(0.05)
         }
@@ -427,6 +430,7 @@ enum SelfTest {
         let laneOnly = seq.notes(ofLane: lane).isEmpty && hits(0) == [0, 8] && seq.running && !seq.recording
         // A pad struck while the key is held loses its own sound only, on either bank, and says nothing.
         func holdAnd(_ note: Int) {
+            there()
             midi.handle(status: 0xB0, d1: 29, d2: 127); wait(0.55)
             midi.handle(status: 0x99, d1: note, d2: 100); wait(0.05); midi.handle(status: 0x89, d1: note, d2: 0); wait(0.3)
             midi.handle(status: 0xB0, d1: 29, d2: 0); wait(0.05)
@@ -442,9 +446,16 @@ enum SelfTest {
         pads.go(to: .instrument(0)); seq.selectLane(lane); pads.go(to: .instrument(0))
         let low = pads.note(of: 0), high = pads.note(of: 5)
         _ = seq.addNote(note: low, step: 0, length: 2); _ = seq.addNote(note: high, step: 4, length: 2)
-        holdAnd(36); let oneNote = seq.notes(ofLane: lane).map(\.note) == [high]
+        holdAnd(36); let left = seq.notes(ofLane: lane).map(\.note), oneNote = left == [high]
+        // The same while the Mac is too busy for the hold's timer to come: the pad is struck before it has run.
+        _ = seq.addNote(note: low, step: 0, length: 2)
+        there(); midi.handle(status: 0xB0, d1: 29, d2: 127); wait(0.02); Thread.sleep(forTimeInterval: 0.5)
+        pads.triggers[0].press(); pads.triggers[0].release(); wait(0.3)
+        midi.handle(status: 0xB0, d1: 29, d2: 0); wait(0.05)
+        let late = seq.notes(ofLane: lane).map(\.note)
+        check("device: REC held on a busy Mac", late == [high] && !seq.erasing, "left \(late) of \(low), \(high)")
         seq.clearLane(lane)
-        check("device: REC held and a pad", one3 && one4 && both && oneNote, "one drum \(one3), on the second bank \(one4), brought back \(both), one note \(oneNote)")
+        check("device: REC held and a pad", one3 && one4 && both && oneNote, "one drum \(one3), on the second bank \(one4), brought back \(both), one note \(oneNote): left \(left) of \(low), \(high), scale \(pads.noteScale), pads \(pads.mode) on \(pads.noteTarget)")
         pads.stopAll(); pads.go(to: .loops); holdKey(29, 0.85)
         let safe = hits(0) == [0, 8]
         pads.stopAll(); pads.go(to: .drums); holdKey(29, 0.1)

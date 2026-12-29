@@ -376,6 +376,7 @@ final class MIDIManager {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.45, execute: held)
             return
         }
+        settleRecordHold()
         recordHold?.cancel(); recordHold = nil
         if recordWasHeld { recordWasHeld = false; AppModel.shared.seq.eraseEnds(all: after >= 0.7); return }
         if tellsLetGo { return }
@@ -384,6 +385,16 @@ final class MIDIManager {
         recordKeyShort = false
         t.press()
     }
+
+    /// On a busy Mac the timer of a hold can come late. The time the key has been down decides, not the timer.
+    private func settleRecordHold() {
+        guard let held = recordHold, CACurrentMediaTime() - recordKeyAt >= 0.45 else { return }
+        held.perform()
+        held.cancel()       // its timer has nothing left to do
+    }
+
+    /// Whether a pad struck now takes its sound out of the pattern: the REC key is held.
+    var recordKeyErases: Bool { settleRecordHold(); return AppModel.shared.seq.erasing }
 
     // MARK: The feel of the pads
 

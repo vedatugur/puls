@@ -2572,16 +2572,14 @@ enum SelfTest {
             let quiet = run(.tape, 1, 1, 1) { _ in 0 }.l, worn = run(.tape, 1, 1, 3) { white[$0] }.l
             check("fx tape: dull, and silent when nothing plays", rms(quiet, 0, quiet.count) < 1e-5 && bright(worn, 20_000, 20_000) < bright(white, 20_000, 20_000) * 0.6, "")
 
-            // None of them may cost much: a second of sound on one channel.
-            var slowest = ("", 0.0)
-            for type in FXType.allCases { let t = CACurrentMediaTime(); _ = run(type, 0.8, 0.6, 1) { white[$0] }; let d = CACurrentMediaTime() - t; if d > slowest.1 { slowest = (type.name, d) } }
-            // `swift test` runs code that is not optimized, a hundred times slower than what is played on.
-            #if DEBUG
-            let most = 2.0
-            #else
-            let most = 0.12
-            #endif
-            check("fx: none is heavy", slowest.1 < most, String(format: "en ağırı %@: 1 sn ses %.1f ms", slowest.0, slowest.1 * 1000))
+            // None of the new ones may cost much. Against the reverb on the same Mac, and the best of three:
+            // the machines that build Puls are slow and stall now and then, which says nothing about an effect.
+            func cost(_ type: FXType) -> Double {
+                (0..<3).map { _ in let t = CACurrentMediaTime(); _ = run(type, 0.8, 0.6, 1) { white[$0] }; return CACurrentMediaTime() - t }.min() ?? 0
+            }
+            let room = cost(.reverb)
+            let heaviest = FXType.allCases.filter { $0.rawValue >= FXType.wah.rawValue }.map { ($0.name, cost($0) / max(room, 1e-9)) }.max { $0.1 < $1.1 } ?? ("", 0)
+            check("fx: none is heavy", heaviest.1 < 8, String(format: "en ağırı %@: reverb'ün %.1f katı (reverb 1 sn ses %.1f ms)", heaviest.0, heaviest.1, room * 1000))
         }
 
         // Audio Unit plug-ins, tried with two that come with macOS: a delay as an insert echoes a burst

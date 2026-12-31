@@ -156,7 +156,7 @@ final class Keys {
 
     /// Turns the knob or fader at a point of the window by a scroll; answers which one it was.
     @discardableResult
-    static func turn(at point: CGPoint, dx: CGFloat, dy: CGFloat, precise: Bool, natural: Bool, fine: Bool) -> Param? {
+    static func turn(at point: CGPoint, dx: CGFloat, dy: CGFloat, precise: Bool, natural: Bool, fine: Bool, coasting: Bool = false) -> Param? {
         var found: Param?
         for p in Registry.shared.params.values where p.frame.width > 0 && p.frame.insetBy(dx: -2, dy: -2).contains(point) {
             if found == nil || p.frame.width * p.frame.height < found!.frame.width * found!.frame.height { found = p }
@@ -166,11 +166,29 @@ final class Keys {
         var d = wide ? dx : dy
         // Fingers (or the wheel) going up or to the right always mean more, whatever the system's scroll direction.
         if wide { d = natural ? d : -d } else { d = natural ? -d : d }
+        if p === AppModel.shared.crossfader, precise { crossfade(p, by: d * (fine ? 0.25 : 1), coasting: coasting); return p }
         let step = precise ? d / 320 : d * 0.03
         p.handAt = CACurrentMediaTime()
         p.set(p.value + Float(step * (fine ? 0.2 : 1)))
         return p
     }
+
+    /// Two fingers on the crossfader. It moves about as far as they do, and further when they are quick, so that a slow
+    /// blend is slow and a cut is still one flick; it does not run on when they let go; and it stops in the middle.
+    private static func crossfade(_ p: Param, by d: CGFloat, coasting: Bool) {
+        guard !coasting, d != 0 else { return }
+        p.handAt = CACurrentMediaTime()
+        if p.value == 0.5 {
+            leaving = leaving * d < 0 ? d : leaving + d
+            guard abs(leaving) > 12 else { return }
+        }
+        leaving = 0
+        let quick = 1 + 2 * min(1, max(0, (abs(d) - 6) / 24))
+        let to = p.value + Float(d / 1000 * quick)
+        p.set((p.value - 0.5) * (to - 0.5) < 0 ? 0.5 : to)
+    }
+    /// How far the fingers have pulled at the crossfader's middle.
+    private static var leaving: CGFloat = 0
 
     private var scrollMonitor: Any?
     private var scrolled: CGFloat = 0
@@ -214,7 +232,7 @@ final class Keys {
         }
         let fine = e.modifierFlags.contains(.shift)
         guard Keys.turn(at: point, dx: e.scrollingDeltaX, dy: e.scrollingDeltaY, precise: e.hasPreciseScrollingDeltas,
-                        natural: e.isDirectionInvertedFromDevice, fine: fine) != nil else { return false }
+                        natural: e.isDirectionInvertedFromDevice, fine: fine, coasting: !e.momentumPhase.isEmpty) != nil else { return false }
         AppModel.shared.saveSoon()
         return true
     }
@@ -432,6 +450,7 @@ struct TopBar: View {
                     Button("New keypad (sixteen pads that play an instrument)") { app.addKeypad(show: true) }.disabled(app.keypads.count >= AppModel.maxKeypads)
                     if !app.keypads.isEmpty { Button("Remove keypad \(app.keypads.count)") { app.removeLastKeypad() } }
                     Divider()
+                    Button("   Pad map: what every knob, pad and key of the SMC-PAD does") { PadMapWindow.shared.open() }
                     Button((app.midi.learning ? "✓ " : "   ") + "MIDI learn: give a control to your device") {
                         app.midi.learning.toggle()
                         if app.midi.learning { app.tab = .midi }

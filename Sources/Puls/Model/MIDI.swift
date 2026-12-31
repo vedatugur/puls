@@ -282,7 +282,12 @@ final class MIDIManager {
     /// on screen, or the knob may turn another one since. The knob's two ends are the control's ends.
     private func steady(_ b: MIDIBinding, _ p: Param, _ value: Int) {
         let before = lastValue.updateValue(value, forKey: b.id)
-        if value == 0 { p.set(0) } else if value == 127 { p.set(1) } else if let before { p.relative(value - before) }
+        if value == 0 { p.set(0) } else if value == 127 { p.set(1) } else if let before {
+            // The channel's filter stops at its middle on the way across, so that it is easy to switch off.
+            let was = p.value
+            p.relative(value - before)
+            if b.target == PadsModel.channelFilter, (was - 0.5) * (p.value - 0.5) < 0 { p.set(0.5) }
+        }
     }
 
     // MARK: Lights
@@ -469,8 +474,8 @@ final class MIDIManager {
         // NOTE REPEAT sends something only with the light script on the device.
         list.append(MIDIBinding(kind: .cc, channel: 0, number: 24, target: "pad.act"))
         // The left hand's knobs: the sound of what the pads play, its rhythm, and the walk over the screen (on both banks).
-        let knobs = ["step.speed", "hand.2", "hand.3", "hand.4", "hand.1", "hand.rate", "walk.x", "walk.y"]
-            + ["hand.level", "level.1", "hand.attack", "hand.lfo", "step.arp", "step.gate", "walk.x", "walk.y"]
+        let knobs = ["step.speed", "hand.3", PadsModel.channelFilter, "hand.4", "hand.1", "hand.2", "walk.x", "walk.y"]
+            + ["hand.level", "hand.rate", "hand.attack", "hand.lfo", "step.arp", "step.gate", "walk.x", "walk.y"]
         for (i, knob) in knobs.enumerated() { list.append(MIDIBinding(kind: .cc, channel: 0, number: 30 + i, target: knob, mode: .steady)) }
         return list
     }()
@@ -482,6 +487,23 @@ final class MIDIManager {
             setBindings(bindings.filter { !($0.kind == .cc && $0.channel == 0 && (38...45).contains($0.number)) })
             setUpSMCPad()
             Log.write("midi  the SMC-PAD setup is the new one")
+        }
+        // Before knob 6 was the channel's filter it was the LFO rate, which took the place of the drums' level.
+        func at(_ number: Int, _ target: String) -> Int? {
+            bindings.firstIndex { $0.kind == .cc && $0.channel == 0 && $0.number == number && $0.target == target }
+        }
+        if let six = at(35, "hand.rate"), let second = at(39, "level.1") {
+            var new = bindings
+            new[six].target = PadsModel.channelFilter; new[second].target = "hand.rate"
+            setBindings(new)
+            Log.write("midi  knob 6 is the channel's filter, the LFO rate is on the second bank")
+        }
+        // Before resonance stood beside cutoff, it was knob 2, the envelope knob 3 and the channel's filter knob 6.
+        if let two = at(31, "hand.2"), let three = at(32, "hand.3"), let six = at(35, PadsModel.channelFilter) {
+            var new = bindings
+            new[two].target = "hand.3"; new[three].target = PadsModel.channelFilter; new[six].target = "hand.2"
+            setBindings(new)
+            Log.write("midi  knobs 5 and 6 are cutoff and resonance, knob 3 is the channel's filter")
         }
     }
 
@@ -496,6 +518,7 @@ final class MIDIManager {
 
     private func fire(_ b: MIDIBinding, value: Int, noteOn: Bool, noteOff: Bool) {
         lastMessage = b.source
+        if PadMapWindow.isOpen { PadMapModel.shared.heard(b, down: b.kind == .note ? noteOn : value > 0) }
         if PadsModel.steps[b.target] != nil {
             // An endless knob stands still at 0 or 127 and goes on sending it: that is a notch too.
             let before = lastValue.updateValue(value, forKey: b.id)

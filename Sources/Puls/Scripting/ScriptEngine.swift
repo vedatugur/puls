@@ -577,7 +577,7 @@ final class ScriptEngine {
         "filter": .filter, "delay": .delay, "reverb": .reverb, "flanger": .flanger, "phaser": .phaser,
         "chorus": .chorus, "gater": .gater, "crush": .crush, "repeat": .beatRepeat, "beatrepeat": .beatRepeat, "drive": .drive, "pitch": .pitch,
         "eq": .eq, "compressor": .compressor, "comp": .compressor, "limiter": .limiter, "limit": .limiter, "duck": .duck,
-        "wah": .wah, "talk": .talk, "wobble": .wobble, "strings": .strings, "shimmer": .shimmer, "climb": .climb, "freeze": .freeze,
+        "wah": .wah, "talk": .talk, "vowel": .vowel, "wobble": .wobble, "strings": .strings, "shimmer": .shimmer, "climb": .climb, "freeze": .freeze,
         "brake": .brake, "reverse": .reverse, "scatter": .scatter, "tape": .tape, "orbit": .orbit,
     ]
 
@@ -744,7 +744,7 @@ enum ScriptPrelude {
       __patterns[name] = { pat, cycle, emit, until: Math.ceil(Math.max(0, __now) / cycle - 1e-9) * cycle };
     }
 
-    const __waves = { saw: 0, sqr: 1, square: 1, tri: 2, sin: 3, sine: 3 };
+    const __waves = { saw: 0, sqr: 1, square: 1, tri: 2, sin: 3, sine: 3, wt: 4, table: 4 };
     const __rates = { '1/4': 0, '1/8': 1, '1/16': 2, '1/32': 3, '1/2': 4, '1/1': 5 };
     const __modes = { up: 0, down: 1, updown: 2, random: 3 };
     /// What a file can do with an instrument. `synth` is the first one; inst('BASS') is one by name

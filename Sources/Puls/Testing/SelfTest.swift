@@ -40,15 +40,61 @@ enum SelfTest {
 
         // Cutoff and LFO rate go to whichever synth the pads are on.
         let rateKnob = synth.knobs["lfoRate"]!, cutoff = synth.knobs["cutoff"]!, was = (rateKnob.value, cutoff.value)
-        knob(35, [60]); knob(34, [60])     // where the knobs stand
+        knob(39, [60]); knob(34, [60])     // where the knobs stand
         rateKnob.set(0.5); cutoff.set(0.5)
-        knob(35, [70]); knob(34, [70])
+        knob(39, [70]); knob(34, [70])
         let sound = rateKnob.value > 0.55 && cutoff.value > 0.55 && app.instruments.allSatisfy { i in
             pads.go(to: .instrument(i.index))
             return pads.param(ofKnob: "hand.rate") === i.synth.knobs["lfoRate"] && pads.param(ofKnob: "hand.1") === i.synth.knobs["cutoff"]
         }
         pads.go(to: .instrument(0))
+        // Knob 3 is the filter of the channel, whatever the pads play, and it stops in the middle on the way across.
+        midi.setBindings(midi.bindings.map { b in
+            var b = b
+            if b.number == 31, b.kind == .cc { b.target = "hand.2" } else if b.number == 32, b.kind == .cc { b.target = "hand.3" } else if b.number == 35, b.kind == .cc { b.target = "hand.rate" } else if b.number == 39, b.kind == .cc { b.target = "level.1" }
+            return b
+        })
+        midi.renewSMCPad()
+        midi.renewSMCPad()   // a second start changes nothing
+        let moved = midi.bindings.contains { $0.number == 32 && $0.target == PadsModel.channelFilter } && midi.bindings.contains { $0.number == 31 && $0.target == "hand.3" } && midi.bindings.contains { $0.number == 34 && $0.target == "hand.1" }
+            && midi.bindings.contains { $0.number == 35 && $0.target == "hand.2" } && midi.bindings.contains { $0.number == 39 && $0.target == "hand.rate" }
+        let kept = app.strips.map(\.filter.value)
+        func filters(_ target: PadsModel.Target, _ out: Int) -> Bool {
+            pads.go(to: target)
+            app.strips.forEach { $0.filter.set(0.5) }
+            knob(32, [60]); app.strips.forEach { $0.filter.set(0.5) }; knob(32, [70])
+            return app.strips.allSatisfy { ($0.filter.value > 0.55) == ($0.index == out) }
+        }
+        let channels = filters(.drums, app.routes[Mixer.routeDrums]) && app.instruments.allSatisfy { filters(.instrument($0.index), $0.out) }
+            && app.inputs.allSatisfy { filters(.input($0.index), $0.out) }
+        pads.go(to: .drums); pads.go(to: .instrument(0)); pads.go(to: .loops)
+        let stays = pads.param(ofKnob: PadsModel.channelFilter) === app.strip(at: app.instruments[0].out)?.filter
+        pads.go(to: .instrument(0))
+        let mine3 = app.strip(at: app.instruments[0].out)!.filter
+        mine3.set(0.53); knob(32, [70]); mine3.set(0.53); knob(32, [60]); let middle = mine3.value == 0.5
+        knob(32, [50]); let onward = mine3.value < 0.45
+        for (s, v) in zip(app.strips, kept) { s.filter.set(v); s.filter.handAt = 0 }
+        pads.go(to: .drums)
+        let kitOut = app.strip(at: app.routes[Mixer.routeDrums])!
+        let column = pads.param(ofKnob: "hand.3") === kitOut.lo && pads.param(ofKnob: "hand.4") === kitOut.mid
+            && pads.param(ofKnob: "hand.2") === kitOut.hi && pads.param(ofKnob: "hand.1") === kitOut.fader
+        pads.go(to: .instrument(0))
+        check("pads: on the drums low, mid and high stand in a column", column, "LOW, MID, HIGH, LEVEL: \(column)")
+        check("pads: knob 3 filters the channel", moved && channels && stays && middle && onward,
+              "eski kurulum: \(moved), her kaynak kendi kanalı: \(channels), LOOPS'ta kalır: \(stays), ortada durur: \(middle), sonra geçer: \(onward)")
         rateKnob.set(was.0); cutoff.set(was.1); rateKnob.handAt = 0; cutoff.handAt = 0
+
+        // Two fingers on the crossfader: slow is fine, quick goes further, letting go stops it, and the middle holds.
+        let cross = app.crossfader, had = (cross.value, cross.frame)
+        cross.frame = CGRect(x: 60000, y: 60000, width: 300, height: 26)
+        func pull(_ d: CGFloat, _ times: Int, coasting: Bool = false) { for _ in 0..<times { Keys.turn(at: CGPoint(x: 60100, y: 60010), dx: d, dy: 0, precise: true, natural: true, fine: false, coasting: coasting) } }
+        cross.set(0.2); pull(2, 50); let calm = abs(cross.value - 0.3) < 0.002
+        pull(20, 5, coasting: true); let quietly = abs(cross.value - 0.3) < 0.002
+        pull(30, 3); let centre = cross.value == 0.5
+        pull(5, 2); let holds = cross.value == 0.5
+        pull(30, 7); let across = cross.value == 1
+        cross.set(had.0); cross.frame = had.1; cross.handAt = 0
+        check("crossfader under two fingers", calm && quietly && centre && holds && across, "yavaş \(calm), bırakınca durur \(quietly), ortada durur \(centre), \(holds), hızlı geçer \(across)")
 
         // Three buttons in a row, a knob under the middle one.
         let ids = (0..<4).map { _ in UUID() }
@@ -94,6 +140,64 @@ enum SelfTest {
               "renewed: \(renewed), own setup left: \(left), speed: \(faster)/\(end)/\(slow), gate: \(longer), cutoff and rate: \(sound), arp: \(arpSpeed)/\(way), next: \(next), press: \(press), knob: \(held)/\(turned)/\(letGo), away: \(gone), key: \(rep)/\(arpOn)")
     }
 
+    /// The SMC-PAD's map says what the device does. The names below are the layout as agreed with the player: when this
+    /// check fails because the layout was changed on purpose, change them here, and with them the README's table of the
+    /// SMC-PAD and the player's own map page (build/pad-haritasi/index.html), which are written by hand.
+    private static func padMap() {
+        let app = AppModel.shared, midi = app.midi, pads = app.pads, map = PadMapModel.shared
+        let before = midi.bindings, target = pads.target
+        midi.setUpSMCPad()
+        let ends = ["CONTROL", "BLOCK"], second = ["LEVEL", "LFO RATE", "ATTACK", "LFO→CUT", "ARP WAY", "GATE"] + ends
+        let agreed: [(PadsModel.Target, [String], [String])] = [
+            (.drums, ["REPEAT", "LOW", "FILTER", "MID", "LEVEL", "HIGH"] + ends, ["LEVEL", "–", "–", "–", "ARP WAY", "GATE"] + ends),
+            (.instrument(0), ["REPEAT", "ENV", "FILTER", "RELEASE", "CUTOFF", "RESO"] + ends, second),
+            (.input(0), ["LOOP", "COMP", "FILTER", "DRIVE", "TONE", "TRIM"] + ends, ["LEVEL", "GATE", "–", "–", "ARP WAY", "GATE"] + ends),
+            (.instrument(0), ["REPEAT", "ENV", "FILTER", "RELEASE", "CUTOFF", "RESO"] + ends, second),
+            (.loops, ["REPEAT", "ENV", "FILTER", "RELEASE", "CUTOFF", "RESO"] + ends, second),
+            (.fx, ["REPEAT", "FX 3", "FILTER", "FX 4", "FX 1", "FX 2"] + ends, second),
+        ]
+        var wrong: [String] = [], still: [String] = []
+        for (t, one, two) in agreed {
+            pads.go(to: t)
+            for (bank, names) in [one, two].enumerated() {
+                let said = (0..<8).map { PadMapModel.knob($0, bank: bank, app: app) }
+                if said.map(\.name) != names { wrong.append("\(pads.name(of: t)) \(bank + 1): \(said.map(\.name))") }
+                // And the device does what the map says: turning the knob moves that very control.
+                for (i, k) in said.enumerated() {
+                    guard let p = k.param else { continue }
+                    let was = p.value
+                    p.set(0.6); midi.handle(status: 0xB0, d1: 30 + bank * 8 + i, d2: 60); RunLoop.main.run(until: Date().addingTimeInterval(0.004))
+                    p.set(0.6); midi.handle(status: 0xB0, d1: 30 + bank * 8 + i, d2: 80); RunLoop.main.run(until: Date().addingTimeInterval(0.004))
+                    if p.value < 0.65 { still.append("\(pads.name(of: t)) \(bank + 1).\(i + 1) \(k.name)") }
+                    p.set(was); p.handAt = 0
+                }
+            }
+        }
+        check("pad map: the knobs' names are the agreed ones", wrong.isEmpty, wrong.isEmpty ? "" : "\(wrong). Changed on purpose? Then change this list, the README's SMC-PAD table and the web map too")
+        check("pad map: each knob turns what the map says", still.isEmpty, "\(still)")
+        // Every connection has its place on the drawing, once, and every place that sends something is connected.
+        let places = MIDIManager.smcPad.compactMap { b in PadMapModel.control(b.kind, b.channel, b.number).map { "\($0.control) \($0.bank)" } }
+        let keys = ["<": "pad.prevKey", ">": "pad.nextKey", "▶": "seq.play", "❚❚": "seq.stop", "●": "seq.rec", "NOTE REPEAT": "pad.act"]
+        let named = PadMapModel.keys.filter { $0.cc != nil }.allSatisfy { k in MIDIManager.smcPad.contains { $0.kind == .cc && $0.number == k.cc && $0.target == keys[k.name] } }
+        check("pad map: every connection is drawn", places.count == MIDIManager.smcPad.count && Set(places).count == places.count && places.count == 32 + 16 + 6 && named,
+              "\(places.count) of \(MIDIManager.smcPad.count), keys \(named)")
+        // Taught otherwise by hand, the map follows.
+        pads.go(to: .drums)
+        midi.setBindings(midi.bindings.map { b in var b = b; if b.kind == .cc, b.number == 34 { b.target = "master.volume" }; return b })
+        let other = PadMapModel.knob(4, bank: 0, app: app).param === Registry.shared.params["master.volume"]
+        midi.setUpSMCPad()
+        // A step goes on when its control is touched, a knob's many numbers are one touch, and the banks follow the hand.
+        func touch(_ kind: MIDIBinding.Kind, _ number: Int) { map.heard(MIDIBinding(kind: kind, channel: kind == .note ? 9 : 0, number: number, target: ""), down: true) }
+        map.begin(4); touch(.cc, 27); let waits = map.step == 0
+        touch(.cc, 24); let on = map.step == 1
+        for _ in 0..<9 { touch(.cc, 30) }; let once = map.step == 2
+        touch(.note, 40); touch(.cc, 26); let done = map.job == nil
+        touch(.cc, 39); touch(.note, 53); let banks = map.knobBank == 1 && map.padBank == 1 && map.shown == .pad(1)
+        map.knobBank = 0; map.padBank = 0; map.shown = .knob(4)
+        check("pad map: follows the hand", other && waits && on && once && done && banks, "taught \(other), waits \(waits), on \(on), once \(once), done \(done), banks \(banks)")
+        midi.setBindings(before); pads.go(to: target)
+    }
+
     private static func smcPad() {
         let app = AppModel.shared, midi = app.midi, pads = app.pads, seq = app.seq
         let before = midi.bindings, mode = pads.mode, latch = pads.latch, recording = seq.recording
@@ -128,10 +232,10 @@ enum SelfTest {
         knob(34, [91, 92, 93]); let turned = abs(cutoff.value - (0.5 + 3 / 127)) < 0.001
         knob(34, [127]); let top = cutoff.value == 1
         pads.go(to: .drums)
-        let filter = app.strip(at: app.routes[Mixer.routeDrums])!.filter, filterWas = filter.value
-        filter.set(0.5)
-        knob(34, [120, 117]); let drums = filter.value < 0.5 && cutoff.value == 1
-        filter.set(filterWas); cutoff.set(cutoffWas)
+        let level = app.strip(at: app.routes[Mixer.routeDrums])!.fader, levelWas = level.value
+        level.set(0.5)
+        knob(34, [120, 117]); let drums = level.value < 0.5 && cutoff.value == 1
+        level.set(levelWas); cutoff.set(cutoffWas)
         // The second pad bank is the drums even while the pads play the synth.
         pads.go(to: .instrument(0))
         let hits = pads.drums.hits[0]
@@ -141,7 +245,7 @@ enum SelfTest {
         for _ in 0..<4 { app.mixer.render(128, l, r, cueL: nil, cueR: nil) }
         midi.handle(status: 0x89, d1: 52, d2: 64); wait(0.03)
         let bank = pads.drums.hits[0] > hits && !app.synth.engine.isNoteActive(52)
-        filter.handAt = 0; cutoff.handAt = 0     // a script keeps off a control for a moment after a hand
+        level.handAt = 0; cutoff.handAt = 0     // a script keeps off a control for a moment after a hand
         midi.setBindings(before); pads.latch = false; pads.mode = mode; pads.latch = latch; seq.recording = recording
         check("SMC-PAD setup", whole && ids && rec && recOff && goes && stops && starts && next && back && loops && home && held && still && turned && top && drums && bank,
               "targets: \(whole), kept others: \(ids), rec: \(rec)/\(recOff), play/stop: \(goes)/\(stops)/\(starts), next/prev: \(next)/\(back), loops: \(loops)/\(home), latch by holding: \(held), knob: still \(still), turned \(turned), end \(top), follows to drums \(drums), bank 2 drums: \(bank)")
@@ -1214,8 +1318,8 @@ enum SelfTest {
                     func wait(_ s: Double) { RunLoop.main.run(until: Date() + s) }
                     let old = unit.setting(id)
                     takes.press(); wait(0.15); go(0.3)
-                    unit.turn(id, old + 3); wait(0.15); go(0.3)
-                    unit.turn(id, old + 6); wait(0.15); go(0.3)
+                    unit.turn(id, old + 3); wait(0.6); go(0.3)
+                    unit.turn(id, old + 6); wait(0.6); go(0.3)
                     takes.press()
                     let kept = TakeModel.unpack([TakeModel.Event].self, takes.saved.last?.moves ?? Data())?.filter { $0.k == .plug }.map { $0.v ?? 0 } ?? []
                     unit.turn(id, old - 5)
@@ -1300,6 +1404,9 @@ enum SelfTest {
                     c.undo()
                     let kitBack = seq.lane(for: two.index).map { seq.notes(ofLane: $0).isEmpty } == true
                     check("catch on a second kit", onKit && kitBack, "\(steps), geri \(kitBack)")
+                    let out = app.strip(at: two.out)
+                    check("knobs on a second kit", out != nil && pads.param(ofKnob: "hand.level") === out?.fader
+                        && pads.param(ofKnob: PadsModel.channelFilter) === out?.filter && [out?.lo, out?.mid, out?.hi].contains { $0 === pads.param(ofKnob: "hand.3") }, "")
                     pads.stopAll(); app.removeInstrument(two.index); pads.go(to: .drums)
                 }
                 c.now = { CACurrentMediaTime() }; pads.stopAll(); app.setManualBPM(bpmWas); seq.state = SeqState()
@@ -2241,6 +2348,132 @@ enum SelfTest {
         var tail: Float = 0
         for i in 0..<block { tail = max(tail, abs(l[i])) }
         check("synth release", tail < 0.001, "kuyruk \(tail)")
+        // The filter: at the top of RESO it sings at the frequency CUTOFF says, high up too, and never runs away.
+        do {
+            func sound(_ set: (SynthParams) -> Void, seconds: Double = 0.5, note: Int = 33, during: ((SynthParams, Int) -> Void)? = nil) -> [Float] {
+                let e = Synth(sr: Float(sr)), q = e.params
+                q.osc1Wave = 0; q.oscMix = 0; q.sub = 0; q.noise = 0; q.unison = 1; q.keyTrack = 0; q.envAmount = 0; q.aS = 1; q.reso = 0.1; q.volume = 0.3
+                set(q)
+                e.noteOn(note, velocity: 0.7)
+                var all: [Float] = []
+                for b in 0..<Int(seconds * sr / Double(block)) { during?(q, b); e.render(l, r, block, clock: BeatClock()); for i in 0..<block { all.append((l[i] + r[i]) / 2) } }
+                return all
+            }
+            func level(_ x: [Float], _ hz: Double) -> Double {
+                let from = x.count / 2, n = x.count - from
+                var re = 0.0, im = 0.0
+                for i in 0..<n { let w = 0.5 - 0.5 * cos(2 * .pi * Double(i) / Double(n)), t = 2 * .pi * hz * Double(i) / sr; re += Double(x[from + i]) * w * cos(t); im += Double(x[from + i]) * w * sin(t) }
+                return 20 * log10(max(1e-9, sqrt(re * re + im * im) / Double(n) * 4))
+            }
+            var worst = 0.0, sane = true
+            for hz in [300.0, 1200, 5000, 9000] {
+                let x = sound({ $0.reso = 1; $0.cutoff = Float(log(hz / 30) / log(600)); $0.osc1Wave = 3 })
+                sane = sane && x.allSatisfy { $0.isFinite && abs($0) <= 1 }
+                let peak = stride(from: hz * 0.7, through: hz * 1.3, by: hz * 0.005).max { level(x, $0) < level(x, $1) }!
+                worst = max(worst, abs(peak / hz - 1))
+            }
+            // Each kind lets its own part through: the note's 1st harmonic (110 Hz), its 8th at the cutoff, its 60th.
+            let parts = (0..<4).map { k -> (Double, Double, Double) in
+                let x = sound({ $0.filterKind = k; $0.reso = 0.3; $0.cutoff = Float(log(880.0 / 30) / log(600)) }, note: 45)
+                return (level(x, 110), level(x, 880) + 18, level(x, 6600) + 35.6)
+            }
+            let kinds = parts[0].0 > parts[0].2 + 55 && parts[1].0 > parts[1].2 + 25 && parts[1].2 > parts[0].2 + 20
+                && parts[2].1 > parts[2].0 + 8 && parts[2].1 > parts[2].2 + 8 && parts[3].2 > parts[3].0 + 25
+            // A device's knob goes in steps: the sound between two of them is not a click but a slide.
+            func rough(_ x: [Float]) -> Float { var top: Float = 0; for i in (x.count / 4)..<(x.count - 2) { top = max(top, abs(x[i + 2] - 2 * x[i + 1] + x[i])) }; return top }
+            let sine: (SynthParams) -> Void = { $0.osc1Wave = 3; $0.cutoff = 0.3 }
+            let still = rough(sound(sine)), turned = rough(sound(sine, during: { q, b in if b % 20 == 0 { q.cutoff = (b / 20) % 2 == 0 ? 0.3 : 0.4 } }))
+            // DRIVE thickens rather than only being louder.
+            func loud(_ x: [Float]) -> Float { sqrtf(x.suffix(x.count / 2).reduce(0) { $0 + $1 * $1 } / Float(x.count / 2)) }
+            let plain = sound({ $0.osc1Wave = 3; $0.cutoff = 1 }), driven = sound({ $0.osc1Wave = 3; $0.cutoff = 1; $0.drive = 1 })
+            let third = level(driven, 165) - level(driven, 55), was = level(plain, 165) - level(plain, 55), louder = 20 * log10f(loud(driven) / loud(plain))
+            check("synth filter", sane && worst < 0.03 && kinds && turned < still * 4 && third > was + 12 && abs(louder) < 7,
+                  String(format: "öttüğü yer en çok %%%.1f kayık, çeşitler %@, knob basamağı %.5f (dururken %.5f), DRIVE 3. harmonik %.0f → %.0f dB, ses %+.1f dB",
+                         worst * 100, kinds ? "doğru" : "\(parts)", turned, still, was, third, louder))
+            // The waves: a high note holds its own harmonics and nothing folded back between them.
+            func between(_ wave: Int, _ note: Int, _ set: ((SynthParams) -> Void)? = nil) -> Double {
+                let x = sound({ $0.osc1Wave = wave; $0.cutoff = 1; $0.reso = 0; $0.volume = 0.1; set?($0) }, seconds: 0.4, note: note), f = 440 * pow(2, Double(note - 69) / 12)
+                let own = level(x, f)
+                return stride(from: 0.5, to: min(14, 20000 / f), by: 0.31).filter { abs($0 - $0.rounded()) > 0.12 }.map { level(x, f * $0) - own }.max() ?? 0
+            }
+            let clean = [between(0, 96), between(1, 96), between(0, 103), between(4, 96, { $0.table1 = 1; $0.pos1 = 0.5 })]
+            check("synth waves are clean", clean.max()! < -48, "notanın kendisi olmayan en güçlü ses: \(clean.map { String(format: "%.0f", $0) }) dB")
+            // The tables: every shape of every one is there, whole and about as loud as the others.
+            var odd: [String] = []
+            for t in WaveBank.names.indices { for f in 0..<WaveBank.frames { for m in [0, 9, 18] {
+                let w = WaveBank.shared.frame(t, f, m), all = (0..<WaveBank.size).map { w[$0] }
+                let power = sqrtf(all.reduce(0) { $0 + $1 * $1 } / Float(all.count)), peak = all.map(abs).max()!
+                if !peak.isFinite || peak > 1.9 || (m == 0 && power < 0.2) || w[WaveBank.size] != w[0] { odd.append("\(WaveBank.names[t]) \(f)/\(m) \(power) \(peak)") }
+            } } }
+            check("synth tables", odd.isEmpty, odd.isEmpty ? "\(WaveBank.names.count) tablo, 16'şar şekil" : odd.prefix(4).joined(separator: ", "))
+            // FM puts tones beside the note; the filter's envelope can bring them in and take them away.
+            let plainSine = sound({ $0.osc1Wave = 3; $0.osc2Wave = 3; $0.osc2Detune = 0; $0.cutoff = 1 }, note: 69), pushed = sound({ $0.osc1Wave = 3; $0.osc2Wave = 3; $0.osc2Detune = 0; $0.cutoff = 1; $0.fm = 0.5 }, note: 69)
+            check("synth FM", level(pushed, 1320) - level(pushed, 440) > level(plainSine, 1320) - level(plainSine, 440) + 20, String(format: "3. harmonik %.0f → %.0f dB", level(plainSine, 1320), level(pushed, 1320)))
+            // Every source moves something and every target is moved.
+            func apart(_ a: [Float], _ b: [Float]) -> Float { zip(a, b).map { abs($0 - $1) }.max() ?? 0 }
+            func moved(_ source: Int, _ target: Int) -> Float {
+                let base: (SynthParams) -> Void = { $0.osc1Wave = 4; $0.osc2Wave = 4; $0.table1 = 1; $0.table2 = 3; $0.oscMix = 0.4; $0.pulseWidth = 0.3; $0.lfoRate = 3; $0.lfo2Rate = 4; $0.mod = 0.5; $0.cutoff = 0.5; if target == 5 { $0.osc1Wave = 1 } }
+                return apart(sound(base, seconds: 0.25, note: 67), sound({ base($0); $0.mods[2] = SynthMod.Slot(source: source, target: target, amount: 0.6) }, seconds: 0.25, note: 67))
+            }
+            let idle = (1..<SynthMod.sources.count).filter { moved($0, 8) < 0.002 }.map { SynthMod.sources[$0] } + SynthMod.targets.indices.filter { moved(1, $0) < 0.002 }.map { SynthMod.targets[$0] }
+            check("synth modulation", idle.isEmpty && moved(0, 8) == 0, idle.isEmpty ? "\(SynthMod.sources.count - 1) kaynak, \(SynthMod.targets.count) hedef" : "çalışmayan: \(idle)")
+            // ANALOG: no two strikes alike, and still in tune.
+            func strikes(_ amount: Float) -> (Float, Double) {
+                let e = Synth(sr: Float(sr)), q = e.params
+                q.osc1Wave = 3; q.oscMix = 0; q.sub = 0; q.unison = 1; q.cutoff = 1; q.reso = 0; q.aS = 1; q.aR = 0.01; q.analog = amount
+                var all: [Float] = [], worst = 0.0
+                for n in 0..<12 {
+                    e.noteOn(69, velocity: 0.7); e.noteOn(33, velocity: 0.01)
+                    for _ in 0..<60 { e.render(l, r, block, clock: BeatClock()) }
+                    all.append(e.watchFreq); e.noteOff(69); if n % 2 == 0 { e.noteOff(33) }
+                    for _ in 0..<20 { e.render(l, r, block, clock: BeatClock()) }
+                }
+                let x = sound({ $0.osc1Wave = 3; $0.cutoff = 1; $0.analog = amount }, seconds: 1, note: 69)
+                let peak = stride(from: 432.0, through: 448, by: 0.1).max { level(x, $0) < level(x, $1) }!
+                worst = abs(1200 * log2(peak / 440))
+                return (all.max()! - all.min()!, worst)
+            }
+            let strict = strikes(0).1, loose = strikes(1).1
+            let two = [sound({ $0.osc1Wave = 0; $0.analog = 1 }, note: 57), sound({ $0.osc1Wave = 0; $0.analog = 0 }, note: 57)]
+            check("synth analog", strict < 1 && loose < 14 && apart(two[0], two[1]) > 0.01, String(format: "kapalıyken %.1f, sonunaysa %.1f sent", strict, loose))
+            // Every ready sound sounds, stays whole, is about as loud as the others, and ends.
+            var loudness: [(String, Float)] = [], broken: [String] = []
+            for (i, ready) in SynthModel.presets.enumerated() {
+                let model = AppModel.shared.synth, was = model.knobs.mapValues(\.value), waves = (model.wave1, model.wave2), named = (model.preset, model.own)
+                model.apply(preset: i)
+                let e = model.engine
+                var power: Float = 0, peak: Float = 0, loudest: Float = 0
+                for n in [45, 57, 60, 64] { e.noteOn(n, velocity: 0.8) }
+                for b in 0..<Int(1.5 * sr / Double(block)) { e.render(l, r, block, clock: BeatClock()); for k in 0..<block { peak = max(peak, abs(l[k]), abs(r[k])); power += (l[k] * l[k] + r[k] * r[k]) / 2 }; if b % 15 == 14 { loudest = max(loudest, power / Float(15 * block)); power = 0 } }
+                e.allNotesOff()
+                for _ in 0..<Int(9 * sr / Double(block)) { e.render(l, r, block, clock: BeatClock()) }
+                let rest = (0..<block).map { abs(l[$0]) }.max()!
+                let db = 10 * log10f(max(1e-9, loudest))
+                loudness.append((ready.name, db))
+                if !peak.isFinite || peak > 1 || db < -26 || rest > 0.003 { broken.append("\(ready.name) tepe \(peak) ses \(db) kuyruk \(rest)") }
+                for (k, v) in was { model.knobs[k]?.set(v, quiet: true) }
+                model.setWave(0, waves.0); model.setWave(1, waves.1); model.preset = named.0; model.own = named.1
+            }
+            check("synth presets", broken.isEmpty && Set(SynthModel.presets.map(\.name)).count == SynthModel.presets.count,
+                  broken.isEmpty ? loudness.map { "\($0.0) \(String(format: "%.0f", $0.1))" }.joined(separator: ", ") : broken.joined(separator: "; "))
+            // The heaviest sound there can be: sixteen voices of five, two tables, everything moving.
+            do {
+                let e = Synth(sr: Float(sr)), q = e.params
+                q.osc1Wave = 4; q.osc2Wave = 4; q.unison = 5; q.fm = 0.3; q.analog = 1; q.chorus = 1; q.aS = 1
+                for i in 0..<SynthMod.slots { q.mods[i] = SynthMod.Slot(source: 1 + i, target: i * 2, amount: 0.3) }
+                for n in 0..<16 { e.noteOn(40 + n * 3, velocity: 0.8) }
+                e.render(l, r, block, clock: BeatClock())
+                let blocks = Int(sr / Double(block)); var best = 9.0
+                for _ in 0..<3 { let t = CFAbsoluteTimeGetCurrent(); for _ in 0..<blocks { e.render(l, r, block, clock: BeatClock()) }; best = min(best, CFAbsoluteTimeGetCurrent() - t) }
+                #if DEBUG
+                let most = 30.0
+                #else
+                let most = 0.6
+                #endif
+                check("synth at its heaviest", best < most, String(format: "1 sn ses %.0f ms", best * 1000))
+            }
+        }
+
         // A note the sequencer ends does not end the same note a hand holds: a pad holding C3 while the
         // sequencer plays and ends its own C3 goes on; with no hand, the sequencer's C3 ends.
         do {
@@ -2528,9 +2761,14 @@ enum SelfTest {
             let hung = rms(held, beatLen * 6, beatLen), gone = rms(held, beatLen * 8 + 2000, beatLen)
             check("fx freeze: hangs until let go", hung > 0.1 && hung < 0.5 && gone < 0.001, String(format: "asılı %.3f, bırakınca %.4f", hung, gone))
 
-            let stopping = run(.brake, 1, 0.6, 3, on: { $0 >= beatLen * 2 }) { sine(800, $0) }.l
+            let stopping = run(.brake, 1, 0.95, 3, on: { $0 >= beatLen * 2 }) { sine(800, $0) }.l
             let half = tone(stopping, 400, beatLen * 2 + beatLen / 2 - 600, 1200), still = rms(stopping, beatLen * 3 + 500, beatLen)
             check("fx brake: sinks and stops", half > 0.12 && still < 0.001, String(format: "yarı yolda 400 Hz %.3f, durunca %.4f", half, still))
+            // The longest: over 16 bars, half as fast after 8 of them, still sounding in the 15th, silent after the 16th.
+            let slow = run(.brake, 1, 0, 67, on: { $0 >= beatLen }) { sine(800, $0) }.l
+            let halfway = tone(slow, 400, beatLen * 33 - 600, 1200), late = rms(slow, beatLen * 57, beatLen), over = rms(slow, beatLen * 65 + 500, beatLen)
+            check("fx brake: 16 bars", halfway > 0.12 && late > 0.02 && over < 0.001 && FXTables.brakeNames.count == FXTables.brakeBeats.count && FXType.brake.paramText(4.5 / 7) == "1 bar",
+                  String(format: "8. barda 400 Hz %.3f, 15. barda %.3f, sonunda %.4f", halfway, late, over))
 
             let back = run(.reverse, 1, 0.4, 3) { white[$0] }.l
             let from = beatLen * 4, wrong = (200..<(beatLen - 200)).reduce(Float(0)) { max($0, abs(back[from + $1] - white[from - 1 - $1])) }
@@ -2558,6 +2796,21 @@ enum SelfTest {
             }
             let mouths = (0..<15).map { mouth($0 * beatLen + beatLen / 2) }
             check("fx talk: the vowels change", (mouths.max() ?? 0) > (mouths.min() ?? 1) * 4, "\(mouths.min() ?? 0)...\(mouths.max() ?? 0)")
+
+            // VOWEL says the one chosen, and holds it: each of the five is loudest at its own mouth's resonances.
+            func fits(_ x: [Float], _ v: Int) -> Float {
+                let f = FXTables.vowels[v]
+                return [f.0, f.1].map { hz in
+                    var band = SVF(), sum: Float = 0
+                    band.set(hz, q: 12, sr: rate)
+                    for i in beatLen..<(beatLen + 12000) { let y = band.bandpass(x[i]); sum += y * y }
+                    return log10f(max(sum, 1e-12))
+                }.reduce(0, +)
+            }
+            let said = (0..<5).map { v in run(.vowel, 1, Float(v) / 4, 3) { white[$0] }.l }
+            let own = (0..<5).allSatisfy { v in (0..<5).allSatisfy { $0 == v || fits(said[v], v) > fits(said[$0], v) } }
+            let texts = [0, 0.25, 0.5, 0.75, 1].map { FXType.vowel.paramText($0) }.joined() + FXType.vowel.paramText(0.375)
+            check("fx vowel: says the chosen one", own && texts == "AEIOUE›I", "kendi yerinde: \(own), yazı: \(texts)")
 
             // A plucked A of a quarter second: once it is damped the strings go on, well below it but heard.
             func pluck(_ i: Int) -> Float { i < beatLen / 2 ? (sine(220, i) + sine(440, i) * 0.5 + sine(660, i) * 0.3) * expf(-Float(i) / rate * 4) : 0 }
@@ -3212,6 +3465,7 @@ enum SelfTest {
             midi.removeKey(49); midi.removeKey(50)
             midi.learning = false
             smcPad()
+            padMap()
             walk()
             recordFlow()
             projects()

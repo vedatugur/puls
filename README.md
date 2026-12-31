@@ -94,7 +94,7 @@ their names.)
 | Deck A / B | Scrolling waveform, BPM and key analysis, sync, tempo fader (±8 / 16 / 50), key lock, 8 hot cues, loop (1/8 to 32 beats), beat jump, quantize, scratching by dragging the waveform or with two fingers on it (the pointer stays on the needle in the middle; let go with **QNT** on and it lands on the nearest beat, with QNT off or ⌥ held it stays where it was let go; the overview strip below follows the same rule), beat grid fixing |
 | Mixer | Five outs that are always there (A, B, SYNTH, PAD, INPUT) and up to 16 in all: gain, three-band EQ (fully down removes the band), filter, four effect sends, headphone cue, **S** (solo), fader, crossfader side; master limiter; recording the set to `~/Music/Puls` |
 | FX 1 to FX 4 | Three effects each: filter, delay, reverb, flanger, phaser, chorus, gater, crush, repeat, drive, pitch (moves the sound up or down by up to an octave without changing its speed), EQ (lifts or cuts one band: AMOUNT is flat in the middle, cuts down to −24 dB to the left and lifts up to +12 dB to the right; FREQ is where the band is, 40 Hz to 16 kHz; three EQs in one unit make a three-band equalizer), COMP (compressor: AMOUNT is how hard it squeezes, and it gives back the level it took; SPEED goes from slow to fast grab and release), LIMIT (limiter: GAIN lifts the sound going in by up to +18 dB, CEILING is the top, −12 dB to 0 dB, and no peak passes it), DUCK (sidechain: dips the channel on every kick of the drum machine, so a bass or a pad makes room for the kick, or pumps with it; AMOUNT is the depth, down to −24 dB, RELEASE how long it takes to come back, 40 to 600 ms). Twelve more are described under [Effects that surprise](#effects-that-surprise). The ones that keep time follow the master deck. Hover an effect's name to read what it does |
-| Synth | Eight-voice analog-style synth: two oscillators plus sub and noise, unison, resonant filter, two envelopes, LFO, glide, arpeggiator, presets. With **SYNC** beside the LFO's title on, the LFO keeps time with the tempo: RATE becomes a length of the bar (4 BARS to 1/32, dotted and triplets too) and each cycle starts on the bar line. **BODY** passes the sound through the resonances of a violin body (off at 0). The display under the knobs draws how the sound is made, left to right: the oscillators' wave, what the filter lets through (moving with its envelope while a note plays), both envelopes with a dot where the note is, and the sound that comes out. **PIANO** shows or hides the on-screen keyboard. Since 2026-12-20 the synth comes out 9.5 dB louder than before (a plain chord sat about 22 dB under the drums at the desk's own levels); performance files keep the old scale for VOLUME, so they sound as written |
+| Synth | Sixteen-voice synth: two oscillators (analog waves or wavetables) plus sub and noise, FM, unison, a ladder filter, two envelopes, two LFOs, six modulations, chorus, glide, arpeggiator, presets (see **The synth's engine**). With **SYNC** beside the LFO's title on, the LFO keeps time with the tempo: RATE becomes a length of the bar (4 BARS to 1/32, dotted and triplets too) and each cycle starts on the bar line. **BODY** passes the sound through the resonances of a violin body (off at 0). The display under the knobs draws how the sound is made, left to right: the oscillators' wave, what the filter lets through (moving with its envelope while a note plays), both envelopes with a dot where the note is, and the sound that comes out. **PIANO** shows or hides the on-screen keyboard. Since 2026-12-20 the synth comes out 9.5 dB louder than before (a plain chord sat about 22 dB under the drums at the desk's own levels); performance files keep the old scale for VOLUME, so they sound as written |
 | Instrument input | Guitar/bass, vocal or line: trim, gate, compressor, amp drive, tone, tuner, and a loop recorder |
 | Stage | Three scenes (NEON, FLOW, GEO), 8 macros, each macro driven by up to two signals (the sound, the beat or any control) |
 | MIDI | A keyboard plays the synth directly; knobs, faders, pads and jog wheels are bound with **LEARN** |
@@ -272,8 +272,8 @@ For guitar or vocals: **● LOOP** on the input's card, and on its row in the se
 **From a pad controller.** The inputs stand in the **◀ ▶** row of what the pads play, after the instruments. On an
 input the pads go on playing the drums, and the device's keys are the input's: **●** counts a bar in beside the
 tempo and records (the first press opens the input), again lays more on top, again ends that; held, it empties the
-loop, and **▶** held brings the last state back. Knob 1 is the length (1, 2, 4 bars), knobs 2-6 the input's TRIM,
-COMP, DRIVE, TONE and GATE, and knob 1 of the second bank its fader.
+loop, and **▶** held brings the last state back. Knob 1 is the length (1, 2, 4 bars), knobs 2, 4, 5 and 6 the input's COMP,
+DRIVE, TONE and TRIM, knob 3 its channel's FILTER, and knobs 1 and 2 of the second bank its fader and GATE.
 
 The input is recorded whether or not MONITOR is on, and earlier by what the sound card says its way out and in
 takes, so a guitar played to the beat comes back on the beat.
@@ -371,7 +371,7 @@ drums' out, and goes again when a built-in kit is chosen.
 
 **LISTEN** (the ear beside the pads' KEY and SCALE) finds the key of a sound: something played or sung from outside, a
 deck, an instrument, or everything that plays. It hears which note the music rests on and which scale it moves in, and
-offers up to three keys in the place of the key, the likeliest first, better the longer it hears. Press one and the pads
+offers up to three keys in the place of the key, the likeliest first, better the longer it hears (it looks every two seconds). An input that is not open is heard beside the mix, so the music goes on without a gap. Press one and the pads
 are set to it; the sound goes on, so it can be tried and another one pressed. It ends by itself when the music does. The
 scales it knows are the pads' own, Hicaz, Kürdi and Nikriz among them; on the pads a note between two keys, as in Uşşak,
 becomes the nearer key. A few bars that end on the resting note are best.
@@ -397,6 +397,33 @@ unit's own ON is left as it is. Presets belong to the app, not to a project. Fro
 instrument, root and scale of their own, one on a bass and one on chords, say. A held pad sustains the note;
 sliding moves to the next pad.
 
+### The synth's engine
+
+**ANALOG** is how far the parts of each voice stray, as they do in an analog instrument: the tuning wanders by a few cents,
+every voice has a slightly different filter and envelope, and the filter leans to one side. At 0 every note is the same.
+The envelopes rise as a capacitor charges. The saw, square and triangle hold no tone that is not in the note, high up too.
+
+**MORE**, at the top right of the knobs, turns to the second page:
+
+- **WT** as an oscillator's wave reads a table of sixteen shapes that flow into each other; **POS** is where. The tables are
+  MORPH (sine to pulse), SYNC (a hard-synced saw), VOICE (vowels), BELL, ORGAN, GLASS, PULSE and GROWL.
+- **FM**: oscillator 2 pushes the phase of oscillator 1. SEMI sets the colour; two sines make electric pianos, bells, basses.
+- **LFO SHAPES**: SINE, TRI, SAW, SQR or S&H (a new random level each cycle) for both LFOs, and the second one's rate. SYNC
+  holds for both.
+- **CHORUS**: two slow, opposite delays, as in old string machines.
+- **MOD 1 to 6**: what moves it (LFO 1, LFO 2, F ENV, A ENV, VELO, KEY, WHEEL, RANDOM), what is moved (PITCH, OSC 2, POS 1,
+  POS 2, FM, PW, MIX, NOISE, CUTOFF, RESO, DRIVE, LEVEL, PAN) and how far, either way.
+
+Sixteen ready sounds show it: Analog, FM and Wavetable in the preset menu. From a script: `synth.wave(1, 'wt')`,
+`synth.set('pos1', 0.4)`, `synth.preset('E-Piano')`.
+
+### The synth's filter
+
+A four-pole ladder like the classic analog ones, in tune up to the top and saturating as they do. The key beside **FILTER**
+picks what it lets through: **LP 24** (steep and round, for basses), **LP 12** (softer, brighter), **BAND** (nasal, for wah)
+and **HIGH**. **RESO** sings by itself at the top, at the pitch CUTOFF says; **DRIVE** pushes the sound into the filter, which
+makes it thicker and rougher. A knob of a device comes in steps; the filter glides over them.
+
 ### Effects that surprise
 
 Pick them from an effect's name in FX 1 to FX 4, like the others.
@@ -407,10 +434,11 @@ Pick them from an effect's name in FX 1 to FX 4, like the others.
 | SHIMMER | A room whose echo rises by an octave again and again, like a choir far above | SIZE |
 | CLIMB | Echoes that walk up or down a stair, each a step from the last | STEP: −12, −7, −5, +5, +7, +12 semitones |
 | FREEZE | **HOLD** hangs the moment that just played in the air until you let go | SIZE of its grains |
-| BRAKE | **HOLD** stops the record: it slows down and sinks to a halt; let go and the music is back on the beat | TIME to a halt |
+| BRAKE | **HOLD** stops the record: it slows down and sinks to a halt; let go and the music is back on the beat | TIME to a halt: 1/4, 1/2, 1, 2, 4, 8 or 16 bars |
 | REVERSE | Each slice plays backwards, on the beat | TIME of a slice |
 | SCATTER | Throws the beat about: steps come back early, backwards, at half or double speed, or stutter. AMOUNT is how many. The pattern comes round every four bars | TIME of a step |
 | TALK | The sound says a new vowel on each step of the beat | TIME |
+| VOWEL | The sound says the vowel you choose: turn the knob to slide from A through E, I and O to U, or press **A E I O U** under it | VOWEL |
 | WAH | Every note says wah, the louder the wider | SENS |
 | WOBBLE | A filter opens and closes with the beat | TIME of a swing |
 | ORBIT | The sound walks round your head (best on headphones) | TIME of a round |
@@ -500,12 +528,17 @@ high, on FX how much of each unit is heard. They never jump: a control goes on f
 | **<** held | LOOPS, and back again |
 | **>** held | LATCH |
 | Knob 1 | REPEAT: hits per bar, then the ready sequences; while the ARP runs, its speed |
-| Knobs 2-4 | Resonance, envelope and release of the synth in hand; on the drums low, mid and high |
-| Knob 5 | Cutoff of the synth in hand; on the drums their filter |
-| Knob 6 | LFO rate of the synth in hand |
+| Knob 3 | FILTER of the mixer channel that what the pads play goes to: drums, synth, guitar or voice, each its own. It stops in the middle, where the filter is off |
+| Knobs 5, 6 | Side by side: cutoff and resonance of the synth in hand |
+| Knobs 2, 4 | Envelope and release of the synth in hand |
+| Knobs 2, 4, 6 on the drums | The right column, from the bottom up: low, mid, high. Knob 5 is the level. A second drum machine has the same on its own channel |
 | Knobs 7, 8 | Walk the screen: 8 from block to block, 7 through the controls of the block (on both banks) |
-| Knobs 1-6, second bank | Level of what the pads play, level of the drums, attack, LFO to cutoff, ARP direction, GATE |
+| Knobs 1-6, second bank | Level of what the pads play, LFO rate, attack, LFO to cutoff, ARP direction, GATE |
 | **NOTE REPEAT** (with the light script below) | REPEAT; held: the ARP. While the walk's frame is up it is the mouse on what is in it: the left button, held the right one (a knob goes back to its default) |
+
+**PAD MAP** (MIDI tab, or the LAYOUT menu) opens a window with the device drawn as it is connected now: what every knob, pad
+and key does for what the pads play at the moment, and where each knob stands. What is touched on the device lights up in it,
+and **HOW DO I** lights up what to press, one step after another, and goes on by itself as you do it.
 
 **Walking the screen.** Knob 8 goes from block to block (top bar, decks, each strip of the mixer, pads…), one at a time; knob 7 goes
 through the controls of that block in the order they are read. A thin frame shows the block, a thick one the control, and

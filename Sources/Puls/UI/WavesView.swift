@@ -15,18 +15,14 @@ struct WaveMath {
     var mixB: Double { sin(Double(p.oscMix) * .pi / 2) }
     var width: Double { min(0.95, max(0.05, Double(p.pulseWidth))) }
 
-    func wave(_ kind: Int, _ t: Double) -> Double {
-        let f = t - t.rounded(.down)
-        switch kind {
-        case 0: return 2 * f - 1
-        case 1: return f < width ? 1 : -1
-        case 2: return 4 * abs(f - 0.5) - 1
-        default: return sin(2 * .pi * f)
-        }
+    /// One oscillator alone, 0 or 1.
+    func osc(_ i: Int, _ t: Double) -> Double {
+        Double(Synth.shape(i == 0 ? p.osc1Wave : p.osc2Wave, Float(t), width: Float(width), table: i == 0 ? p.table1 : p.table2, position: i == 0 ? p.pos1 : p.pos2))
     }
+    var fm: Double { Double(Synth.fmDepth(p.fm)) }
     /// The sum before the filter, `t` in cycles of the note. The noise is left out: it has no shape to draw.
     func sum(_ t: Double) -> Double {
-        0.5 * (mixA * wave(p.osc1Wave, t) + mixB * wave(p.osc2Wave, t * ratio)) + 0.7 * Double(p.sub) * sin(.pi * t)
+        0.5 * (mixA * osc(0, t + fm * osc(1, t * ratio)) + mixB * osc(1, t * ratio)) + 0.7 * Double(p.sub) * sin(.pi * t)
     }
 
     // The cutoff, factor by factor.
@@ -35,19 +31,13 @@ struct WaveMath {
     var envFactor: Double { pow(2, Double(p.envAmount) * filterEnv * 7) }
     var lfoFactor: Double { pow(2, lfo * Double(p.lfoCutoff) * 3) }
     var velFactor: Double { pow(2, (velocity - 0.7) * 1.2) }
-    var cut: Double { min(sampleRate * 0.3, max(20, knobCut * keyFactor * envFactor * lfoFactor * velFactor)) }
+    var cut: Double { min(min(Double(SynthFilter.top), sampleRate * 0.45), max(20, knobCut * keyFactor * envFactor * lfoFactor * velFactor)) }
 
-    /// What the filter does to a frequency, in dB: four times one pole, with feedback around them.
-    func filter(_ f: Double, cut: Double) -> Double {
-        let k = Double(p.reso) * 4.1, w = f / cut, m = 1 / (1 + w * w)
-        var re = m, im = -w * m
-        for _ in 0..<2 { let a = re * re - im * im, b = 2 * re * im; re = a; im = b }
-        let dr = 1 + k * re, di = k * im
-        return 20 * log10(max(1e-6, sqrt((re * re + im * im) / (dr * dr + di * di)) * (1 + Double(p.reso) * 1.6)))
-    }
+    /// What the filter does to a frequency, in dB.
+    func filter(_ f: Double, cut: Double) -> Double { SynthFilter.response(f, cut: cut, reso: p.reso, kind: p.filterKind) }
 
-    static let formulas = ["2t − 1", "1 if t < w, else −1", "4·|t − ½| − 1", "sin(2πt)"]
-    static let series = ["harmonics 1, 2, 3, 4…  each 1/n as loud", "w = 50%: harmonics 1, 3, 5…  each 1/n", "harmonics 1, 3, 5…  each 1/n²", "the note alone, no harmonics"]
+    static let formulas = ["2t − 1", "1 if t < w, else −1", "4·|t − ½| − 1", "sin(2πt)", "table[pos](t)"]
+    static let series = ["harmonics 1, 2, 3, 4…  each 1/n as loud", "w = 50%: harmonics 1, 3, 5…  each 1/n", "harmonics 1, 3, 5…  each 1/n²", "the note alone, no harmonics", "sixteen shapes, one flowing into the next"]
 }
 
 /// How loud each harmonic of a note is in what the synth sends out, in dB below the loudest.
@@ -110,7 +100,7 @@ struct WavesView: View {
             m.note = e.watchNote; m.hz = Double(max(8, e.watchFreq)); m.velocity = Double(e.watchVel)
             m.filterEnv = Double(e.watchFenv)
         }
-        m.lfo = sin(2 * .pi * Double(e.watchLfo))
+        m.lfo = Double(e.watchLfoValue)
         let plugin = e.silent
 
         func say(_ s: String, _ at: CGPoint, _ size: CGFloat = 11, _ color: Color = .white, anchor: UnitPoint = .leading, room: CGFloat = .infinity) {
@@ -175,11 +165,13 @@ struct WavesView: View {
             let cycles = 2.0
 
             for (i, kind) in [p.osc1Wave, p.osc2Wave].enumerated() {
-                let own = i == 0 ? m.hz : m.hz * m.ratio, k = max(0, min(3, kind))
+                let own = i == 0 ? m.hz : m.hz * m.ratio, k = max(0, min(4, kind))
                 var lines = ["y = " + WaveMath.formulas[k] + (k == 1 ? "   w = \(Int(m.width * 100))%" : ""), WaveMath.series[k]]
                 lines.append(i == 0 ? "t = f · time,   f₁ = \(hz(own))" : "f₂ = f · 2^((\(n(Double(p.osc2Semi), 0)) + \(n(Double(p.osc2Detune), 0))/100)/12) = \(hz(own))")
+                if k == 4 { lines[0] = "\(WaveBank.names[i == 0 ? p.table1 : p.table2]) at \(Int((i == 0 ? p.pos1 : p.pos2) * 100))%" }
+                if i == 0, m.fm > 0.0001 { lines[1] = "FM: t + \(n(m.fm)) · OSC 2" }
                 let r = box(top[i], "OSC \(i + 1)  ·  \(SynthModel.waveNames[k])", green, lines)
-                axis(r); plot(r, green) { m.wave(k, $0 * cycles * (i == 0 ? 1 : m.ratio)) }
+                axis(r); plot(r, green) { x in i == 0 ? m.osc(0, x * cycles + m.fm * m.osc(1, x * cycles * m.ratio)) : m.osc(1, x * cycles * m.ratio) }
             }
             do {
                 let r = box(top[2], "SUB", green, ["y = sin(πt)", "an octave down: \(hz(m.hz / 2))", "level \(Int(p.sub * 100))%"])
@@ -195,10 +187,10 @@ struct WavesView: View {
                 axis(r); plot(r, .white) { m.sum($0 * cycles) / peak }
             }
             do {
-                let r = box(mid[0], "FILTER  ·  four poles, −24 dB per octave", blue,
+                let r = box(mid[0], "FILTER  ·  " + ["four poles, −24 dB per octave", "two poles, −12 dB per octave", "a band", "the highs, two poles"][p.filterKind], blue,
                             ["cutoff = 30·600^c · key · env · lfo · touch",
                              "= \(hz(m.knobCut)) × \(n(m.keyFactor)) × \(n(m.envFactor)) × \(n(m.lfoFactor)) × \(n(m.velFactor)) = \(hz(m.cut))",
-                             "feedback k = 4.1 · reso = \(n(Double(p.reso) * 4.1))" + (p.reso * 4.1 > 3.9 ? "   (it sings by itself near 4)" : "")])
+                             "feedback k = 4.2 · reso = \(n(Double(p.reso * SynthFilter.most)))" + (p.reso * SynthFilter.most > 3.9 ? "   (it sings by itself near 4)" : "")])
                 let low = -48.0, high = 18.0
                 func x(_ f: Double) -> CGFloat { r.minX + CGFloat(log10(f / 20) / 3) * r.width }
                 func y(_ db: Double) -> CGFloat { r.minY + CGFloat((high - max(low, min(high, db))) / (high - low)) * (r.height - 12) }
@@ -227,14 +219,14 @@ struct WavesView: View {
             }
             do {
                 let r = box(mid[1], "ENVELOPES", amber,
-                            ["up: v = t/A     down: v = S + (1 − S)·e^(−4t/D)     off: v·e^(−4t/R)",
+                            ["up: v = 1.3·(1 − e^(−1.47t/A))     down: v = S + (1 − S)·e^(−4t/D)     off: v·e^(−4t/R)",
                              "level   A \(ms(p.aA))  D \(ms(p.aD))  S \(n(Double(p.aS)))  R \(ms(p.aR))   now \(n(on ? Double(e.watchAmp) : 0))",
                              "filter  A \(ms(p.fA))  D \(ms(p.fD))  S \(n(Double(p.fS)))  R \(ms(p.fR))   now \(n(on ? Double(e.watchFenv) : 0))"])
                 let hold = max(0.15, Double(max(p.aA + p.aD, p.fA + p.fD)) * 0.3)
                 let gate = Double(max(p.aA + p.aD, p.fA + p.fD)) + hold, end = gate + Double(max(p.aR, p.fR))
                 func level(_ t: Double, _ a: Float, _ d: Float, _ s: Float, _ r: Float) -> Double {
                     let a = Double(max(0.0005, a)), d = Double(max(0.002, d)), s = Double(s), rel = Double(max(0.004, r))
-                    func held(_ t: Double) -> Double { t < a ? t / a : s + (1 - s) * exp(-4 * (t - a) / d) }
+                    func held(_ t: Double) -> Double { t < a ? 1.3 * (1 - exp(-log(1.3 / 0.3) * t / a)) : s + (1 - s) * exp(-4 * (t - a) / d) }
                     return t < gate ? held(t) : held(gate) * exp(-4 * (t - gate) / rel)
                 }
                 let off = r.minX + CGFloat(gate / end) * r.width
@@ -250,9 +242,9 @@ struct WavesView: View {
             }
             do {
                 let rate = p.lfoSynced ? mixer.clock.beatsPerSample * m.sampleRate / max(0.03125, p.lfoBeats) : Double(p.lfoRate)
-                let r = box(mid[2], "LFO", amber, ["y = sin(2π · \(n(rate)) · time)", "now \(n(m.lfo)),  one cycle \(n(1 / max(0.001, rate))) s",
+                let r = box(mid[2], "LFO", amber, ["y = \(SynthMod.shapes[p.lfoShape].lowercased())(\(n(rate)) · time)", "now \(n(m.lfo)),  one cycle \(n(1 / max(0.001, rate))) s",
                                                   "cutoff ±\(n(Double(p.lfoCutoff) * 3, 1)) octaves,  pitch ±\(n(Double(p.lfoPitch + p.mod * 0.5), 2)) semitones"])
-                axis(r); plot(r, amber) { sin(2 * .pi * $0) }
+                axis(r); plot(r, amber) { Double(SynthMod.lfo(p.lfoShape, Float($0), turn: 7)) * (p.lfoShape == 4 ? 0.01 : 1) + (p.lfoShape == 4 ? m.lfo : 0) }
                 let at = CGPoint(x: r.minX + CGFloat(e.watchLfo) * r.width, y: r.midY - CGFloat(m.lfo) * r.height * 0.48)
                 ctx.fill(Path(ellipseIn: CGRect(x: at.x - 4, y: at.y - 4, width: 8, height: 8)), with: .color(.white))
             }

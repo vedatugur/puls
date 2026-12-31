@@ -337,8 +337,10 @@ struct MidiPanel: View {
                 Spacer()
                 if midi.hasSMCPad {
                     Chip(text: "SET UP SMC-PAD", on: false, tint: Zone.pads.color) { midi.setUpSMCPad() }.fixedSize().spot("midi.smc")
-                        .help("Connects every pad, knob and key of the M-VAVE SMC-PAD at once. ▶ starts the sequencer, ❚❚ stops everything, ● records what you play (one bar counted in, or from the next bar), ▶ held takes the last recording back, < > change what the pads play (hold <: LOOPS and back, hold >: LATCH). Knobs 1-4 turn what the pads play, 5-8 are the levels of the drums and three instruments; on the second knob bank 1-4 are the four effect units.")
+                        .help("Connects every pad, knob and key of the M-VAVE SMC-PAD at once. ▶ starts the sequencer, ❚❚ stops everything, ● records what you play (one bar counted in, or from the next bar), ▶ held takes the last recording back, < > change what the pads play (hold <: LOOPS and back, hold >: LATCH). Knob 1 is REPEAT's speed, 3 the channel's FILTER, 2 and 4 envelope and release, 5 and 6 cutoff and resonance (on the drums 2, 4, 6 low, mid, high, and 5 the level), 7 and 8 walk the screen.")
                 }
+                Chip(text: "PAD MAP", on: false) { PadMapWindow.shared.open() }.fixedSize().spot("midi.map")
+                    .help("The SMC-PAD drawn as it is connected now: what every knob, pad and key does. What you touch on it lights up.")
                 Chip(text: "LOG", on: false) { Log.flush(); NSWorkspace.shared.activateFileViewerSelecting([Log.file]) }.fixedSize().spot("midi.log")
                     .help("Shows the file Puls writes down what your devices sent in, and what it did with it. It stays on this Mac.")
                 if !midi.lastMessage.isEmpty { Text(midi.lastMessage).font(Theme.mono(9)).foregroundStyle(Zone.stage.color) }

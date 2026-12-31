@@ -76,6 +76,43 @@ struct StripHeader: View {
 
 /// The LFO's SYNC switch: a small key that says SYNC, lit while the LFO keeps time with the bar.
 /// It is a parameter, so it is kept with the sound, in presets, and can be given to a MIDI button.
+/// A parameter that is one of a list, as a small menu.
+struct ChoiceKey: View {
+    let param: Param
+    let names: [String]
+
+    var body: some View {
+        let at = WaveBank.index(param.value, names.count)
+        Menu {
+            ForEach(names.indices, id: \.self) { i in Button((i == at ? "✓ " : "   ") + names[i]) { param.set(WaveBank.value(i)) } }
+        } label: {
+            Text(names[at]).font(Theme.label(8)).lineLimit(1).minimumScaleFactor(0.6).foregroundStyle(Theme.text)
+                .padding(.horizontal, 3).frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(KeyFace()).contentShape(Rectangle())
+        }
+        .menuStyle(.button).buttonStyle(.plain).walkable().menuIndicator(.hidden)
+        .accessibilityLabel(param.name + " " + names[at])
+    }
+}
+
+struct FilterKindKey: View {
+    let param: Param
+
+    var body: some View {
+        let kind = SynthFilter.kind(param.value)
+        Button { param.set(Float((kind + 1) % SynthFilter.kinds) / Float(SynthFilter.kinds - 1)) } label: {
+            Text(SynthFilter.names[kind]).font(Theme.label(7.5)).lineLimit(1).minimumScaleFactor(0.6)
+                .foregroundStyle(kind > 0 ? Color.black : Theme.text)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(KeyFace(on: kind > 0, tint: Zone.synth.color))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).walkable()
+        .help("What the filter lets through. LP 24: the lows, steep and round, for basses. LP 12: the lows, softer and brighter. BAND: only what is round CUTOFF, nasal, for wah. HIGH: the highs. Click for the next one.")
+        .accessibilityLabel("Filter type " + SynthFilter.names[kind])
+    }
+}
+
 struct LFOSyncKey: View {
     let param: Param
 
@@ -254,6 +291,13 @@ struct FXUnitView: View {
     }
 
     private func slotView(_ slot: FXSlotModel) -> some View {
+        VStack(spacing: 3) {
+            slotControls(slot)
+            if slot.type == .vowel { VowelKeys(param: slot.param, tint: unit.zone.color) }
+        }
+    }
+
+    private func slotControls(_ slot: FXSlotModel) -> some View {
         HStack(spacing: 2) {
             VStack(spacing: 4) {
                 Menu {
@@ -276,6 +320,28 @@ struct FXUnitView: View {
             Knob(param: slot.amount, size: 32, label: "AMOUNT")
             Knob(param: slot.param, size: 32, label: slot.type.paramName)
         }
+    }
+}
+
+/// A E I O U under VOWEL's knobs: a press goes straight there, and the sound slides to it.
+private struct VowelKeys: View {
+    let param: Param
+    let tint: Color
+
+    var body: some View {
+        let near = (param.value * 4).rounded(), there = abs(param.value * 4 - near) < 0.2 ? Int(near) : -1
+        HStack(spacing: 3) { ForEach(0..<5, id: \.self) { key($0, $0 == there) } }
+    }
+
+    private func key(_ i: Int, _ on: Bool) -> some View {
+        Button { param.set(Float(i) / 4) } label: {
+            Text(FXTables.vowelNames[i]).font(Theme.label(10)).foregroundStyle(on ? Color.black : Theme.text)
+                .frame(maxWidth: .infinity).frame(height: 17)
+                .background(KeyFace(on: on, tint: tint, radius: 5))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).walkable()
+        .accessibilityLabel("Vowel " + FXTables.vowelNames[i])
     }
 }
 
@@ -414,6 +480,71 @@ struct SynthView: View {
         }
     }
 
+    /// The filter's knobs, with its kind beside the title: a click takes the next one.
+    private var filterGroup: some View {
+        VStack(spacing: 2) {
+            HStack(spacing: 4) {
+                Text("FILTER").font(Theme.label(8)).tracking(0.8).foregroundStyle(Theme.faint)
+                if let kind = synth.knobs["ftype"] { FilterKindKey(param: kind).frame(width: 36, height: 11) }
+            }
+            HStack(spacing: 2) {
+                ForEach(["cutoff", "reso", "drive", "env", "key"], id: \.self) { key in
+                    if let p = synth.knobs[key] { Knob(param: p, size: 28) }
+                }
+            }
+        }
+    }
+
+    private func titled(_ title: String, @ViewBuilder _ content: () -> some View) -> some View {
+        VStack(spacing: 2) {
+            Text(title).font(Theme.label(8)).tracking(0.8).foregroundStyle(Theme.faint)
+            HStack(spacing: 2) { content() }
+        }
+    }
+
+    @ViewBuilder private func knob(_ key: String) -> some View { if let p = synth.knobs[key] { Knob(param: p, size: 28) } }
+    @ViewBuilder private func choice(_ key: String, _ names: [String], _ help: String) -> some View {
+        if let p = synth.knobs[key] { ChoiceKey(param: p, names: names).frame(width: 46, height: 17).help(help) }
+    }
+
+    /// The second page: the tables and where each is read, FM, the LFOs' shapes, the chorus.
+    @ViewBuilder private var deepRow: some View {
+        let wave = "The table an oscillator reads when its wave is WT. POS is where in it: from the first of its sixteen shapes to the last."
+        titled("TABLE 1") { choice("table1", WaveBank.names, wave); knob("pos1") }.opacity(synth.wave1 == 4 ? 1 : 0.4)
+        Spacer(minLength: 0)
+        titled("TABLE 2") { choice("table2", WaveBank.names, wave); knob("pos2") }.opacity(synth.wave2 == 4 ? 1 : 0.4)
+        Spacer(minLength: 0)
+        titled("2 → 1") { knob("fm") }
+        Spacer(minLength: 0)
+        titled("LFO SHAPES") {
+            VStack(spacing: 3) {
+                choice("lfoShape", SynthMod.shapes, "The shape of LFO 1. S&H holds a new random level in each cycle.")
+                choice("lfo2Shape", SynthMod.shapes, "The shape of LFO 2. S&H holds a new random level in each cycle.")
+            }
+            knob("lfo2Rate")
+        }
+        Spacer(minLength: 0)
+        titled("WIDE") { knob("chorus") }
+        Spacer(minLength: 36)
+    }
+
+    /// Six ways one thing moves another.
+    private var modRow: some View {
+        HStack(alignment: .top, spacing: 2) {
+            ForEach(1...SynthMod.slots, id: \.self) { i in
+                if i > 1 { Spacer(minLength: 0) }
+                let on = (synth.knobs["m\(i)src"]?.value ?? 0) > 0.01
+                titled("MOD \(i)") {
+                    knob("m\(i)amt").opacity(on ? 1 : 0.4)
+                    VStack(spacing: 3) {
+                        choice("m\(i)src", SynthMod.sources, "What moves it. F ENV and A ENV are the filter's and the level's envelopes, VELO how hard the key was struck, KEY how high it is, RANDOM a new value for each note.")
+                        choice("m\(i)dst", SynthMod.targets, "What is moved. The knob beside it says how far, and to the left the other way.").opacity(on ? 1 : 0.4)
+                    }
+                }
+            }
+        }
+    }
+
     /// The LFO's knobs, with its SYNC switch beside the title: on, RATE is a length of the bar.
     private var lfoGroup: some View {
         VStack(spacing: 2) {
@@ -440,14 +571,23 @@ struct SynthView: View {
                     // A plug-in sounds in this synth's place: the synth's own sound controls rest. The
                     // arpeggiator, LATCH, OCTAVE and the keyboard still play the plug-in.
                     let plugged = AppModel.shared.plugins.slot("inst\(synth.index)").map { $0.loaded && $0.enabled } ?? false
-                    HStack(alignment: .top, spacing: 8) {
-                        group("OSCILLATORS", ["mix", "semi", "detune", "pw", "sub", "noise", "unison", "spread"])
-                        Spacer(minLength: 0)
-                        group("FILTER", ["cutoff", "reso", "env", "key"])
+                    HStack(alignment: .top, spacing: 4) {
+                        if synth.deep { deepRow } else {
+                            group("OSCILLATORS", ["mix", "semi", "detune", "pw", "sub", "noise", "unison", "spread", "analog"])
+                            Spacer(minLength: 0)
+                            filterGroup
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .overlay(alignment: .topTrailing) {
+                        Chip(text: synth.deep ? "BACK" : "MORE", on: synth.deep, tint: Zone.synth.color) { synth.deep.toggle() }
+                            .frame(width: 34, height: 11).spot("synth.more\(synth.index)")
+                            .help(synth.deep ? "Back to the oscillators, the filter and the envelopes." : "The second page of the sound: the wavetables, FM, the second LFO, the chorus, and what moves what.")
                     }
                     .modifier(Resting(on: plugged))
                     // Fourteen knobs, each six points wider than its size: at 28 with 4 between the
                     // groups the row is 508 wide, inside the 512 the block's least width leaves.
+                    if synth.deep { modRow.modifier(Resting(on: plugged)) } else {
                     HStack(alignment: .top, spacing: 4) {
                         group("FILTER ENVELOPE", ["fa", "fd", "fs", "fr"])
                         Spacer(minLength: 0)
@@ -458,6 +598,7 @@ struct SynthView: View {
                         group("OUTPUT", ["glide", "body", "volume"])
                     }
                     .modifier(Resting(on: plugged))
+                    }
                     if let plug = AppModel.shared.plugins.slot("inst\(synth.index)"), plug.loaded, plug.enabled {
                         // A plug-in sounds in this synth's place: the knobs above are not what is heard.
                         HStack(spacing: 8) {
@@ -495,6 +636,7 @@ struct SynthView: View {
             }
             Divider()
             ForEach(SynthModel.presets.indices, id: \.self) { i in
+                if let group = SynthModel.presetGroups.first(where: { $0.from == i }) { Text(group.name) }
                 Button((synth.own == nil && synth.preset == i ? "✓ " : "   ") + SynthModel.presets[i].name) { synth.apply(preset: i); AppModel.shared.saveSoon() }
             }
         } label: {
@@ -523,7 +665,7 @@ struct SynthView: View {
                 .fixedSize().spot("synth.piano")
                 .help("Show or put away the piano keyboard in this panel. With the pads playing the instrument it is not needed; the computer keyboard and MIDI play either way.")
             Chip(text: "−") { synth.shiftOctave(-1) }
-            Text("OCTAVE \(synth.octave >= 0 ? "+" : "")\(synth.octave)").font(Theme.mono(9)).foregroundStyle(Theme.dim).fixedSize()
+            Text("OCT \(synth.octave >= 0 ? "+" : "")\(synth.octave)").font(Theme.mono(9)).foregroundStyle(Theme.dim).fixedSize()
             Chip(text: "+") { synth.shiftOctave(1) }
         }
     }
@@ -570,23 +712,14 @@ struct SynthScope: View {
             do {
                 let r = area(0)
                 let mixA = cosf(p.oscMix * .pi / 2), mixB = sinf(p.oscMix * .pi / 2)
-                let ratio = powf(2, p.osc2Semi / 12)
-                let pw = min(0.95, max(0.05, p.pulseWidth))
-                func wave(_ kind: Int, _ t: Float) -> Float {
-                    let f = t - t.rounded(.down)
-                    switch kind {
-                    case 0: return 2 * f - 1
-                    case 1: return f < pw ? 1 : -1
-                    case 2: return 4 * abs(f - 0.5) - 1
-                    default: return sinf(2 * .pi * f)
-                    }
-                }
+                let ratio = powf(2, p.osc2Semi / 12), fm = Synth.fmDepth(p.fm)
                 let count = max(24, Int(r.width))
                 var values = [Float](repeating: 0, count: count)
                 var peak: Float = 1
                 for i in 0..<count {
                     let t = Float(i) / Float(count - 1) * 2
-                    let v = (wave(p.osc1Wave, t) * mixA + wave(p.osc2Wave, t * ratio) * mixB) * 0.7 + sinf(.pi * t) * p.sub * 0.7
+                    let second = Synth.shape(p.osc2Wave, t * ratio, width: p.pulseWidth, table: p.table2, position: p.pos2)
+                    let v = (Synth.shape(p.osc1Wave, t + fm * second, width: p.pulseWidth, table: p.table1, position: p.pos1) * mixA + second * mixB) * 0.7 + sinf(.pi * t) * p.sub * 0.7
                     values[i] = v; peak = max(peak, abs(v))
                 }
                 var line = Path()
@@ -602,20 +735,12 @@ struct SynthScope: View {
             //    and where the envelope has pushed it for the note that is sounding (bright).
             do {
                 let r = area(1)
-                let k = Double(p.reso) * 4.1
                 func curve(_ cut: Double) -> Path {
                     var line = Path()
                     let count = max(24, Int(r.width / 2))
                     for i in 0..<count {
                         let f = 20 * pow(1000, Double(i) / Double(count - 1))
-                        // One pole is 1 / (1 + j f/fc); the filter is four of them with feedback around.
-                        let w = f / cut
-                        let m = 1 / (1 + w * w)
-                        var re = m, im = -w * m                 // one pole
-                        for _ in 0..<2 { let a = re * re - im * im, b = 2 * re * im; re = a; im = b }   // to the fourth power
-                        let dr = 1 + k * re, di = k * im
-                        let mag = sqrt((re * re + im * im) / (dr * dr + di * di)) * (1 + Double(p.reso) * 1.6)
-                        let db = max(-42, min(18, 20 * log10(max(1e-6, mag))))
+                        let db = max(-42, min(18, SynthFilter.response(f, cut: cut, reso: p.reso, kind: p.filterKind)))
                         let pt = CGPoint(x: r.minX + CGFloat(i) / CGFloat(count - 1) * r.width, y: r.minY + CGFloat((18 - db) / 60) * r.height)
                         if i == 0 { line.move(to: pt) } else { line.addLine(to: pt) }
                     }
@@ -647,7 +772,8 @@ struct SynthScope: View {
                     func y(_ v: Float) -> CGFloat { r.maxY - CGFloat(v) * r.height }
                     var line = Path()
                     line.move(to: CGPoint(x: x0, y: y(0)))
-                    line.addLine(to: CGPoint(x: x1, y: y(1)))
+                    let over = Synth.overshoot, bend = logf(over / (over - 1))
+                    for i in 1...8 { let t = Float(i) / 8; line.addLine(to: CGPoint(x: x0 + (x1 - x0) * CGFloat(t), y: y(over * (1 - expf(-bend * t))))) }
                     for i in 1...12 { let t = Float(i) / 12; line.addLine(to: CGPoint(x: x1 + (x2 - x1) * CGFloat(t), y: y(sustain + (1 - sustain) * expf(-4 * t)))) }
                     line.addLine(to: CGPoint(x: x3, y: y(sustain)))
                     for i in 1...12 { let t = Float(i) / 12; line.addLine(to: CGPoint(x: x3 + (x4 - x3) * CGFloat(t), y: y(sustain * expf(-4 * t)))) }
@@ -655,7 +781,7 @@ struct SynthScope: View {
                     guard e.watchActive, stage != 0 else { return }
                     var dot = CGPoint(x: x0, y: y(level))
                     switch stage {
-                    case 1: dot.x = x0 + (x1 - x0) * CGFloat(level)
+                    case 1: dot.x = x0 + (x1 - x0) * CGFloat(min(1, -logf(max(0.001, 1 - level / Synth.overshoot)) / logf(Synth.overshoot / (Synth.overshoot - 1))))
                     case 2:
                         let span = max(0.0001, 1 - sustain)
                         let t = level - sustain > span * 0.02 ? min(1, -logf(max(0.0001, (level - sustain) / span)) / 4) : 1

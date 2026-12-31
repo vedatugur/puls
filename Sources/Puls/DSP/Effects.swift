@@ -5,11 +5,11 @@ import Accelerate
 enum FXType: Int, CaseIterable, Codable {
     case filter, delay, reverb, flanger, phaser, chorus, gater, crush, beatRepeat, drive, pitch, eq, compressor, limiter, duck
     // Kept by number in projects: new ones go at the end.
-    case wah, talk, wobble, strings, shimmer, climb, freeze, brake, reverse, scatter, tape, orbit
+    case wah, talk, wobble, strings, shimmer, climb, freeze, brake, reverse, scatter, tape, orbit, vowel
 
     /// How the menu lays them out.
     static let groups: [(String, [FXType])] = [
-        ("Colour", [.filter, .eq, .drive, .crush, .tape, .wah, .talk]),
+        ("Colour", [.filter, .eq, .drive, .crush, .tape, .wah, .talk, .vowel]),
         ("Space", [.delay, .reverb, .shimmer, .climb, .strings]),
         ("Movement", [.flanger, .phaser, .chorus, .wobble, .orbit, .pitch]),
         ("Beat", [.gater, .beatRepeat, .reverse, .scatter, .freeze, .brake]),
@@ -50,6 +50,7 @@ enum FXType: Int, CaseIterable, Codable {
         case .scatter: "SCATTER"
         case .tape: "TAPE"
         case .orbit: "ORBIT"
+        case .vowel: "VOWEL"
         }
     }
 
@@ -79,11 +80,12 @@ enum FXType: Int, CaseIterable, Codable {
         case .shimmer: "SHIMMER: a room whose echo rises by an octave again and again, like a choir far above. AMOUNT is how much, SIZE how long it stays."
         case .climb: "CLIMB: echoes that go up (or down) a stair, each one a step from the last. AMOUNT is how many, STEP how far apart in semitones."
         case .freeze: "FREEZE: HOLD stops time: the moment that just played hangs in the air until you let go, and you can go on over it from another channel. SIZE is how fine the grains are."
-        case .brake: "BRAKE: HOLD stops the record: it slows down and sinks to a halt. TIME is how long that takes. Let go and the music is back, on the beat."
+        case .brake: "BRAKE: HOLD stops the record: it slows down and sinks to a halt. TIME is how long that takes, from a beat to 16 bars. Let go and the music is back, on the beat."
         case .reverse: "REVERSE: each slice plays backwards, on the beat. AMOUNT is how much of it is heard, TIME the length of a slice."
         case .scatter: "SCATTER: throws the beat about: steps come back early, backwards, at half or double speed, or stutter. AMOUNT is how many of them, TIME their length. The pattern comes round every four bars."
         case .tape: "TAPE: an old cassette: it wavers, dulls and hisses. AMOUNT is how much, AGE how worn it is."
         case .orbit: "ORBIT: the sound walks round your head (best on headphones). AMOUNT is how much, TIME how long one round takes."
+        case .vowel: "VOWEL: the sound says the vowel you choose. AMOUNT is how much; VOWEL slides from A through E, I and O to U, and the keys under it go straight to one."
         }
     }
 
@@ -94,6 +96,7 @@ enum FXType: Int, CaseIterable, Codable {
         case .reverb, .shimmer, .freeze: "SIZE"
         case .talk, .wobble, .brake, .reverse, .scatter, .orbit: "TIME"
         case .wah: "SENS"
+        case .vowel: "VOWEL"
         case .strings: "NOTE"
         case .climb: "STEP"
         case .tape: "AGE"
@@ -129,6 +132,7 @@ enum FXType: Int, CaseIterable, Codable {
         case .reverse: return FXTables.turnNames[FXTables.step(p, FXTables.turnBeats.count)]
         case .scatter: return FXTables.scatterNames[FXTables.step(p, FXTables.scatterBeats.count)]
         case .orbit: return FXTables.orbitNames[FXTables.step(p, FXTables.orbitBeats.count)]
+        case .vowel: return FXTables.vowelText(p)
         case .strings: return FXTables.noteNames[FXTables.step(p, 12)]
         case .climb: return String(format: "%+d st", Int(FXTables.climbSteps[FXTables.step(p, FXTables.climbSteps.count)]))
         case .freeze: return "\(Int((FXTables.freezeSeconds(p) * 1000).rounded())) ms"
@@ -287,6 +291,10 @@ final class FXProcessor {
 
     let dl = allocFloats(FXProcessor.size)
     let dr = allocFloats(FXProcessor.size)
+    /// What BRAKE plays ever slower, for up to 16 bars. The system gives the memory only where it is written.
+    static let brakeRoom = 1 << 21
+    let brakeL = calloc(FXProcessor.brakeRoom, 4)!.assumingMemoryBound(to: Float.self)
+    let brakeR = calloc(FXProcessor.brakeRoom, 4)!.assumingMemoryBound(to: Float.self)
     var w = 0
     var current: FXType = .filter
     var sr: Float
@@ -329,7 +337,7 @@ final class FXProcessor {
         amt = Smooth(0, ms: 15, sr: sr)
     }
 
-    deinit { for p in [dl, dr, roomL, roomR, dryL, dryR] { p.deallocate() } }
+    deinit { for p in [dl, dr, roomL, roomR, dryL, dryR] { p.deallocate() }; free(brakeL); free(brakeR) }
 
     private func reset() {
         dl.update(repeating: 0, count: FXProcessor.size)
@@ -640,7 +648,7 @@ final class FXProcessor {
                 w = (w + 1) & mask
             }
 
-        case .wah, .talk, .wobble, .strings, .shimmer, .climb, .freeze, .brake, .reverse, .scatter, .tape, .orbit:
+        case .wah, .talk, .wobble, .strings, .shimmer, .climb, .freeze, .brake, .reverse, .scatter, .tape, .orbit, .vowel:
             chunkMore(l, r, n, amount: amount, param: param, clock: clock, beat: beat)
         }
     }

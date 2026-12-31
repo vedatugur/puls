@@ -321,7 +321,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let path = value("--picture") {
             // The window draws itself into a file: a look at it works with the screen locked too.
             DispatchQueue.main.asyncAfter(deadline: .now() + (args.contains("--look") ? 7 : 4)) {
-                if let view = NSApp.windows.first(where: { $0.isVisible && $0.frame.height > 400 && (!args.contains("--waves") || $0.title == "Puls — Waves") })?.contentView?.superview, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+                if let view = NSApp.windows.first(where: { $0.isVisible && $0.frame.height > 400 && (!args.contains("--waves") || $0.title == "Puls — Waves") && (!args.contains("--padmap") || $0.title == "Puls — Pad map") })?.contentView?.superview, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
                     view.cacheDisplay(in: view.bounds, to: rep)
                     try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
                 }
@@ -373,6 +373,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 exit(0)
             }
         }
+        if args.contains("--padmap") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                let app = AppModel.shared
+                app.midi.setUpSMCPad(); if !args.contains("--drums") { app.pads.go(to: .instrument(0)) }
+                PadMapWindow.shared.open()
+                if args.contains("--deep") { PadMapModel.shared.begin(1); PadMapModel.shared.go(4) }
+            }
+        }
         if args.contains("--waves") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 WavesWindow.shared.open(0)
@@ -400,6 +408,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 for k in 0..<16 { clock = Double(k) * 0.5; app.catcher.struck(k % 2 == 0 ? 0 : 4, velocity: 0.8) }
                 app.catcher.press()
                 app.catcher.now = { CACurrentMediaTime() }
+            }
+        }
+        if let kind = value("--fx1"), let type = FXType.allCases.first(where: { $0.name.lowercased() == kind }) {
+            // An effect in the first slot, to look at its controls: --fx1=vowel
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { AppModel.shared.fx[0].slots[0].setType(type) }
+        }
+        if let name = value("--preset") {
+            // A synth sound with a note held, to look at the block: --preset=chorus-pad, with --deep its second page.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                let app = AppModel.shared
+                app.presets.useSynth(named: name.replacingOccurrences(of: "-", with: " "), on: app.synth)
+                app.synth.deep = args.contains("--deep"); app.synth.noteDown(key: 900, note: 57)
             }
         }
         if let where_ = value("--drums2") {

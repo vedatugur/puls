@@ -448,19 +448,32 @@ final class PadsModel {
         return n - 1
     }
     static func knobTitle(_ id: String) -> String? {
+        if id == channelFilter { return "FILTER of the channel the pads play into" }
         if let n = knob(id, "hand.") { return "Knob \(n + 1) of what the pads play" }
         if let n = knob(id, "level.") { return n == 0 ? "Level of the drums" : "Level of instrument \(n)" }
         return more[id] ?? steps[id]
     }
+    /// One knob is always the filter of the mixer channel that what the pads play goes to.
+    static let channelFilter = "hand.filter"
+    /// On LOOPS, SPLIT, FX and STAGE that is the channel of what was played last.
+    var channelInHand: StripModel? {
+        if let input = inputInHand { return app.strip(at: input.out) }
+        var source = target
+        if source == .loops || source == .stage || source == .split || source == .fx { source = lastPlayed }
+        if case .instrument(let i) = source, let instrument = app.instrument(i) { return app.strip(at: instrument.out) }
+        return app.strip(at: app.routes[Mixer.routeDrums])
+    }
     func param(ofKnob id: String) -> Param? {
+        if id == PadsModel.channelFilter { return channelInHand?.filter }
         if let input = inputInHand, id != "level.1" { return input.param(ofKnob: id) }
         if let n = PadsModel.knob(id, "hand.") { return handParam(n) }
         if PadsModel.more[id] != nil {
             var source = target
             if source == .loops || source == .stage || source == .split || source == .fx { source = lastPlayed }
-            guard case .instrument(let i) = source, let synth = app.instrument(i)?.synth else {
-                return id == "hand.level" ? app.strip(at: app.routes[Mixer.routeDrums])?.fader : nil
+            guard case .instrument(let i) = source, let instrument = app.instrument(i), instrument.kit == nil else {
+                return id == "hand.level" ? channelInHand?.fader : nil
             }
+            let synth = instrument.synth
             return synth.knobs[["hand.level": "volume", "hand.attack": "aa", "hand.lfo": "lfoCut", "hand.detune": "detune", "hand.rate": "lfoRate"][id]!]
         }
         guard let n = PadsModel.knob(id, "level.") else { return nil }
@@ -517,11 +530,13 @@ final class PadsModel {
         if target == .fx { return n < app.fx.count ? app.fx[n].mix : nil }
         var source = target
         if source == .loops || source == .stage || source == .split { source = lastPlayed }
-        if case .instrument(let i) = source, let synth = app.instrument(i)?.synth {
-            return synth.knobs[["cutoff", "reso", "env", "ar"][n]]
+        if case .instrument(let i) = source, let instrument = app.instrument(i), instrument.kit == nil {
+            return instrument.synth.knobs[["cutoff", "reso", "env", "ar"][n]]
         }
-        guard let out = app.strip(at: app.routes[Mixer.routeDrums]) else { return nil }
-        return [out.filter, out.lo, out.mid, out.hi][n]
+        guard let out = channelInHand else { return nil }
+        // With the filter on a knob of its own, these are the level and, in a column, low, mid and high.
+        let own = app.midi.bindings.contains { $0.target == PadsModel.channelFilter }
+        return own ? [out.fader, out.hi, out.lo, out.mid][n] : [out.filter, out.lo, out.mid, out.hi][n]
     }
     /// The drums or the instrument the pads played last.
     @ObservationIgnored private var lastPlayed: Target = .drums

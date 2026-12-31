@@ -37,14 +37,25 @@ extension FXTables {
     static let orbitNames = ["4 bars", "2 bars", "1 bar", "1/2", "1/4"]
     static let turnBeats: [Float] = [2, 1, 0.5, 0.25]
     static let turnNames = ["1/2", "1/4", "1/8", "1/16"]
-    static let brakeBeats: [Float] = [4, 2, 1, 0.5]
-    static let brakeNames = ["1 bar", "1/2", "1/4", "1/8"]
+    static let brakeBeats: [Float] = [64, 32, 16, 8, 4, 2, 1]
+    static let brakeNames = ["16 bars", "8 bars", "4 bars", "2 bars", "1 bar", "1/2", "1/4"]
     static let scatterBeats: [Float] = [0.5, 0.25, 0.125]
     static let scatterNames = ["1/8", "1/16", "1/32"]
     static let climbSteps: [Float] = [-12, -7, -5, 5, 7, 12]
     static let noteNames = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
     /// The first three resonances of a mouth saying a, e, i, o, u.
     static let vowels: [(Float, Float, Float)] = [(800, 1150, 2900), (400, 1700, 2600), (290, 2000, 2900), (450, 800, 2830), (325, 700, 2700)]
+    static let vowelNames = ["A", "E", "I", "O", "U"]
+    /// VOWEL's knob between two of them: the mouth moves from one to the next.
+    static func mouth(_ p: Float) -> (Float, Float, Float) {
+        let at = min(1, max(0, p)) * 4, i = min(3, Int(at)), t = at - Float(i), a = vowels[i], b = vowels[i + 1]
+        func between(_ x: Float, _ y: Float) -> Float { x * powf(y / x, t) }
+        return (between(a.0, b.0), between(a.1, b.1), between(a.2, b.2))
+    }
+    static func vowelText(_ p: Float) -> String {
+        let at = min(1, max(0, p)) * 4, near = Int(at.rounded())
+        return abs(at - Float(near)) < 0.2 ? vowelNames[near] : vowelNames[Int(at)] + "›" + vowelNames[min(4, Int(at) + 1)]
+    }
     /// The strings that ring along: root, fifth, octave, its fifth, two octaves up.
     static let stringNotes: [Float] = [48, 55, 60, 67, 72]
 
@@ -96,10 +107,12 @@ extension FXProcessor {
                 l[i] = mixf(l[i], wL, a); r[i] = mixf(r[i], wR, a)
             }
 
-        case .talk:
-            let len = FXTables.sweepBeats[FXTables.step(param, FXTables.sweepBeats.count)]
-            let g = grid(beat, len)
-            let to = FXTables.vowels[min(4, Int(FXTables.chance(g.step, 5) * 5))]
+        case .talk, .vowel:
+            let to: (Float, Float, Float)
+            if current == .vowel { to = FXTables.mouth(param) } else {
+                let g = grid(beat, FXTables.sweepBeats[FXTables.step(param, FXTables.sweepBeats.count)])
+                to = FXTables.vowels[min(4, Int(FXTables.chance(g.step, 5) * 5))]
+            }
             let glide = 1 - expf(-Float(n) / (0.035 * sr))
             more.formant.0 += (to.0 - more.formant.0) * glide
             more.formant.1 += (to.1 - more.formant.1) * glide
@@ -237,19 +250,23 @@ extension FXProcessor {
         case .brake:
             // The record stops: the reading falls behind as it slows, and its pitch falls with it.
             let beats = FXTables.brakeBeats[FXTables.step(param, FXTables.brakeBeats.count)]
-            let long = min(Double(FXProcessor.size) * 1.8, Double(beats * beatLen))
+            // It has fallen behind by half of that time when it stops: what comes in is kept from the press on.
+            let long = min(Double(FXProcessor.brakeRoom) * 1.9, Double(beats * beatLen))
             for i in 0..<n {
                 let a = amt.next(amount), on = amount > 0.05
                 if on, !more.held { more.held = true; more.speed = 1; more.read = 0; more.pos = 0 }
                 if !on, more.held, a < 0.02 { more.held = false }
                 take(l[i], r[i])
                 guard more.held else { continue }
+                if more.pos < FXProcessor.brakeRoom { brakeL[more.pos] = l[i]; brakeR[more.pos] = r[i]; more.pos += 1 }
+                let at = more.read
                 more.speed = max(0, more.speed - 1 / long)
-                more.read += more.speed; more.pos = min(FXProcessor.size * 4, more.pos + 1)
+                more.read += more.speed
                 var oL: Float = 0, oR: Float = 0
                 if more.speed > 0 {
-                    let behind = Float(Double(more.pos) - more.read) + 1, g = min(1, Float(more.speed) * 8)
-                    oL = tap(dl, behind) * g; oR = tap(dr, behind) * g
+                    let j = min(FXProcessor.brakeRoom - 2, Int(at)), f = Float(at - Double(j)), g = min(1, Float(more.speed) * 8)
+                    let k = min(j + 1, more.pos - 1)
+                    oL = (brakeL[j] + (brakeL[k] - brakeL[j]) * f) * g; oR = (brakeR[j] + (brakeR[k] - brakeR[j]) * f) * g
                 }
                 l[i] = mixf(l[i], oL, a); r[i] = mixf(r[i], oR, a)
             }

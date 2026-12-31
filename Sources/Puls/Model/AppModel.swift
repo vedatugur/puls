@@ -124,6 +124,7 @@ final class FXSlotModel {
             case .filter, .eq, .duck, .scatter: 0.5
             case .limiter: 0
             case .brake, .reverse, .freeze: 1
+            case .vowel: 0.9
             case .wah, .talk, .wobble, .strings, .orbit: 0.7
             default: 0.35
             }
@@ -131,6 +132,8 @@ final class FXSlotModel {
             // The strings are tuned to the note the pads start on.
             if t == .strings { param.set((Float(((AppModel.shared.pads.noteRoot % 12) + 12) % 12) + 0.5) / 12, quiet: true) }
             if t == .limiter { param.set(1, quiet: true) }
+            if t == .vowel { param.set(0, quiet: true) }
+            if t == .brake { param.set(4.5 / 7, quiet: true) }   // one bar
         }
         AppModel.shared.saveSoon()
     }
@@ -188,7 +191,7 @@ final class InstrumentModel: Identifiable {
 /// The synth panel: every knob, the selectors, the presets and the notes being held.
 @Observable
 final class SynthModel {
-    static let waveNames = ["SAW", "SQR", "TRI", "SIN"]
+    static let waveNames = ["SAW", "SQR", "TRI", "SIN", "WT"]
     static let arpModes = ["UP", "DOWN", "UP-DN", "RND"]
 
     struct Preset {
@@ -199,6 +202,8 @@ final class SynthModel {
 
     var wave1 = 0
     var wave2 = 0
+    /// The block shows the second page of the sound: tables, FM, the second LFO and the modulation.
+    var deep = false
     var arpMode = 0
     var arpRate = 2
     var arpOctaves = 1
@@ -244,6 +249,26 @@ final class SynthModel {
             return hz < 1000 ? "\(Int(hz)) Hz" : String(format: "%.1f k", hz / 1000)
         }) { p.cutoff = $0 }
         knob("reso", "RESO", 0.25) { p.reso = $0 }
+        knob("drive", "DRIVE", 0) { p.drive = $0 }
+        knob("analog", "ANALOG", 0.3) { p.analog = $0 }
+        knob("table1", "TABLE 1", 0, text: { WaveBank.names[WaveBank.index($0, WaveBank.names.count)] }) { p.table1 = WaveBank.index($0, WaveBank.names.count) }
+        knob("table2", "TABLE 2", 0, text: { WaveBank.names[WaveBank.index($0, WaveBank.names.count)] }) { p.table2 = WaveBank.index($0, WaveBank.names.count) }
+        knob("pos1", "POS 1", 0) { p.pos1 = $0 }
+        knob("pos2", "POS 2", 0) { p.pos2 = $0 }
+        knob("fm", "FM", 0) { p.fm = $0 }
+        knob("chorus", "CHORUS", 0) { p.chorus = $0 }
+        knob("lfoShape", "LFO 1", 0, text: { SynthMod.shapes[WaveBank.index($0, SynthMod.shapes.count)] }) { p.lfoShape = WaveBank.index($0, SynthMod.shapes.count) }
+        knob("lfo2Shape", "LFO 2", 0, text: { SynthMod.shapes[WaveBank.index($0, SynthMod.shapes.count)] }) { p.lfo2Shape = WaveBank.index($0, SynthMod.shapes.count) }
+        knob("lfo2Rate", "RATE 2", 0.4, text: { v in p.lfoSynced ? Synth.lfoDivisions[Synth.lfoDivision(v)].name : String(format: "%.1f Hz", 0.05 * powf(400, v)) }) { v in
+            p.lfo2Rate = 0.05 * powf(400, v)
+            p.lfo2Beats = Synth.lfoDivisions[Synth.lfoDivision(v)].beats
+        }
+        for i in 0..<SynthMod.slots {
+            knob("m\(i + 1)src", "MOD \(i + 1) FROM", 0, text: { SynthMod.sources[WaveBank.index($0, SynthMod.sources.count)] }) { p.mods[i].source = WaveBank.index($0, SynthMod.sources.count) }
+            knob("m\(i + 1)dst", "MOD \(i + 1) TO", WaveBank.value(8), text: { SynthMod.targets[WaveBank.index($0, SynthMod.targets.count)] }) { p.mods[i].target = WaveBank.index($0, SynthMod.targets.count) }
+            knob("m\(i + 1)amt", "MOD \(i + 1)", 0.5, bipolar: true, text: { String(format: "%+d", Int((($0 - 0.5) * 200).rounded())) }) { p.mods[i].amount = abs($0 - 0.5) < 0.004 ? 0 : ($0 - 0.5) * 2 }
+        }
+        knob("ftype", "FILTER TYPE", 0, text: { SynthFilter.names[SynthFilter.kind($0)] }) { p.filterKind = SynthFilter.kind($0) }
         knob("env", "ENV", 0.45) { p.envAmount = $0 }
         knob("key", "KEY", 0.5) { p.keyTrack = $0 }
         knob("fa", "A", 0.1, text: { SynthModel.timeText(SynthModel.time($0, 0.001, 5)) }) { p.fA = SynthModel.time($0, 0.001, 5) }
@@ -280,6 +305,7 @@ final class SynthModel {
     }
 
     func setWave(_ osc: Int, _ w: Int) {
+        let w = min(SynthModel.waveNames.count - 1, max(0, w))
         if osc == 0 { wave1 = w; engine.params.osc1Wave = w } else { wave2 = w; engine.params.osc2Wave = w }
         AppModel.shared.saveSoon()
     }
@@ -359,6 +385,21 @@ final class SynthModel {
         noteDown(key: SynthModel.pointerKey, note: note, velocity: velocity)
     }
 
+    /// Adds a modulation to a preset's knobs: `slot` 1...6, from and to by their names on screen, −1...1.
+    private static func mod(_ values: [String: Float], _ ways: (String, String, Float)...) -> [String: Float] {
+        var v = values
+        for (i, w) in ways.enumerated() {
+            v["m\(i + 1)src"] = WaveBank.value(SynthMod.sources.firstIndex(of: w.0) ?? 0)
+            v["m\(i + 1)dst"] = WaveBank.value(SynthMod.targets.firstIndex(of: w.1) ?? 8)
+            v["m\(i + 1)amt"] = 0.5 + w.2 / 2
+        }
+        return v
+    }
+    private static func table(_ name: String) -> Float { WaveBank.value(WaveBank.names.firstIndex(of: name) ?? 0) }
+    private static func semi(_ n: Float) -> Float { 0.5 + n / 48 }
+    /// Where the menu says what comes next.
+    static let presetGroups: [(from: Int, name: String)] = [(0, "Basics"), (8, "Analog"), (15, "FM"), (18, "Wavetable")]
+
     static let presets: [Preset] = [
         Preset(name: "Init", waves: [0, 0], values: [:]),
         Preset(name: "Analog Bass", waves: [0, 1], values: ["mix": 0.35, "semi": 0.25, "sub": 0.6, "cutoff": 0.32, "reso": 0.3, "env": 0.5, "fd": 0.45, "fs": 0.1, "as": 0.9, "ar": 0.25, "detune": 0.1]),
@@ -368,6 +409,25 @@ final class SynthModel {
         Preset(name: "Pluck", waves: [1, 0], values: ["cutoff": 0.38, "reso": 0.35, "env": 0.7, "fd": 0.38, "fs": 0, "ad": 0.45, "as": 0, "ar": 0.4, "sub": 0.1, "detune": 0.2]),
         Preset(name: "Org", waves: [3, 2], values: ["semi": 0.75, "mix": 0.4, "cutoff": 0.8, "env": 0, "as": 1, "ar": 0.2, "sub": 0.4, "reso": 0]),
         Preset(name: "Reese", waves: [0, 0], values: ["detune": 0.7, "mix": 0.5, "sub": 0.5, "cutoff": 0.36, "reso": 0.2, "env": 0.1, "as": 1, "ar": 0.3, "unison": 0.25, "spread": 0.8, "lfoCut": 0.2, "lfoRate": 0.45]),
+        // Analog.
+        Preset(name: "Ladder Bass", waves: [0, 1], values: ["mix": 0.42, "semi": semi(0), "detune": 0.12, "sub": 0.45, "cutoff": 0.24, "reso": 0.42, "drive": 0.45, "env": 0.42, "fa": 0.05, "fd": 0.48, "fs": 0.12, "as": 0.9, "ar": 0.3, "analog": 0.5]),
+        Preset(name: "Chorus Pad", waves: [0, 1], values: mod(["mix": 0.5, "detune": 0.14, "pw": 0.4, "sub": 0.2, "cutoff": 0.46, "reso": 0.18, "env": 0.18, "fa": 0.72, "fd": 0.75, "fs": 0.7, "aa": 0.7, "as": 0.9, "ar": 0.8, "analog": 0.6, "chorus": 0.75, "lfoRate": 0.35, "lfo2Rate": 0.25], ("LFO 1", "PW", 0.5), ("LFO 2", "CUTOFF", 0.08))),
+        Preset(name: "Brass", waves: [0, 0], values: mod(["detune": 0.18, "sub": 0.1, "cutoff": 0.34, "reso": 0.12, "env": 0.42, "fa": 0.55, "fd": 0.6, "fs": 0.62, "aa": 0.42, "as": 0.95, "ar": 0.45, "drive": 0.2, "analog": 0.6, "chorus": 0.25], ("VELO", "CUTOFF", 0.2), ("F ENV", "PITCH", -0.08))),
+        Preset(name: "Soft Strings", waves: [0, 0], values: ["unison": 0.5, "spread": 0.5, "detune": 0.2, "sub": 0, "cutoff": 0.6, "reso": 0.05, "env": 0.1, "aa": 0.66, "as": 0.95, "ar": 0.72, "analog": 0.7, "chorus": 0.6, "lfoPitch": 0.06]),
+        Preset(name: "Drift Lead", waves: [0, 1], values: ["mix": 0.4, "semi": semi(-12), "detune": 0.15, "sub": 0.15, "cutoff": 0.52, "reso": 0.35, "drive": 0.4, "env": 0.3, "fd": 0.6, "fs": 0.4, "as": 0.9, "ar": 0.4, "glide": 0.28, "analog": 0.7, "lfoPitch": 0.1]),
+        Preset(name: "Wah Clav", waves: [1, 1], values: mod(["mix": 0.3, "semi": semi(12), "pw": 0.2, "sub": 0, "ftype": 2.0 / 3, "cutoff": 0.42, "reso": 0.45, "drive": 0.35, "env": 0.4, "fd": 0.42, "fs": 0.05, "ad": 0.55, "as": 0.25, "ar": 0.25], ("VELO", "CUTOFF", 0.25))),
+        Preset(name: "Random Steps", waves: [1, 0], values: mod(["mix": 0.35, "semi": semi(12), "sub": 0.3, "cutoff": 0.45, "reso": 0.55, "env": 0.1, "as": 0.9, "ar": 0.35, "lfoSync": 1, "lfo2Rate": 12.0 / 14, "lfo2Shape": WaveBank.value(4), "drive": 0.25], ("LFO 2", "CUTOFF", 0.4), ("LFO 2", "PAN", 0.4))),
+        // FM: oscillator 2 bends the phase of oscillator 1, its interval sets the colour.
+        Preset(name: "E-Piano", waves: [3, 3], values: mod(["mix": 0, "semi": semi(0), "detune": 0.04, "sub": 0, "fm": 0.12, "cutoff": 0.86, "reso": 0, "env": 0, "fd": 0.6, "fs": 0.1, "ad": 0.82, "as": 0.12, "ar": 0.5, "chorus": 0.45, "analog": 0.2, "lfo2Rate": 0.75], ("F ENV", "FM", 0.26), ("VELO", "FM", 0.16), ("LFO 2", "PAN", 0.35))),
+        Preset(name: "FM Bell", waves: [3, 3], values: mod(["mix": 0.08, "semi": semi(19), "detune": 0.3, "sub": 0, "fm": 0.1, "cutoff": 1, "reso": 0, "env": 0, "fd": 0.78, "fs": 0, "ad": 0.88, "as": 0, "ar": 0.8, "chorus": 0.3, "analog": 0.1], ("F ENV", "FM", 0.5), ("RANDOM", "PAN", 0.5))),
+        Preset(name: "FM Bass", waves: [3, 3], values: mod(["mix": 0, "semi": semi(0), "detune": 0, "sub": 0.35, "fm": 0.16, "cutoff": 0.7, "reso": 0.05, "env": 0.1, "drive": 0.3, "fd": 0.42, "fs": 0.1, "as": 0.85, "ar": 0.25, "analog": 0.15], ("F ENV", "FM", 0.5), ("VELO", "FM", 0.15))),
+        // Wavetable: a position that moves.
+        Preset(name: "Sync Lead", waves: [4, 0], values: mod(["mix": 0.2, "table1": table("SYNC"), "pos1": 0.15, "sub": 0.1, "cutoff": 0.78, "reso": 0.1, "env": 0.1, "fd": 0.68, "fs": 0.15, "as": 0.9, "ar": 0.4, "glide": 0.2, "drive": 0.25, "lfoPitch": 0.08], ("F ENV", "POS 1", 0.7), ("WHEEL", "POS 1", 0.6))),
+        Preset(name: "Vowel Choir", waves: [4, 4], values: mod(["mix": 0.5, "table1": table("VOICE"), "table2": table("VOICE"), "pos1": 0.1, "pos2": 0.4, "detune": 0.2, "unison": 0.25, "sub": 0.1, "cutoff": 0.75, "reso": 0, "env": 0, "aa": 0.6, "as": 0.95, "ar": 0.7, "chorus": 0.6, "analog": 0.6, "lfo2Rate": 0.2, "lfoPitch": 0.08], ("LFO 2", "POS 1", 0.4), ("LFO 2", "POS 2", -0.4))),
+        Preset(name: "Glass Keys", waves: [4, 3], values: mod(["mix": 0.35, "table1": table("GLASS"), "pos1": 0.25, "semi": semi(12), "sub": 0.05, "cutoff": 0.85, "reso": 0, "env": 0.1, "fd": 0.65, "fs": 0.1, "ad": 0.8, "as": 0.1, "ar": 0.7, "chorus": 0.5], ("F ENV", "POS 1", 0.45), ("VELO", "POS 1", 0.2), ("RANDOM", "PAN", 0.4))),
+        Preset(name: "Growl Bass", waves: [4, 0], values: mod(["mix": 0.25, "table1": table("GROWL"), "pos1": 0.4, "sub": 0.55, "cutoff": 0.55, "reso": 0.25, "drive": 0.5, "env": 0.1, "as": 1, "ar": 0.2, "lfoSync": 1, "lfoRate": 10.0 / 14, "lfoShape": 0], ("LFO 1", "POS 1", 0.6), ("LFO 1", "CUTOFF", 0.2))),
+        Preset(name: "Drawbars", waves: [4, 3], values: mod(["mix": 0.15, "table1": table("ORGAN"), "pos1": 0.45, "semi": semi(0), "detune": 0, "sub": 0.35, "cutoff": 0.88, "reso": 0, "env": 0, "aa": 0.03, "as": 1, "ar": 0.15, "drive": 0.35, "chorus": 0.8, "lfoRate": 0.8], ("WHEEL", "POS 1", 0.5))),
+        Preset(name: "Moving Air", waves: [4, 4], values: mod(["mix": 0.5, "table1": table("MORPH"), "table2": table("PULSE"), "pos1": 0.3, "pos2": 0.3, "semi": semi(12), "detune": 0.25, "unison": 0.5, "spread": 0.7, "noise": 0.05, "cutoff": 0.55, "reso": 0.2, "env": 0.1, "aa": 0.75, "as": 0.95, "ar": 0.85, "chorus": 0.6, "analog": 0.7, "lfoRate": 0.15, "lfo2Rate": 0.22, "lfoCut": 0.15], ("LFO 1", "POS 1", 0.5), ("LFO 2", "POS 2", 0.6), ("LFO 2", "PAN", 0.25))),
     ]
 
     func apply(preset i: Int) {
